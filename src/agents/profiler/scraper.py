@@ -14,22 +14,24 @@ from scrapling.fetchers import AsyncFetcher
 
 from src.core.enums.KeywordsEnums import KeywordsEnums
 from src.schemas.input_schemas import SourceDocument
+from src.core.config import get_settings
 
 class ScraplingWebsiteScraper:
 
     def __init__(
         self,
-        max_pages: int = 12,
-        timeout: int = 20,
-        max_response_bytes: int = 2_000_000,
-        max_text_per_page: int = 7000,
-        request_delay: float = 0.4,
+        max_pages: int,
+        timeout: int | None = None,
+        max_response_bytes: int | None = None,
+        max_text_per_page: int | None = None,
+        request_delay: float | None = None,
     ):
-        self.max_pages = max_pages
-        self.timeout = timeout
-        self.max_response_bytes = max_response_bytes
-        self.max_text_per_page = max_text_per_page
-        self.request_delay = request_delay
+        settings = get_settings()
+        self.max_pages = max_pages or settings.max_pages
+        self.timeout = timeout or settings.timeout
+        self.max_response_bytes = max_response_bytes or settings.max_response_bytes
+        self.max_text_per_page = max_text_per_page or settings.max_text_per_page
+        self.request_delay = request_delay or settings.request_delay
 
         self.user_agent = "CompanyProfilerBot/1.0"
 

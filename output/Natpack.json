@@ -1,0 +1,216 @@
+{
+  "company_name": "Natpack",
+  "country": "Egypt",
+  "languages": [
+    "English",
+    "Arabic",
+    "French"
+  ],
+  "primary_domain": "Industrial plastic packaging",
+  "secondary_domains": [
+    "Pharmaceutical packaging",
+    "Cosmetic packaging",
+    "Food and beverage packaging",
+    "Chemical packaging",
+    "Flexible packaging"
+  ],
+  "business_model": "manufacturer",
+  "offerings": [
+    {
+      "name": "Plastic packaging solutions",
+      "kind": "product",
+      "description": "Specialized manufacturer of plastic packaging solutions serving pharmaceutical, cosmetic, food, and industrial sectors since 1996.",
+      "category": "Plastic packaging",
+      "evidence": [
+        {
+          "source_url": "https://natpack.info/en/",
+          "snippet": "Natpack is a specialized manufacturer of plastic packaging solutions, serving pharmaceutical, cosmetic, food, and industrial sectors since 1996."
+        }
+      ]
+    },
+    {
+      "name": "Pharmaceutical packaging",
+      "kind": "product",
+      "description": "Safe, compliant, and precision-engineered packaging for pharmaceuticals.",
+      "category": "Pharmaceutical packaging",
+      "evidence": [
+        {
+          "source_url": "https://natpack.info/en/",
+          "snippet": "Pharmaceuticals Safe, compliant, and precision-engineered packaging."
+        }
+      ]
+    },
+    {
+      "name": "Cosmetic packaging",
+      "kind": "product",
+      "description": "Aesthetic designs with functional performance for cosmetics.",
+      "category": "Cosmetic packaging",
+      "evidence": [
+        {
+          "source_url": "https://natpack.info/en/",
+          "snippet": "Cosmetics Aesthetic designs with functional performance."
+        }
+      ]
+    },
+    {
+      "name": "Food & Beverage packaging",
+      "kind": "product",
+      "description": "Durable, hygienic, and food-grade packaging solutions for food and beverage.",
+      "category": "Food and beverage packaging",
+      "evidence": [
+        {
+          "source_url": "https://natpack.info/en/",
+          "snippet": "Food & Beverage Durable, hygienic, and food-grade solutions."
+        }
+      ]
+    },
+    {
+      "name": "Chemical packaging",
+      "kind": "product",
+      "description": "Reliable packaging for demanding chemical and industrial applications.",
+      "category": "Chemical packaging",
+      "evidence": [
+        {
+          "source_url": "https://natpack.info/en/",
+          "snippet": "Chemicals Reliable packaging for demanding applications."
+        }
+      ]
+    },
+    {
+      "name": "Extrusion blow molded pharmaceutical bottles",
+      "kind": "product",
+      "description": "Multi-layer extrusion blow molding for barrier protection, described as perfect for pharmaceutical bottles.",
+      "category": "Plastic bottles",
+      "evidence": [
+        {
+          "source_url": "https://natpack.info/facilities/",
+          "snippet": "Extrusion Blow Molding Multi-layer capabilities for barrier protection. Perfect for pharmaceutical bottles."
+        }
+      ]
+    },
+    {
+      "name": "Injection blow (IBM) packaging",
+      "kind": "product",
+      "description": "Injection blow molding with precise neck finishing, utilized in ISO 7 clean rooms.",
+      "category": "Plastic packaging",
+      "evidence": [
+        {
+          "source_url": "https://natpack.info/facilities/",
+          "snippet": "Injection Blow (IBM) Precise neck finishing with no scrap. Utilized in ISO 7 Clean Rooms."
+        }
+      ]
+    },
+    {
+      "name": "Flexible tubes and sleeves",
+      "kind": "product",
+      "description": "High-quality flexible tubes and sleeves produced on specialized extrusion lines.",
+      "category": "Flexible packaging",
+      "evidence": [
+        {
+          "source_url": "https://natpack.info/facilities/",
+          "snippet": "Extrusion Specialized extrusion lines designed for producing high-quality flexible tubes and sleeves."
+        }
+      ]
+    },
+    {
+      "name": "Injection molded plastic packaging",
+      "kind": "product",
+      "description": "High-cavity injection molding on fully electric machines for energy efficiency and speed.",
+      "category": "Plastic packaging",
+      "evidence": [
+        {
+          "source_url": "https://natpack.info/facilities/",
+          "snippet": "Injection Molding High-cavity molds running on fully electric machines for maximum energy efficiency and speed."
+        }
+      ]
+    },
+    {
+      "name": "Plastic bottles",
+      "kind": "product",
+      "description": "Bottles listed in the product shop, including Bottle 0051 ml and other numbered bottle products.",
+      "category": "Plastic bottles",
+      "evidence": [
+        {
+          "source_url": "https://natpack.info/shop/",
+          "snippet": "Bottle 0051 ml"
+        }
+      ]
+    },
+    {
+      "name": "Custom plastic packaging design and manufacturing",
+      "kind": "service",
+      "description": "Design and manufacture of plastic packaging solutions tailored to functional, regulatory, and commercial needs.",
+      "category": "Custom packaging",
+      "evidence": [
+        {
+          "source_url": "https://natpack.info/about/",
+          "snippet": "We design and manufacture plastic packaging solutions tailored to the functional, regulatory, and commercial needs of our clients."
+        }
+      ]
+    },
+    {
+      "name": "Flexible packaging",
+      "kind": "product",
+      "description": "Flexible packaging listed in user-provided company information.",
+      "category": "Flexible packaging",
+      "evidence": [
+        {
+          "source_url": "user_input://initial-company-brief",
+          "snippet": "- Flexible packaging"
+        }
+      ]
+    },
+    {
+      "name": "Industrial packaging solutions",
+      "kind": "product",
+      "description": "Industrial packaging solutions listed in user-provided company information.",
+      "category": "Industrial packaging",
+      "evidence": [
+        {
+          "source_url": "user_input://initial-company-brief",
+          "snippet": "- Industrial packaging solutions"
+        }
+      ]
+    }
+  ],
+  "stated_customers": [
+    "Pharmaceutical sector",
+    "Cosmetic sector",
+    "Food sector",
+    "Industrial sector",
+    "Food & Beverage",
+    "Chemicals"
+  ],
+  "target_buyer_segments": [
+    "Pharmaceutical manufacturers",
+    "Cosmetics manufacturers and brands",
+    "Food and beverage manufacturers",
+    "Chemical manufacturers",
+    "FMCG companies requiring plastic bottles and containers",
+    "Industrial manufacturers requiring customized plastic packaging"
+  ],
+  "geography_served": [
+    "Egypt",
+    "30+ countries internationally (specific countries not named in sources)"
+  ],
+  "size_signals": [
+    "Est. 1996 / operating since 1996",
+    "1B+ Products Worldwide / producing over a billion units a year",
+    "500+ Skilled Employees",
+    "30+ Countries Served",
+    "Facility spans over 10,000 square meters in El-Obour City",
+    "ISO 7 Clean Rooms",
+    "Certified to ISO standards",
+    "Plant operates 24/7"
+  ],
+  "confidence": 0.85,
+  "gaps": [
+    "Specific named clients or trusted brands are not listed in the provided sources",
+    "Specific export countries among the 30+ countries served are not named",
+    "Specific ISO certification types and numbers are not detailed in the provided sources",
+    "Detailed specifications for numbered shop products are not provided in the sources",
+    "Pricing beyond full-container production minimum is not disclosed",
+    "Ownership, parent company, and revenue information are not revealed",
+    "Detailed sustainability practices are not included in the provided sources"
+  ]
+}

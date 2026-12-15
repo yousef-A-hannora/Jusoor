@@ -3,3 +3,5 @@ pydantic-settings
 scrapling[fetchers]
 python-dotenv
 openai
+fastapi
+uvicorn

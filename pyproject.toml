@@ -1,11 +1,12 @@
 [project]
 name = "jusoor"
 version = "0.1.0"
-description = "Add your description here"
+description = "Leads generation multi-agent system"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
     "openai>=3.68.0",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
+    "uvicorn>=0.57.0",
 ]

@@ -18,6 +18,12 @@ class KeywordsEnums(Enum):
     "portfolio",
     "applications",
     "contact",
+    "من نحن",
+    "خدماتنا",
+    "منتجاتنا",
+    "عن الشركة",
+    "منتجاتنا",
+    "الرئيسية"
     )
 
     EXCLUDED_KEYWORDS = (
