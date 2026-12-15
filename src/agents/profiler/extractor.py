@@ -1,0 +1,114 @@
+import json
+import os
+
+from dotenv import load_dotenv
+from openai import AsyncOpenAI
+
+from src.schemas.input_schemas import (
+    CompanyInput,
+    CompanyProfileDraft,
+    SourceDocument,
+)
+from src.core.prompts.system_prompt import SYSTEM_PROMPT
+
+load_dotenv()
+
+
+class ProfileExtractor:
+
+    def __init__(
+        self,
+        model: str | None = None,
+    ):
+
+        api_key = os.getenv("OPENROUTER_API_KEY")
+
+        if not api_key:
+            raise ValueError("OPENROUTER_API_KEY is missing.")
+
+        self.client = AsyncOpenAI(
+            api_key=api_key,
+            base_url=(
+                os.getenv("OPENROUTER_BASE_URL")
+                or "https://openrouter.ai/api/v1"
+            ),
+        )
+
+        self.model = model or os.getenv(
+            "PROFILE_MODEL",
+            "openrouter/free",
+        )
+
+    async def extract(
+        self,
+        company_input: CompanyInput,
+        sources: list[SourceDocument],
+        previous_draft: CompanyProfileDraft | None = None,
+        clarifications: dict[str, str] | None = None,
+    ) -> CompanyProfileDraft:
+
+        payload = {
+            "company_input": company_input.model_dump(
+                mode="json"
+            ),
+
+            "sources": [
+                source.model_dump(mode="json")
+                for source in sources
+            ],
+
+            "previous_draft": (
+                previous_draft.model_dump(mode="json")
+                if previous_draft
+                else None
+            ),
+
+            "user_clarifications": clarifications or {},
+
+            "required_output_schema": (
+                CompanyProfileDraft.model_json_schema()
+            ),
+        }
+
+        response = await self.client.chat.completions.create(
+            model=self.model,
+
+            temperature=0,
+
+            response_format={
+                "type": "json_object"
+            },
+
+            messages=[
+                {
+                    "role": "system",
+                    "content": SYSTEM_PROMPT,
+                },
+                {
+                    "role": "user",
+                    "content": (
+                        "Analyze the following company information "
+                        "and return a JSON company profile.\n\n"
+                        + json.dumps(
+                            payload,
+                            ensure_ascii=False,
+                            indent=2,
+                        )
+                    ),
+                },
+            ],
+        )
+
+        content = response.choices[0].message.content
+
+        if not content:
+            raise ValueError(
+                "The LLM returned an empty response."
+            )
+
+        # Validate the LLM's output against the Pydantic schema.
+        draft = CompanyProfileDraft.model_validate_json(
+            content
+        )
+
+        return draft
