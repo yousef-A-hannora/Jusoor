@@ -127,8 +127,9 @@ missing fields for enrichment).
 industry, company phone and email, address, plus products and size when public.
 
 **How it works**
-- Finds the official website first (official search APIs, English and Arabic queries, the phone number as the strongest
-  key).
+- Finds the official website first, searching through the project's self-hosted **SearXNG** (no paid search API;
+  several engines per query, JSON results; the same SearXNG the collector uses), with English and Arabic queries and
+  the phone number as the strongest key. Queries are paced and cached so the engines do not suspend it.
 - Accepts a result as the same company only when two of name, city, phone, domain and industry agree; otherwise marks
   it "ambiguous" instead of guessing.
 - Extracts fields with an LLM that may only use the fetched text; every value carries its URL and snippet.

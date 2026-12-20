@@ -28,10 +28,12 @@ list), `enrichment.hints` and `source_urls`. Plus the run's `max_enrichment_seco
 
 1. **Plan per lead.** Read the missing fields and the hints. If the website is known, go to the website first (cheapest,
    most reliable). If not, the first job is to find the official website.
-2. **Search.** Use an official search API (Google Programmable Search, Bing, Brave or SerpAPI), never scraping Google's
-   result pages (against their terms, and blocked quickly). Queries in English **and Arabic**:
+2. **Search with SearXNG.** Search through the project's own SearXNG (see "Tools" below), never by scraping a search
+   engine's result pages directly. Queries in English **and Arabic**:
    `"<name>" <city>`, `"<name>" <country> official site`, `"<arabic name>" <المدينة>`, plus the phone number if known
-   (a phone is the strongest key for the right company).
+   (a phone is the strongest key for the right company). Results from directories and social sites are kept as
+   "listing" candidates; the official website is the first result whose domain matches the company (name, phone or
+   email on the page).
 3. **Identify the right company.** Many companies share a name ("Al Salam Trading" exists in every city). A result only
    counts as this company if at least two of these agree: name, city or address, phone, domain, industry. Agent 4 gives
    an `identity_confidence` (0 to 1) and stops at "ambiguous" instead of guessing.
@@ -49,6 +51,34 @@ list), `enrichment.hints` and `source_urls`. Plus the run's `max_enrichment_seco
    source; keep the other value as an alternative.
 8. **Stop on budget.** Work on leads in agent 3's rank order, several leads in parallel (different sites), and stop when
    the time budget is used. A lead that is not finished is returned as `partial`, never held back.
+
+## Tools
+
+| Tool | What it does for agent 4 | Where |
+|---|---|---|
+| **SearXNG** (main search tool) | Web search with no paid API: one query goes to several engines (Brave, Bing, Yahoo today) and comes back as JSON. Self-hosted, already used by agent 1 for discovery. | `jusoor_harness/deploy/` (docker-compose), `http://127.0.0.1:8888/search?q=...&format=json` |
+| Page fetcher | Reads the official site and listings honestly (own User-Agent, robots.txt, 2 s per site). | `jusoor_harness/harness/collector/fetcher.py` |
+| Structured extractor | Pulls schema.org data (name, phone, email, address, industry) from a page before any LLM call. | `jusoor_harness/harness/collector/structured.py` |
+| Cleaning | Phone to E.164, website to domain, personal emails dropped, country from domain / phone. | `jusoor_harness/harness/collector/clean.py` |
+| LLM | Fills the fields the structured data did not give, only from the fetched text. | OpenRouter (or any OpenAI-compatible API) |
+
+**How agent 4 uses SearXNG**
+
+- **Call:** `GET /search?q=<query>&format=json` (optionally `&pageno=2`, `&language=ar`). Each result has `url`, `title`,
+  `content` (snippet) and `engine`. The collector's helper `discovery.searxng_search(query, page, term=...)` already does
+  this and filters results that do not mention the search term; agent 4 reuses it.
+- **Snippets are evidence too:** a phone or address in a result snippet is a hint for the identity check, but a field is
+  only "proven" when it is found on a fetched page.
+- **Pacing:** SearXNG passes each query to real engines, and an engine that gets too many requests is suspended for a
+  while (seen: Brave "too many requests"). Agent 4 sends at most one query every 1 to 2 seconds, stops after 3 to 4
+  queries per lead, and caches every query and its results (same query for the same company is never sent twice).
+- **Sharing with agent 1:** the collector also searches through the same SearXNG. Agent 4 runs during a client request
+  and has priority; a simple shared limit (queries per minute) keeps the two from getting the engines suspended.
+- **When SearXNG has no answer** (down, or every engine suspended): the lead is returned as `partial` with
+  `"search unavailable"`, and the run goes on with leads whose website is already known. An official search API (Google
+  Programmable Search, Bing, Brave) can be added later as a fallback when a key is available.
+- **Engines:** set in `deploy/searxng/settings.yml` (`keep_only`). Engines that answer with a CAPTCHA or "access denied"
+  are removed there, never bypassed.
 
 ## What it collects
 
@@ -98,8 +128,8 @@ for review.
 
 - **Fill rate:** missing fields filled / missing fields received (target to set after the first runs).
 - **Precision:** a person checks 20 random filled values per week; wrong company or wrong value counts as an error.
-- **Seconds per lead and cost per lead** (search API calls + LLM tokens). This also gives agent 3 the real "seconds per
-  missing field" it currently guesses (30 s).
+- **Seconds per lead and cost per lead** (SearXNG queries + LLM tokens; SearXNG itself costs nothing). This also gives
+  agent 3 the real "seconds per missing field" it currently guesses (30 s).
 - **Upgrades:** how many companies moved bronze to silver and silver to gold.
 
 ## Risks and how we handle them
@@ -110,12 +140,13 @@ for review.
 | Invented data (LLM) | extraction only from fetched text, snippet required for every value |
 | Personal data | company channels only; cleaning code drops personal emails |
 | Blocked or slow sites | per-site delay and timeout, no bypass; skip and mark `partial` |
-| Search terms of service | official search API only |
+| Search terms of service | search only through our SearXNG (or an official API), never scraping result pages ourselves |
+| Search engines suspend SearXNG | paced queries, a cache, a limit shared with agent 1; `partial` instead of waiting |
 | Customer waiting too long | time budget, parallel leads, partial results returned on time |
 
 ## Building it in steps
 
-1. Website finder only (search API + identity check), on 100 silver leads.
+1. Website finder only (SearXNG + identity check), on 100 silver leads.
 2. Description and industry from the website.
 3. Contacts, address and the bonus fields; write back to the warehouse.
 4. Parallel runs and the time budget; measure seconds per field and feed it to agent 3.
