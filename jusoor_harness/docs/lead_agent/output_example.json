@@ -1,0 +1,283 @@
+{
+  "run": {
+    "run_id": "example-natpack-2026-12-18",
+    "profile_company": "Natpack",
+    "generated_at": "2026-12-18T10:00:00Z",
+    "params": {
+      "target_leads": 10,
+      "level_quota": {
+        "gold": 0.2,
+        "silver": 0.5,
+        "bronze": 0.3
+      },
+      "countries": [
+        "EG"
+      ],
+      "max_enrichment_seconds": 1200
+    },
+    "note": "Real rows from the Jusoor warehouse, picked by simple keyword search. Scores and seconds use the placeholder formula in the spec."
+  },
+  "summary": {
+    "leads_returned": 6,
+    "by_level": {
+      "gold": 1,
+      "silver": 2,
+      "bronze": 3
+    },
+    "missing_fields_total": 15,
+    "est_enrichment_seconds": 450,
+    "candidates_excluded": 3,
+    "shortfall": "Returned 6 of 10. Only 1 Egyptian gold company matched, and 3 silver matches were clinics or a spa (see excluded). A real run widens the search (more keywords, SA/AE/KW, LLM check) before it returns fewer than target_leads."
+  },
+  "leads": [
+    {
+      "company_id": 3158,
+      "company_key": "d:acdima-egypt.com|EG",
+      "level": "silver",
+      "company_name": "اكديما - الشركة العربية للصناعات الدوائية والمستلزمات الطبية",
+      "country": "EG",
+      "city": "القاهرة",
+      "industry": "pharmaceutical research",
+      "known": {
+        "phone": "+20223910386",
+        "website": "https://acdima-egypt.com",
+        "address": "4 ش ارض الفوالة"
+      },
+      "missing_fields": [
+        "email",
+        "description"
+      ],
+      "matched_segment": "Pharmaceutical manufacturers",
+      "fit_score": 1.0,
+      "fit_reasons": [
+        "keyword 'pharmaceut' found in name/industry/description",
+        "industry field agrees with segment",
+        "same country as customer (EG)"
+      ],
+      "source_urls": [
+        "https://www.wikidata.org/wiki/Q4671041"
+      ],
+      "enrichment": {
+        "fields": [
+          "email",
+          "description"
+        ],
+        "est_seconds": 60,
+        "hints": [
+          "website known: read its pages first"
+        ]
+      },
+      "rank": 1
+    },
+    {
+      "company_id": 42606,
+      "company_key": "d:domty.org|EG",
+      "level": "silver",
+      "company_name": "Domty",
+      "country": "EG",
+      "city": "6th of October City",
+      "industry": "food industry",
+      "known": {
+        "phone": "+20202016484",
+        "email": "domty@domty.org",
+        "website": "https://domty.org",
+        "address": "Street 5"
+      },
+      "missing_fields": [
+        "description"
+      ],
+      "matched_segment": "Food and beverage manufacturers",
+      "fit_score": 1.0,
+      "fit_reasons": [
+        "keyword 'food industr' found in name/industry/description",
+        "industry field agrees with segment",
+        "same country as customer (EG)"
+      ],
+      "source_urls": [
+        "https://www.wikidata.org/wiki/Q135478610"
+      ],
+      "enrichment": {
+        "fields": [
+          "description"
+        ],
+        "est_seconds": 30,
+        "hints": [
+          "website known: read its pages first"
+        ]
+      },
+      "rank": 2
+    },
+    {
+      "company_id": 326508,
+      "company_key": "n:27b26c5a597f8568b8c6b46aea0d25cc",
+      "level": "bronze",
+      "company_name": "شركة القاهرة للأدوية والصناعات الكيماوية",
+      "country": "EG",
+      "city": "القاهرة",
+      "industry": "pharmaceutical_company",
+      "known": {},
+      "missing_fields": [
+        "phone",
+        "email",
+        "website",
+        "description",
+        "address"
+      ],
+      "matched_segment": "Pharmaceutical manufacturers",
+      "fit_score": 0.9,
+      "fit_reasons": [
+        "keyword 'pharmaceut' found in name/industry/description",
+        "keyword 'أدوية' found in name/industry/description",
+        "industry field agrees with segment",
+        "same country as customer (EG)"
+      ],
+      "source_urls": [],
+      "enrichment": {
+        "fields": [
+          "phone",
+          "email",
+          "website",
+          "description",
+          "address"
+        ],
+        "est_seconds": 150,
+        "hints": [
+          "no website: search by name + city"
+        ]
+      },
+      "rank": 3
+    },
+    {
+      "company_id": 121647,
+      "company_key": "d:scibpaints.com|EG",
+      "level": "gold",
+      "company_name": "Scib Paints",
+      "country": "EG",
+      "city": "مدينة 6 أكتوبر",
+      "industry": "party_and_event_planning",
+      "known": {
+        "phone": "+2034274063",
+        "website": "https://scibpaints.com",
+        "address": "43 Shawqi Bek"
+      },
+      "missing_fields": [
+        "email"
+      ],
+      "matched_segment": "Chemical manufacturers",
+      "fit_score": 0.8,
+      "fit_reasons": [
+        "keyword 'chemical' found in name/industry/description",
+        "industry field does not confirm segment: agent 4 should verify",
+        "same country as customer (EG)"
+      ],
+      "source_urls": [
+        "https://www.openstreetmap.org/node/12543277336",
+        "https://www.openstreetmap.org/way/1355327811"
+      ],
+      "enrichment": {
+        "fields": [
+          "email"
+        ],
+        "est_seconds": 30,
+        "hints": [
+          "website known: read its pages first"
+        ]
+      },
+      "rank": 4
+    },
+    {
+      "company_id": 78622,
+      "company_key": "d:kari-eg.com|EG",
+      "level": "bronze",
+      "company_name": "Karimed Cosmetics",
+      "country": "EG",
+      "city": "القاهرة",
+      "industry": null,
+      "known": {
+        "phone": "+201065876641",
+        "email": "contact@karimed.net",
+        "website": "https://kari-eg.com",
+        "address": "13 شارع النزهة"
+      },
+      "missing_fields": [
+        "industry",
+        "description"
+      ],
+      "matched_segment": "Cosmetics manufacturers",
+      "fit_score": 0.8,
+      "fit_reasons": [
+        "keyword 'cosmetic' found in name/industry/description",
+        "industry field does not confirm segment: agent 4 should verify",
+        "same country as customer (EG)"
+      ],
+      "source_urls": [],
+      "enrichment": {
+        "fields": [
+          "industry",
+          "description"
+        ],
+        "est_seconds": 60,
+        "hints": [
+          "website known: read its pages first"
+        ]
+      },
+      "rank": 5
+    },
+    {
+      "company_id": 455441,
+      "company_key": "n:452d31e4cd6dee8a161a4cd481b6bc74",
+      "level": "bronze",
+      "company_name": "Medizen Pharmaceuticals Industries",
+      "country": "EG",
+      "city": "الاسكندرية",
+      "industry": "Business and Professional Services > Office",
+      "known": {
+        "address": "Roushdy"
+      },
+      "missing_fields": [
+        "phone",
+        "email",
+        "website",
+        "description"
+      ],
+      "matched_segment": "Pharmaceutical manufacturers",
+      "fit_score": 0.73,
+      "fit_reasons": [
+        "keyword 'pharmaceut' found in name/industry/description",
+        "industry field does not confirm segment: agent 4 should verify",
+        "same country as customer (EG)"
+      ],
+      "source_urls": [],
+      "enrichment": {
+        "fields": [
+          "phone",
+          "email",
+          "website",
+          "description"
+        ],
+        "est_seconds": 120,
+        "hints": [
+          "no website: search by name + city"
+        ]
+      },
+      "rank": 6
+    }
+  ],
+  "excluded": [
+    {
+      "company_id": 48715,
+      "level": "silver",
+      "reason": "industry 'outpatient_care_facility' is a service/clinic, not a pharmaceutical manufacturer"
+    },
+    {
+      "company_id": 307261,
+      "level": "silver",
+      "reason": "industry 'cosmetic_dentistry' is a service/clinic, not a cosmetics manufacturer"
+    },
+    {
+      "company_id": 2583,
+      "level": "silver",
+      "reason": "industry 'spa' is a service/clinic, not a cosmetics manufacturer"
+    }
+  ]
+}

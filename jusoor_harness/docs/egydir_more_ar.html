@@ -1,0 +1,92 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>egydir: أسرع، و112 شركة جديدة</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+body{font-family:"IBM Plex Sans Arabic",Tahoma,sans-serif;background:#f6f8f7;color:#1c2421;margin:0;line-height:1.8}
+main{max-width:1080px;margin:0 auto;padding:30px 22px 70px} h1{font-size:1.65rem;margin:0 0 6px} .lead{color:#4a5752}
+h2{font-size:1.2rem;margin:32px 0 12px;padding-right:12px;border-right:4px solid #00a862}
+.card{background:#fff;border:1px solid #e2e8e5;border-radius:12px;padding:14px 20px;margin:10px 0}
+ul{padding-right:22px;padding-left:0} li{margin:4px 0}
+code{direction:ltr;unicode-bidi:isolate;display:inline-block;background:#eef3f1;border-radius:5px;padding:0 6px;font-size:.86em;font-family:Consolas,monospace}
+table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #e2e8e5;margin:10px 0;font-size:.92em}
+th,td{padding:8px 10px;border-bottom:1px solid #eef2f0;text-align:right;vertical-align:top} th{background:#eef5f1;font-weight:600}
+td.n{direction:ltr;text-align:left;font-variant-numeric:tabular-nums;white-space:nowrap}
+.kpis{display:flex;flex-wrap:wrap;gap:10px} .kpi{flex:1 1 150px;background:#fff;border:1px solid #e2e8e5;border-radius:12px;padding:12px 16px}
+.kpi b{display:block;font-size:1.4rem;direction:ltr;text-align:right} .kpi span{color:#5d6a65;font-size:.88em}
+.ok{color:#00a862} .note{background:#fff8e6;border-color:#f0dca4} .q{background:#e9f7f0;border-color:#b8e3cd} .muted{color:#6b7873;font-size:.88em}
+a{color:#00804b}
+</style></head><body><main>
+<h1>egydir: أسرع، و112 شركة جديدة</h1>
+<p class="lead">١٣ ديسمبر ٢٠٢٦. لسه تشغيل تجريبي ومفيش موافقة. كل رقم هنا من نتيجة الأدوات أو من البيانات المحفوظة.</p>
+<div class="kpis">
+<div class="kpi"><b>+112</b><span>شركة جديدة (الإجمالي 191)</span></div>
+<div class="kpi"><b class="ok">191 / 191</b><span>عدّوا التحقق</span></div>
+<div class="kpi"><b>5.1 s</b><span>لكل طلب (كانت 8.4)</span></div>
+<div class="kpi"><b>97 / 112</b><span>صفحة شركة اتقرت (كانت 26 / 79)</span></div>
+</div>
+
+<h2>١. السرعة: قبل وبعد</h2>
+<table><tr><th></th><th>قبل</th><th>بعد</th></tr>
+<tr><td>شركات جديدة</td><td class="n">79</td><td class="n">112</td></tr>
+<tr><td>الوقت</td><td class="n">~370 s</td><td class="n">798 s</td></tr>
+<tr><td>الطلبات (صفحات قايمة + صفحات شركات)</td><td class="n">6 + 38 = 44</td><td class="n">4 + 152 = 156</td></tr>
+<tr><td>وقت الطلب الواحد</td><td class="n">8.4 s</td><td class="n">5.1 s</td></tr>
+<tr><td>شركات اتفتحت صفحتها</td><td class="n">26 / 79 (33%)</td><td class="n">97 / 112 (87%)</td></tr>
+<tr><td>شركة في الثانية</td><td class="n">0.21</td><td class="n">0.14</td></tr>
+</table>
+<div class="card"><ul>
+<li><b>الطلب الواحد بقى أسرع بحوالي 40%.</b> عدد الشركات في الثانية قلّ، لأن كل شركة بقت بتتفتح صفحتها (قبل كده كان 10 بس لكل صفحة).</li>
+<li><b>الوقت لسه بيضيع في المهلات:</b> 40 صفحة شركة فشلت أول مرة (36%). منهم 25 نجحوا في المحاولة التانية، و15 فشلوا. لو كل الطلبات نجحت، الـ 156 طلب كانوا هياخدوا حوالي 343 ثانية (0.33 شركة في الثانية).</li>
+<li>من غير المهلة الجديدة (10 ثواني بدل 21)، كان هيضيع حوالي 10 دقايق زيادة. ومن غير إعادة المحاولة، كانت 25 شركة هتفقد بياناتها.</li>
+</ul></div>
+
+<h2>٢. اللي اتغيّر في الـ harness</h2>
+<div class="card"><ul>
+<li><b>مهلة لكل موقع:</b> <code>timeout</code> في <code>save_rules</code> (من 5 لـ 60 ثانية). egydir بقت 10.</li>
+<li><b>إعادة المحاولة:</b> صفحة الشركة اللي فشلت بتتجرّب تاني مرة واحدة. وصفحة القايمة اللي فشلت بتتجرّب تاني، بدل ما القطاع كله يتساب.</li>
+<li><b><code>start_page</code></b> في <code>run_source</code>: يكمّل بعد الصفحات اللي اتجمعت قبل كده.</li>
+<li>الانتظار بين الطلبات لسه ثانيتين، زي ما RULES.md بيقول.</li>
+<li>كل ده عليه اختبارات، والأربع مجموعات نجحت.</li>
+</ul></div>
+
+<h2>٣. غلطة في القواعد الأولى واتصلّحت</h2>
+<div class="card note"><ul>
+<li>Haiku كان واخد selector <code>a.list-title</code>، وده بيمسك الشركات المميزة (المدفوعة) بس. الشركات العادية ليها شكل تاني. علشان كده الصفحة 3 طلّعت 8 شركات بس، والصفحة 4 طلّعت صفر. ده بان لما الموقع اتجمع أكتر.</li>
+<li>الـ selector الجديد <code>a.colapse-panel[data-id]</code> بيمسك النوعين: 30 شركة في كل صفحة. اتجرّب على الصفحات 1 و3 و4 قبل الحفظ.</li>
+<li>Haiku كان فاكر إن القطاع فيه 68 صفحة. الترقيم في الموقع بيوصل فعلًا لصفحة 68 (يعني حوالي 2,000 مصنع)، بس الـ selector القديم كان بيوقف بدري.</li>
+</ul></div>
+
+<h2>٤. ليه التليفون قليل في الشركات الجديدة</h2>
+<div class="card note"><ul>
+<li>الشركات العادية (المجانية) الموقع بيعرض لها الاسم والوصف واسم رئيس مجلس الإدارة بس. التليفون والموقع مكتوب عليهم: "للحصول على المعلومات كاملة، اشترك معنا".</li>
+<li>ده paywall، ومش هنتحايل عليه. واسم رئيس مجلس الإدارة اسم شخص، والقواعد مش بتجمعه.</li>
+<li>في الـ 112 الجديدة: الوصف في 97، والتليفون في 2، والموقع في 1. الشركات المميزة (في أول الصفحات) هي اللي معاها تليفون.</li>
+</ul></div>
+
+<h2>٥. عينة: 20 من الشركات الجديدة</h2>
+<p class="muted">الشركات اللي معاها تليفون جت الأول. التليفون والدومين بعد التنضيف. <code>source_url</code> هو الصفحة اللي البيانات اتقرت منها.</p>
+<table><tr><th>#</th><th>الشركة</th><th>رقمها</th><th>التليفون</th><th>الدومين</th><th>الوصف</th><th>source_url</th></tr>
+<tr><td class="n">1</td><td>6 أكتوبر للصناعات المعدنية ( سوميكو )</td><td class="n">2</td><td class="n">—</td><td class="n">—</td><td>تصنيع المنتجات الحديدية من الزوى والكمر</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/2">/ar/get-listing-data/2</a></td></tr>
+<tr><td class="n">2</td><td>إتش واى تكنولوجيس</td><td class="n">9238</td><td class="n">+201002226726</td><td class="n">hy-technologies.com.eg</td><td>تصميم وتنفيذ خطوط الأنتاج وتركيز الخامات وتصنيع المعدات اللازمة</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/9238">/ar/get-listing-data/9238</a></td></tr>
+<tr><td class="n">3</td><td>6 أكتوبر للأدوات المنزلية</td><td class="n">1</td><td class="n">—</td><td class="n">—</td><td>أدوات منزلية - أدوات مائدة - استنلس وألومنيوم – أدوات فندقية</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/1">/ar/get-listing-data/1</a></td></tr>
+<tr><td class="n">4</td><td>Accu-clinic</td><td class="n">8</td><td class="n">—</td><td class="n">—</td><td>اجهزة معملية وطبية</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/8">/ar/get-listing-data/8</a></td></tr>
+<tr><td class="n">5</td><td>Alex Biotechnology</td><td class="n">9</td><td class="n">—</td><td class="n">—</td><td>اجهزة علمية وطبية ومستلزمات معامل و مواد كيماوية</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/9">/ar/get-listing-data/9</a></td></tr>
+<tr><td class="n">6</td><td>Alpha Omega</td><td class="n">10</td><td class="n">—</td><td class="n">—</td><td>استيراد اجهزة طبية ومعملية</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/10">/ar/get-listing-data/10</a></td></tr>
+<tr><td class="n">7</td><td>Bicc cables</td><td class="n">11389</td><td class="n">—</td><td class="n">—</td><td>مصنع للكابلات الكهربائيه</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/11389">/ar/get-listing-data/11389</a></td></tr>
+<tr><td class="n">8</td><td>DTN- M.T.A Group</td><td class="n">15</td><td class="n">—</td><td class="n">—</td><td>—</td><td class="n"><a href="https://www.egydir.com/ar/listings/factory?sector=190&amp;page=3">/ar/listings/factory?sector=190&amp;page=3</a></td></tr>
+<tr><td class="n">9</td><td>Genesis lab</td><td class="n">22</td><td class="n">—</td><td class="n">—</td><td>ادوية و ادوات معامل</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/22">/ar/get-listing-data/22</a></td></tr>
+<tr><td class="n">10</td><td>GS1 egypt المصرية للترقيم</td><td class="n">23</td><td class="n">—</td><td class="n">—</td><td>الممثل الوحيد للمنظمة العالمية للترقيم في مصروالجهة المسئولة بشكل منفرد عن إصدار أرقام الب…</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/23">/ar/get-listing-data/23</a></td></tr>
+<tr><td class="n">11</td><td>Havan Tec</td><td class="n">24</td><td class="n">—</td><td class="n">—</td><td>إصلاح واستبدال الأنظمة الكهربائية ومضخات الفراغ ومعدات تصنيع اللحوم</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/24">/ar/get-listing-data/24</a></td></tr>
+<tr><td class="n">12</td><td>I Steel cabinet</td><td class="n">11427</td><td class="n">—</td><td class="n">—</td><td>مستلزمات واثاث معامل</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/11427">/ar/get-listing-data/11427</a></td></tr>
+<tr><td class="n">13</td><td>Labib Demian Youssef &amp; Co</td><td class="n">27</td><td class="n">—</td><td class="n">—</td><td>اجهزة معامل ورمد وكيماويات</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/27">/ar/get-listing-data/27</a></td></tr>
+<tr><td class="n">14</td><td>Marapco (Hegazy Group)</td><td class="n">29</td><td class="n">—</td><td class="n">—</td><td>مولدات كهرباء</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/29">/ar/get-listing-data/29</a></td></tr>
+<tr><td class="n">15</td><td>My lab</td><td class="n">32</td><td class="n">—</td><td class="n">—</td><td>وكلاء وموزعون لكبرى الشركات العالمية والمحلية فى مجال مستلزمات المعامل</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/32">/ar/get-listing-data/32</a></td></tr>
+<tr><td class="n">16</td><td>PC solution</td><td class="n">35</td><td class="n">—</td><td class="n">—</td><td>كاميرات مراقبة –برامج – اجهزة –شبكات – مواقع</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/35">/ar/get-listing-data/35</a></td></tr>
+<tr><td class="n">17</td><td>آر كيه ديزاين ايجيبت</td><td class="n">7399</td><td class="n">—</td><td class="n">—</td><td>—</td><td class="n"><a href="https://www.egydir.com/ar/listings/factory?sector=190&amp;page=3">/ar/listings/factory?sector=190&amp;page=3</a></td></tr>
+<tr><td class="n">18</td><td>آل عمر</td><td class="n">10733</td><td class="n">—</td><td class="n">—</td><td>قطع غيار سخانات – غلايات – ادوات بخار</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/10733">/ar/get-listing-data/10733</a></td></tr>
+<tr><td class="n">19</td><td>أبو الهول الصناعية التجارية</td><td class="n">8677</td><td class="n">—</td><td class="n">—</td><td>سحب السلك</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/8677">/ar/get-listing-data/8677</a></td></tr>
+<tr><td class="n">20</td><td>أطلس الجديد للألومنيوم</td><td class="n">8678</td><td class="n">—</td><td class="n">—</td><td>تصنيع منتجات ألوميتال</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/8678">/ar/get-listing-data/8678</a></td></tr>
+</table>
+
+<div class="card q"><b>عايز أسرع؟</b> الحاجة الوحيدة اللي فاضلة في إيدينا هي الانتظار بين الطلبات. لو نزّلناه من ثانيتين لثانية، الموقع ده هيبقى حوالي 0.5 شركة في الثانية لو بيرد. بس ده بيغيّر قاعدة في RULES.md، والموقع أصلًا بيعمل timeout كتير.</div>
+</main></body></html>

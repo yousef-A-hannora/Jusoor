@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تجربة egydir.com: دورة عمل الـ agent والنتايج</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+body{font-family:"IBM Plex Sans Arabic",Tahoma,sans-serif;background:#f6f8f7;color:#1c2421;margin:0;line-height:1.8}
+main{max-width:1080px;margin:0 auto;padding:30px 22px 70px}
+h1{font-size:1.7rem;margin:0 0 6px} .lead{color:#4a5752;margin:0 0 20px}
+h2{font-size:1.22rem;margin:34px 0 12px;padding-right:12px;border-right:4px solid #00a862}
+.card{background:#fff;border:1px solid #e2e8e5;border-radius:12px;padding:14px 20px;margin:10px 0}
+ul,ol{padding-right:22px;padding-left:0;margin:6px 0} li{margin:4px 0}
+code{direction:ltr;unicode-bidi:isolate;display:inline-block;background:#eef3f1;border-radius:5px;padding:0 6px;font-size:.86em;font-family:Consolas,monospace}
+pre{direction:ltr;text-align:left;background:#14201b;color:#d7efe3;border-radius:10px;padding:14px;overflow:auto;font-size:.8em;line-height:1.5}
+table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #e2e8e5;margin:10px 0;font-size:.92em}
+th,td{padding:8px 10px;border-bottom:1px solid #eef2f0;text-align:right;vertical-align:top}
+th{background:#eef5f1;font-weight:600} td.n{direction:ltr;text-align:left;font-variant-numeric:tabular-nums;white-space:nowrap}
+.kpis{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}
+.kpi{flex:1 1 150px;background:#fff;border:1px solid #e2e8e5;border-radius:12px;padding:12px 16px}
+.kpi b{display:block;font-size:1.45rem;direction:ltr;text-align:right} .kpi span{color:#5d6a65;font-size:.88em}
+.ok{color:#00a862;font-weight:700} .bad{color:#c0392b;font-weight:700} .muted{color:#6b7873;font-size:.88em}
+.note{background:#fff8e6;border-color:#f0dca4} .q{background:#e9f7f0;border-color:#b8e3cd}
+.step{display:flex;gap:12px;align-items:flex-start;background:#fff;border:1px solid #e2e8e5;border-radius:12px;padding:12px 16px;margin:8px 0}
+.step .num{flex:0 0 34px;height:34px;border-radius:50%;background:#00a862;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700}
+.step.me .num{background:#5b6cff} .step.fail .num{background:#c0392b}
+.step div{flex:1} .t{color:#6b7873;font-size:.85em;direction:ltr;display:inline-block}
+a{color:#00804b}
+</style></head><body><main>
+<h1>تجربة <code>egydir.com</code>: دورة عمل الـ agent والنتايج</h1>
+<p class="lead">١٣ ديسمبر ٢٠٢٦. Claude Haiku اشتغل لوحده على الموقع بأدوات الـ harness بس، من الـ shell (نفس الطريقة اللي أي agent تاني زي Devin هيستخدمها). كل خطوة متسجّلة في <code>data/reports/tool_calls.jsonl</code>، وكل رقم هنا متاخد من نتايج الأدوات أو من البيانات المحفوظة. القواعد لسه <b>مش متوافق عليها</b>: ده تشغيل تجريبي بس.</p>
+
+<div class="kpis">
+<div class="kpi"><b>50</b><span>خطوة عملها Haiku (في حوالي ١٩ دقيقة)</span></div>
+<div class="kpi"><b>79</b><span>شركة في التجربة</span></div>
+<div class="kpi"><b class="ok">79 / 79</b><span>عدّوا التحقق، مفيش ولا سجل مرفوض</span></div>
+<div class="kpi"><b>26</b><span>صفحة شركة اتقرت (من 38 اتفتحت)</span></div>
+<div class="kpi"><b>1000 MB</b><span>حد التخزين الجديد (مستخدم ~326)</span></div>
+</div>
+
+<h2>١. الدورة: الخطوات اللي Haiku عملها</h2>
+<p class="muted">أخضر = Haiku، أزرق = أنا (اللي بشغّل الـ harness)، أحمر = مشكلة. الوقت بتوقيت UTC.</p>
+
+<div class="step"><span class="num">1</span><div><b>فتح الصفحة الرئيسية</b> <span class="t">18:08 · inspect_url</span><br>status 200، robots.txt بيسمح، مفيش حظر. الصفحة اتحفظت (snapshot <code>d3b48856…</code>).</div></div>
+<div class="step"><span class="num">2</span><div><b>دوّر على قوايم الشركات</b> <span class="t">18:08 · show_html ×4</span><br>قرا اللينكات الحقيقية في الصفحة، ولقى لينك واحد لقايمة المصانع: <code>/ar/listings/factory?sector=190</code>.</div></div>
+<div class="step"><span class="num">3</span><div><b>فتح صفحة القايمة وفهم شكلها</b> <span class="t">18:09 · inspect_url + show_html ×8</span><br>لقى ٣٠ كارت شركة (<code>a.list-title</code>) في كل صفحة، والترقيم <code>?page=N</code>. لاحظ إن تفاصيل الشركة مش موجودة في الصفحة: مكتوب "جاري تحميل البيانات"، وقرا الـ <code>&lt;script&gt;</code> ولقى إن الموقع بيجيبها من <code>/ar/get-listing-data/&lt;id&gt;</code>.</div></div>
+<div class="step fail"><span class="num">4</span><div><b>فتح بيانات شركة واحدة</b> <span class="t">18:10 · inspect_url ×3</span><br>نجحت، بعدها timeout من الموقع، وبعدين نجحت تاني. فيها تليفون وموقع إلكتروني ووصف.</div></div>
+<div class="step"><span class="num">5</span><div><b>كتب قواعد القايمة وجرّبها</b> <span class="t">18:12 · show_html ×2 + test_extract ×4</span><br>أول تجربة طلعت 0، والتانية 31 بأسماء فاضية، والتالتة <b>30 شركة صح</b>. جاب كمان أرقام القطاعات من قايمة الاختيار.</div></div>
+<div class="step"><span class="num">6</span><div><b>حفظ القواعد (من غير موافقة)</b> <span class="t">18:12 · save_rules</span><br>اسم الشركة ورقمها بس، لأن الـ harness مكانش يقدر لسه يبني لينك صفحة الشركة من الرقم.</div></div>
+<div class="step fail"><span class="num">7</span><div><b>تشغيل تجريبي ×3 وتحقق وقياس</b> <span class="t">18:13 · run_source ×3, verify_source, read_rejected, field_coverage</span><br>الموقع عمل timeout في أول محاولتين. المحاولة التالتة جابت الشركات. التحقق: 79 من 79. كل الحقول فاضية ما عدا الاسم والرقم، وHaiku بلّغ عن المشكلة وموقفش يخترع حل.</div></div>
+<div class="step me"><span class="num">8</span><div><b>أنا: إضافة <code>url_template</code> للـ harness</b> <span class="t">18:16–18:18</span><br>خيار عام لأي موقع بيحمّل التفاصيل بـ script: لينك صفحة الشركة بيتبني من رقمها. اختبارات جديدة، والأربع مجموعات نجحت. ونقلت صفوف التجربة القديمة على جنب.</div></div>
+<div class="step"><span class="num">9</span><div><b>قواعد صفحة الشركة</b> <span class="t">18:18 · show_html + test_detail + test_extract + save_rules</span><br>التليفون من <code>tel:</code>، والموقع، والوصف. وشال الرقم من أول الاسم ("1 - LED…") بـ regex، وخلّى أسماء زي "أأ - …" زي ما هي.</div></div>
+<div class="step"><span class="num">10</span><div><b>تشغيل تجريبي كامل</b> <span class="t">18:24 · run_source</span><br>6 صفحات قايمة، 79 شركة، 38 صفحة شركة اتفتحت (12 منهم timeout)، و41 اتسابوا بسبب حد التجربة (10 لكل صفحة). التحقق 79 من 79.</div></div>
+<div class="step"><span class="num">11</span><div><b>قاعدة الإيميل</b> <span class="t">18:25 · test_detail ×2 + save_rules</span><br>لقى إيميل في صفحة شركة تانية وضاف قاعدة <code>mailto:</code>.</div></div>
+<div class="step fail"><span class="num">12</span><div><b>تشغيلين كمان</b> <span class="t">18:26–18:27 · run_source ×2</span><br>الموقع مكانش بيرد (timeout). وقف عند الحد اللي اتقاله عليه، وكتب التقرير.</div></div>
+<div class="step me"><span class="num">13</span><div><b>أنا: التأكد من الأرقام وتشغيل أخير</b> <span class="t">18:29</span><br>كل أرقام Haiku مطابقة للبيانات. تشغيل نضيف بالقواعد النهاية: 21 شركة (صفحة قايمة واحدة عملت timeout)، 10 صفحات شركات، التحقق 21 من 21، وقاعدة الإيميل اشتغلت على شركتين.</div></div>
+
+<h2>٢. القواعد اللي Haiku حفظها</h2>
+<pre>extract:    item_selector  a.list-title
+            company_name   span::text   regex ^(?:\s*\d+\s*-\s*)?(.+)$
+            source_record_id  ::attr(data-id)
+urls:       /ar/listings/factory?sector=190   (الصناعات الهندسية)
+            /ar/listings/factory?sector=210   (صناعات التشييد والبناء)
+pagination: ?page=N  (max 68)
+detail:     url_template  https://www.egydir.com/ar/get-listing-data/{source_record_id}
+            phone         a[href^='tel:']::attr(href)     regex tel:(.+)
+            website       a[target='_blank']::attr(href)
+            email         a[href^='mailto:']::attr(href)  regex mailto:(.+)
+            description   div.panel-body > div::text
+contract: company · country: EG · dedupe_key: source_record_id · approved: false</pre>
+
+<h2>٣. نسبة امتلاء الحقول (79 شركة)</h2>
+<table><tr><th>الحقل</th><th>مليان</th><th>النسبة</th></tr>
+<tr><td><code>company_name</code></td><td class="n">79 / 79</td><td class="n">100.0%</td></tr>
+<tr><td><code>source_record_id</code></td><td class="n">79 / 79</td><td class="n">100.0%</td></tr>
+<tr><td><code>phone</code></td><td class="n">26 / 79</td><td class="n">32.9%</td></tr>
+<tr><td><code>website</code></td><td class="n">20 / 79</td><td class="n">25.3%</td></tr>
+<tr><td><code>email</code></td><td class="n">0 / 79</td><td class="n">0.0%</td></tr>
+<tr><td><code>description</code></td><td class="n">26 / 79</td><td class="n">32.9%</td></tr>
+<tr><td><code>source_url</code></td><td class="n">79 / 79</td><td class="n">100.0%</td></tr>
+</table>
+<div class="card"><ul>
+<li>التليفون والموقع والوصف بيتملوا بس للشركات اللي صفحتها اتفتحت: 26 من 79. في التشغيل الكامل (بعد الموافقة) مفيش حد 10 لكل صفحة، فالنسبة هتعلى كتير.</li>
+<li>مش موجودين في الأجزاء اللي اتشافت: المدينة، والعنوان، والنشاط. ممكن يكونوا في صفحة "البيانات كاملة" (<code>/11140/…/about</code>)، بس محاولة فتحها عملت timeout.</li>
+<li>الإيميل: 0 هنا، لأن القاعدة اتضافت بعد التشغيل ده. في التشغيل الأخير طلع إيميلين، الاتنين Gmail وHotmail. خطوة التنضيف بتشيلهم قبل ما يوصلوا للـ warehouse (ممكن يكونوا شخصيين)، وبتسيب إيميلات الشركات زي <code>info@…</code>.</li>
+</ul></div>
+
+<h2>٤. عينة: 20 شركة</h2>
+<p class="muted">أول 20 شركة من التشغيل التجريبي، والشركات اللي صفحتها اتقرت جت الأول. التليفون والدومين بعد التنضيف (E.164، والدومين من الموقع)، زي ما هيدخلوا الـ warehouse. <code>source_url</code> هو الصفحة اللي البيانات اتقرت منها، وتقدر تفتحها وتتأكد.</p>
+<table><tr><th>#</th><th>الشركة</th><th>رقمها</th><th>التليفون</th><th>الدومين</th><th>الوصف</th><th>source_url</th></tr>
+<tr><td class="n">1</td><td>LED MIDDLE EAST LIGHTING Expo 2026</td><td class="n">11140</td><td class="n">+201001645408</td><td class="n">smartexpo-eg.com</td><td>المعرض الدولي الثامن لتكنولوجيا الإضاءة ( تكنولوجيا الليد ونظم الإضاءة الحديثة والديكورية والمكونات …</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/11140">/ar/get-listing-data/11140</a></td></tr>
+<tr><td class="n">2</td><td>أأ - الأوائل كومباني للمؤتمرات - FireSec Expo 2025</td><td class="n">12345</td><td class="n">—</td><td class="n">—</td><td>المعرض الدولي الأكبر في مصر والشرق الأوسط المتخصص في أنظمة مكافحة الحرائق والإنذار ، والذي يُقام خلا…</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/12345">/ar/get-listing-data/12345</a></td></tr>
+<tr><td class="n">3</td><td>الأندلسية لمخارج الهواء</td><td class="n">11556</td><td class="n">—</td><td class="n">al-andalosia.com</td><td>تصنيع مخارج ومجاري هواء التكييف المركزي</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/11556">/ar/get-listing-data/11556</a></td></tr>
+<tr><td class="n">4</td><td>الأهرام لمهمات المصانع</td><td class="n">9095</td><td class="n">—</td><td class="n">ahramvalves.com</td><td>استيراد / توريد / توكيلات محابس صناعية ( محابس امان - مصايد بخار - مشغلات هواء وكهرباء - فلوميترات -…</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/9095">/ar/get-listing-data/9095</a></td></tr>
+<tr><td class="n">5</td><td>النور لتشغيل وتشكيل المعادن</td><td class="n">9388</td><td class="n">+201070026260</td><td class="n">alnour-fpm.com</td><td>إنتاج وتوريد المنتجات المعدنية لمجال المقاولات والمجالات الصناعية المتنوعة</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/9388">/ar/get-listing-data/9388</a></td></tr>
+<tr><td class="n">6</td><td>الهندسية للتوريدات الكهربائية والمقاولات العمومية</td><td class="n">8154</td><td class="n">—</td><td class="n">el-handasia.com</td><td>فيوزات الحماية العادية والالكترونية – ثايرستور دايود – مكونات إلكترونية – ثيرموكابلات – سخانات – مغي…</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/8154">/ar/get-listing-data/8154</a></td></tr>
+<tr><td class="n">7</td><td>الهيئة العربية للتصنيع ( الشركة العربية البريطانية للصناعات الديناميكية ABD )</td><td class="n">3446</td><td class="n">—</td><td class="n">aoi.org.eg</td><td>العمل في مجال الأجهزة والمعدات الطبية ( إنتاج الأسرة الطبية بطرازاتها المختلفة – حضانات الأطفال الرق…</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/3446">/ar/get-listing-data/3446</a></td></tr>
+<tr><td class="n">8</td><td>الهيئة العربية للتصنيع ( الشركة العربية للطاقة المتجددة )</td><td class="n">9356</td><td class="n">—</td><td class="n">aoi.org.eg</td><td>تأسست الشركة العربية للطاقة المتجددة عام 2013 كوحدة انتاجية متخصصة في مجال الطاقة المتجددة وخاصة الط…</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/9356">/ar/get-listing-data/9356</a></td></tr>
+<tr><td class="n">9</td><td>الهيئة العربية للتصنيع ( مصنع الإلكترونيات )</td><td class="n">3439</td><td class="n">—</td><td class="n">aoi.org.eg</td><td>اجهزة التليفزيون ( LCD / LED ) – السنترالات الرقمية - اجهزة استقبال البث الرقمى ( ريسيفر) - عدادات (…</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/3439">/ar/get-listing-data/3439</a></td></tr>
+<tr><td class="n">10</td><td>الهيئة العربية للتصنيع ( مصنع المحركات )</td><td class="n">3435</td><td class="n">—</td><td class="n">aoi.org.eg</td><td>القيام بأعمال التصميمات والتطوير والصيانة – إنتاج وتصنيع العديد من قطع غيار المحركات العملاقة كالمست…</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/3435">/ar/get-listing-data/3435</a></td></tr>
+<tr><td class="n">11</td><td>الهيئة العربية للتصنيع ( مصنع صقر للصناعات المتطورة )</td><td class="n">11672</td><td class="n">—</td><td class="n">aoi.org.eg</td><td>من أكبر مصانع الهيئة العربية للتصنيع ويمتلك المصنع امكانيات صناعيه وبحثية متكاملة ومتطورة ونخبة من ا…</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/11672">/ar/get-listing-data/11672</a></td></tr>
+<tr><td class="n">12</td><td>مجموعة البدري للتنمية والاستثمار</td><td class="n">8164</td><td class="n">—</td><td class="n">badrygroup.com</td><td>مجموعة شركات متخصصة تعمل في : الإنشاءات والإضاءة والخدمات الكهربائية والمحولات الكهربائية وأعمال وال…</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/8164">/ar/get-listing-data/8164</a></td></tr>
+<tr><td class="n">13</td><td>مجموعة شركات الحجار مصر</td><td class="n">8135</td><td class="n">—</td><td class="n">elhaggarmisr.com</td><td>توكيلات هندسية وضواغط هواء لجميع الأغراض - ضواغط ترددية وحلزونية - مجففات فلاتر وأجهزة تحكم بالهواء …</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/8135">/ar/get-listing-data/8135</a></td></tr>
+<tr><td class="n">14</td><td>مصر كمبريسور</td><td class="n">10278</td><td class="n">+201221641594</td><td class="n">misrcompressor.com</td><td>الشركة الأولى في بيع وصيانة وتأجير شبكات الهواء المضغوط وملحقاتها في مصر والشرق الأوسط منذ عام 1986</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/10278">/ar/get-listing-data/10278</a></td></tr>
+<tr><td class="n">15</td><td>مكتب الدكتور الفرجاني للاستشارات الصناعية</td><td class="n">8141</td><td class="n">+201006141798</td><td class="n">—</td><td>استشارات بيئية للمصانع وتطبيقات الأيزو – استشارات صناعية وترخيص مصانع – إنشاء ومحطات معالجة المياه و…</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/8141">/ar/get-listing-data/8141</a></td></tr>
+<tr><td class="n">16</td><td>هارد وركر للاستثمار التجاري</td><td class="n">12334</td><td class="n">—</td><td class="n">—</td><td>توريد مهمات أمن صناعي - يونيفورم - معدات مكافحة حريق</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/12334">/ar/get-listing-data/12334</a></td></tr>
+<tr><td class="n">17</td><td>هاى باور للمعدات الهندسية</td><td class="n">7226</td><td class="n">—</td><td class="n">hypowereg.com</td><td>موزع معتمد لENERPAC العالمية منذ عام 1979 (توريد المعدات الهيدروليكية ذات الضغط العالى 700 بار (جاكا…</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/7226">/ar/get-listing-data/7226</a></td></tr>
+<tr><td class="n">18</td><td>الشركة العربية الألمانية - معرض إيجيبت بروجيكتس 2026</td><td class="n">11459</td><td class="n">—</td><td class="n">egypt-projects.com</td><td>المعرض الدولي التاسع للتشييد ومواد البناء من 5 - 7 سبتمبر 2026 بمركز مصر للمعارض الدولية - محور المش…</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/11459">/ar/get-listing-data/11459</a></td></tr>
+<tr><td class="n">19</td><td>أأ - الأوائل كومباني للمؤتمرات - Pool Spa Expo 2025</td><td class="n">12344</td><td class="n">—</td><td class="n">poolandspa-expo.com.eg</td><td>المعرض الدولي الأكبر في مصر والشرق الأوسط المتخصص في حمامات السباحة واللاندسكيب، والذي يُقام خلال ال…</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/12344">/ar/get-listing-data/12344</a></td></tr>
+<tr><td class="n">20</td><td>أأ - الأوائل كومباني للمؤتمرات - Watrex Expo 2025</td><td class="n">11655</td><td class="n">—</td><td class="n">watrexexpo.com.eg</td><td>المعرض الدولي الأكبر في مصر والشرق الأوسط المتخصص في معالجة المياه، الصرف الصحي، البنية التحتية، وال…</td><td class="n"><a href="https://www.egydir.com/ar/get-listing-data/11655">/ar/get-listing-data/11655</a></td></tr>
+</table>
+
+<h2>٥. المشاكل والقرارات</h2>
+<div class="card note"><ul>
+<li><b>الموقع مش ثابت:</b> كتير من الطلبات بتعمل timeout بعد 21 ثانية (من غير حظر: <code>blocked</code> فاضي في كل التشغيلات). الـ harness بيكمل الصفحات التانية ويسجّل الخطأ. في التشغيل الكامل، مراقبة الصحة هتعلّم المصدر لو نسبة الفشل عدّت 30%، وفي التجربة كانت 12 من 38 = 31.6%.</li>
+<li><b>قطاعين بس:</b> Haiku اختار قطاعين من 17 قطاع، وقسم المصانع بس. أقسام الشركات والمستوردين والمصدرين لسه.</li>
+<li><b>الأسماء:</b> فيه أسماء معارض (Expo) جوه دليل المصانع. الموقع نفسه بيعرضها كده.</li>
+<li><b>لوج الأدوات:</b> اختبار <code>test_agent</code> كان بيكتب في نفس اللوج الحقيقي (4 سطور، اتشالوا من الدورة اللي فوق). اتصلّح: الاختبارات مبقتش بتكتب فيه.</li>
+</ul></div>
+<div class="card"><b>يعني إيه الموافقة؟</b> لو وافقت (<code>python -m harness.cli approve egydir</code>)، الكود هيجمع الـ 68 صفحة لكل قطاع من غير LLM، ويفتح صفحة كل شركة، ويتحقق، وينضّف، ويحطها في الـ warehouse ومعاها <code>source_url</code>. ولو الموقع اتغيّر، المصدر هيتعلّم <code>needs_repair</code> ويقف.</div>
+<div class="card q"><b>السؤال:</b> نوافق على egydir بالقطاعين دول، ولا Haiku يضيف باقي القطاعات والأقسام الأول؟</div>
+</main></body></html>

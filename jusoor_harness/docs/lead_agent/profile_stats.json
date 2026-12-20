@@ -1,0 +1,1201 @@
+{
+ "gold": {
+  "rows": 1289,
+  "countries": [
+   [
+    "AE",
+    1040
+   ],
+   [
+    "SA",
+    94
+   ],
+   [
+    "EG",
+    79
+   ],
+   [
+    "KW",
+    76
+   ]
+  ],
+  "fill": {
+   "company_name": {
+    "filled": 1289,
+    "pct": 100.0,
+    "distinct": 1284
+   },
+   "city": {
+    "filled": 1241,
+    "pct": 96.3,
+    "distinct": 154
+   },
+   "industry": {
+    "filled": 1269,
+    "pct": 98.4,
+    "distinct": 476
+   },
+   "address": {
+    "filled": 1109,
+    "pct": 86.0,
+    "distinct": 1098
+   },
+   "lat": {
+    "filled": 1282,
+    "pct": 99.5,
+    "distinct": 1282
+   },
+   "phone": {
+    "filled": 1267,
+    "pct": 98.3,
+    "distinct": 1261
+   },
+   "email": {
+    "filled": 465,
+    "pct": 36.1,
+    "distinct": 464
+   },
+   "website": {
+    "filled": 653,
+    "pct": 50.7,
+    "distinct": 653
+   },
+   "domain": {
+    "filled": 653,
+    "pct": 50.7,
+    "distinct": 653
+   },
+   "description": {
+    "filled": 1289,
+    "pct": 100.0,
+    "distinct": 1254
+   },
+   "cr_or_700_number": {
+    "filled": 0,
+    "pct": 0.0,
+    "distinct": 0
+   },
+   "trade_license_no": {
+    "filled": 0,
+    "pct": 0.0,
+    "distinct": 0
+   },
+   "company_stage": {
+    "filled": 7,
+    "pct": 0.5,
+    "distinct": 3
+   },
+   "head_count": {
+    "filled": 9,
+    "pct": 0.7,
+    "distinct": 2
+   }
+  },
+  "fill_by_country": [
+   [
+    "AE",
+    1040,
+    99.2,
+    35.9,
+    49.3,
+    98.6,
+    99.1
+   ],
+   [
+    "SA",
+    94,
+    95.7,
+    34.0,
+    57.4,
+    98.9,
+    87.2
+   ],
+   [
+    "EG",
+    79,
+    91.1,
+    41.8,
+    60.8,
+    96.2,
+    88.6
+   ],
+   [
+    "KW",
+    76,
+    96.1,
+    35.5,
+    50.0,
+    98.7,
+    97.4
+   ]
+  ],
+  "readiness": [
+   [
+    "high",
+    653
+   ],
+   [
+    "medium",
+    636
+   ]
+  ],
+  "source_count": [
+   [
+    1,
+    162
+   ],
+   [
+    2,
+    854
+   ],
+   [
+    3,
+    249
+   ],
+   [
+    4,
+    24
+   ]
+  ],
+  "signal_count": [
+   [
+    false,
+    1265
+   ],
+   [
+    true,
+    24
+   ]
+  ],
+  "industry_format": [
+   [
+    "Foursquare path (A > B > C)",
+    539
+   ],
+   [
+    "Overture code (snake_case)",
+    413
+   ],
+   [
+    "OSM tag (key=value)",
+    279
+   ],
+   [
+    "Free text (directories / team)",
+    38
+   ],
+   [
+    "empty",
+    20
+   ]
+  ],
+  "top_industry": [
+   [
+    "Business and Professional Services > Office",
+    81
+   ],
+   [
+    "office=company",
+    29
+   ],
+   [
+    "Business and Professional Services > Business Service",
+    28
+   ],
+   [
+    "amenity=restaurant",
+    22
+   ],
+   [
+    "professional_service",
+    21
+   ],
+   [
+    "Business and Professional Services > Business Center",
+    18
+   ],
+   [
+    "party_and_event_planning",
+    14
+   ],
+   [
+    "Business and Professional Services > Health and Beauty Service > Hair Salon",
+    13
+   ],
+   [
+    "Business and Professional Services > Technology Business > IT Service",
+    13
+   ],
+   [
+    "Health and Medicine > Dentist",
+    13
+   ],
+   [
+    "Business and Professional Services > Advertising Agency",
+    12
+   ],
+   [
+    "healthcare=hospital",
+    12
+   ],
+   [
+    "Business and Professional Services > Real Estate Service > Real Estate Agency",
+    12
+   ],
+   [
+    "private_school",
+    11
+   ],
+   [
+    "outpatient_care_facility",
+    11
+   ]
+  ],
+  "top_city": [
+   [
+    "AE",
+    "dubai",
+    310
+   ],
+   [
+    "AE",
+    "Dubai",
+    268
+   ],
+   [
+    "AE",
+    "دبي",
+    156
+   ],
+   [
+    "AE",
+    "abu-dhabi",
+    85
+   ],
+   [
+    "AE",
+    "أبوظبي",
+    54
+   ],
+   [
+    "KW",
+    "Kuwait City",
+    28
+   ],
+   [
+    "AE",
+    "Abu Dhabi",
+    22
+   ],
+   [
+    "AE",
+    "ajman",
+    18
+   ],
+   [
+    "AE",
+    "",
+    16
+   ],
+   [
+    "SA",
+    "Riyadh",
+    16
+   ],
+   [
+    "SA",
+    "الرياض",
+    15
+   ],
+   [
+    "EG",
+    "القاهرة",
+    13
+   ]
+  ],
+  "name_script": [
+   [
+    "Latin / other",
+    1177
+   ],
+   [
+    "Arabic",
+    112
+   ]
+  ],
+  "dup_names": 4,
+  "dup_rows": 8,
+  "desc_len": [
+   15,
+   51.0,
+   982
+  ],
+  "seen": [
+   "2026-12-10T11:20:54Z",
+   "2026-12-13T15:15:22Z"
+  ],
+  "key_type": [
+   [
+    "d:",
+    653
+   ],
+   [
+    "n:",
+    636
+   ]
+  ]
+ },
+ "silver": {
+  "rows": 451879,
+  "countries": [
+   [
+    "EG",
+    238880
+   ],
+   [
+    "AE",
+    119892
+   ],
+   [
+    "SA",
+    78876
+   ],
+   [
+    "KW",
+    14231
+   ]
+  ],
+  "fill": {
+   "company_name": {
+    "filled": 451879,
+    "pct": 100.0,
+    "distinct": 423486
+   },
+   "city": {
+    "filled": 436746,
+    "pct": 96.7,
+    "distinct": 6788
+   },
+   "industry": {
+    "filled": 451074,
+    "pct": 99.8,
+    "distinct": 2471
+   },
+   "address": {
+    "filled": 405992,
+    "pct": 89.8,
+    "distinct": 319792
+   },
+   "lat": {
+    "filled": 450246,
+    "pct": 99.6,
+    "distinct": 355628
+   },
+   "phone": {
+    "filled": 445946,
+    "pct": 98.7,
+    "distinct": 409171
+   },
+   "email": {
+    "filled": 81596,
+    "pct": 18.1,
+    "distinct": 78929
+   },
+   "website": {
+    "filled": 131733,
+    "pct": 29.2,
+    "distinct": 129794
+   },
+   "domain": {
+    "filled": 131733,
+    "pct": 29.2,
+    "distinct": 129777
+   },
+   "description": {
+    "filled": 0,
+    "pct": 0.0,
+    "distinct": 0
+   },
+   "cr_or_700_number": {
+    "filled": 143,
+    "pct": 0.0,
+    "distinct": 143
+   },
+   "trade_license_no": {
+    "filled": 0,
+    "pct": 0.0,
+    "distinct": 0
+   },
+   "company_stage": {
+    "filled": 1,
+    "pct": 0.0,
+    "distinct": 1
+   },
+   "head_count": {
+    "filled": 40,
+    "pct": 0.0,
+    "distinct": 6
+   }
+  },
+  "fill_by_country": [
+   [
+    "EG",
+    238880,
+    98.9,
+    11.6,
+    20.6,
+    99.8,
+    98.7
+   ],
+   [
+    "AE",
+    119892,
+    98.4,
+    32.0,
+    46.1,
+    99.8,
+    96.8
+   ],
+   [
+    "SA",
+    78876,
+    98.4,
+    16.1,
+    28.6,
+    99.8,
+    93.9
+   ],
+   [
+    "KW",
+    14231,
+    98.6,
+    20.6,
+    33.3,
+    99.7,
+    94.3
+   ]
+  ],
+  "readiness": [
+   [
+    "medium",
+    320932
+   ],
+   [
+    "high",
+    130947
+   ]
+  ],
+  "source_count": [
+   [
+    1,
+    415965
+   ],
+   [
+    2,
+    33645
+   ],
+   [
+    3,
+    2145
+   ],
+   [
+    4,
+    124
+   ]
+  ],
+  "signal_count": [
+   [
+    false,
+    450271
+   ],
+   [
+    true,
+    1608
+   ]
+  ],
+  "industry_format": [
+   [
+    "Overture code (snake_case)",
+    371721
+   ],
+   [
+    "Foursquare path (A > B > C)",
+    71590
+   ],
+   [
+    "OSM tag (key=value)",
+    5578
+   ],
+   [
+    "Free text (directories / team)",
+    2185
+   ],
+   [
+    "empty",
+    805
+   ]
+  ],
+  "top_industry": [
+   [
+    "restaurant",
+    14235
+   ],
+   [
+    "shopping",
+    8918
+   ],
+   [
+    "professional_service",
+    8917
+   ],
+   [
+    "clothing_store",
+    8604
+   ],
+   [
+    "real_estate_service",
+    7961
+   ],
+   [
+    "hospital",
+    7274
+   ],
+   [
+    "dental_clinic",
+    6922
+   ],
+   [
+    "cafe",
+    6866
+   ],
+   [
+    "beauty_salon",
+    6667
+   ],
+   [
+    "furniture_store",
+    6169
+   ],
+   [
+    "travel_service",
+    6043
+   ],
+   [
+    "coffee_shop",
+    5926
+   ],
+   [
+    "pharmacy",
+    5820
+   ],
+   [
+    "hotel",
+    5461
+   ],
+   [
+    "party_and_event_planning",
+    5415
+   ]
+  ],
+  "top_city": [
+   [
+    "EG",
+    "القاهرة",
+    66139
+   ],
+   [
+    "AE",
+    "دبي",
+    52629
+   ],
+   [
+    "EG",
+    "الاسكندرية",
+    24848
+   ],
+   [
+    "SA",
+    "الرياض",
+    20219
+   ],
+   [
+    "AE",
+    "Dubai",
+    15508
+   ],
+   [
+    "AE",
+    "أبوظبي",
+    14041
+   ],
+   [
+    "SA",
+    "جدة",
+    11107
+   ],
+   [
+    "AE",
+    "الشارقة",
+    8753
+   ],
+   [
+    "EG",
+    "القاهرة الجديدة",
+    7178
+   ],
+   [
+    "SA",
+    "Riyadh",
+    6942
+   ],
+   [
+    "EG",
+    "السادس من اكتوبر",
+    6091
+   ],
+   [
+    "EG",
+    "المنصورة",
+    5656
+   ]
+  ],
+  "name_script": [
+   [
+    "Latin / other",
+    280577
+   ],
+   [
+    "Arabic",
+    171302
+   ]
+  ],
+  "dup_names": 18558,
+  "dup_rows": 47292,
+  "desc_len": [
+   null,
+   null,
+   null
+  ],
+  "seen": [
+   "2010-05-30T00:00:00Z",
+   "2026-12-13T19:40:34Z"
+  ],
+  "key_type": [
+   [
+    "n:",
+    320146
+   ],
+   [
+    "d:",
+    131733
+   ]
+  ]
+ },
+ "bronze": {
+  "rows": 811897,
+  "countries": [
+   [
+    "SA",
+    309488
+   ],
+   [
+    "EG",
+    195000
+   ],
+   [
+    "AE",
+    193309
+   ],
+   [
+    "KW",
+    114077
+   ],
+   [
+    "BH",
+    11
+   ],
+   [
+    "JO",
+    7
+   ],
+   [
+    "OM",
+    4
+   ],
+   [
+    "QA",
+    1
+   ]
+  ],
+  "fill": {
+   "company_name": {
+    "filled": 811897,
+    "pct": 100.0,
+    "distinct": 738846
+   },
+   "city": {
+    "filled": 609240,
+    "pct": 75.0,
+    "distinct": 13380
+   },
+   "industry": {
+    "filled": 592821,
+    "pct": 73.0,
+    "distinct": 2860
+   },
+   "address": {
+    "filled": 421851,
+    "pct": 52.0,
+    "distinct": 259910
+   },
+   "lat": {
+    "filled": 624504,
+    "pct": 76.9,
+    "distinct": 589362
+   },
+   "phone": {
+    "filled": 155703,
+    "pct": 19.2,
+    "distinct": 127902
+   },
+   "email": {
+    "filled": 2770,
+    "pct": 0.3,
+    "distinct": 2753
+   },
+   "website": {
+    "filled": 19284,
+    "pct": 2.4,
+    "distinct": 19160
+   },
+   "domain": {
+    "filled": 19284,
+    "pct": 2.4,
+    "distinct": 19158
+   },
+   "description": {
+    "filled": 10497,
+    "pct": 1.3,
+    "distinct": 9604
+   },
+   "cr_or_700_number": {
+    "filled": 6092,
+    "pct": 0.8,
+    "distinct": 6085
+   },
+   "trade_license_no": {
+    "filled": 0,
+    "pct": 0.0,
+    "distinct": 0
+   },
+   "company_stage": {
+    "filled": 34,
+    "pct": 0.0,
+    "distinct": 5
+   },
+   "head_count": {
+    "filled": 86,
+    "pct": 0.0,
+    "distinct": 7
+   }
+  },
+  "fill_by_country": [
+   [
+    "SA",
+    309488,
+    0.9,
+    0.2,
+    1.8,
+    96.4,
+    77.5
+   ],
+   [
+    "EG",
+    195000,
+    43.0,
+    0.5,
+    3.6,
+    53.6,
+    79.7
+   ],
+   [
+    "AE",
+    193309,
+    33.1,
+    0.6,
+    3.0,
+    55.8,
+    77.3
+   ],
+   [
+    "KW",
+    114077,
+    4.5,
+    0.1,
+    0.9,
+    71.9,
+    57.1
+   ]
+  ],
+  "readiness": [
+   [
+    "seed",
+    655772
+   ],
+   [
+    "medium",
+    150167
+   ],
+   [
+    "high",
+    5958
+   ]
+  ],
+  "source_count": [
+   [
+    1,
+    786710
+   ],
+   [
+    2,
+    24912
+   ],
+   [
+    3,
+    263
+   ],
+   [
+    4,
+    12
+   ]
+  ],
+  "signal_count": [
+   [
+    false,
+    807828
+   ],
+   [
+    true,
+    4069
+   ]
+  ],
+  "industry_format": [
+   [
+    "Foursquare path (A > B > C)",
+    439881
+   ],
+   [
+    "empty",
+    219076
+   ],
+   [
+    "Overture code (snake_case)",
+    94503
+   ],
+   [
+    "OSM tag (key=value)",
+    50040
+   ],
+   [
+    "Free text (directories / team)",
+    8397
+   ]
+  ],
+  "top_industry": [
+   [
+    "Dining and Drinking > Cafe, Coffee, and Tea House > Café",
+    25565
+   ],
+   [
+    "Business and Professional Services > Office",
+    22067
+   ],
+   [
+    "Dining and Drinking > Cafe, Coffee, and Tea House > Coffee Shop",
+    20771
+   ],
+   [
+    "Business and Professional Services > Health and Beauty Service > Hair Salon",
+    15655
+   ],
+   [
+    "Dining and Drinking > Restaurant",
+    10633
+   ],
+   [
+    "Business and Professional Services > Automotive Service > Automotive Repair Shop",
+    9116
+   ],
+   [
+    "Health and Medicine > Hospital",
+    7142
+   ],
+   [
+    "Travel and Transportation > Lodging > Hotel",
+    7066
+   ],
+   [
+    "Dining and Drinking > Restaurant > Middle Eastern Restaurant",
+    6857
+   ],
+   [
+    "Dining and Drinking > Bakery",
+    6386
+   ],
+   [
+    "Dining and Drinking > Restaurant > Burger Joint",
+    5890
+   ],
+   [
+    "amenity=restaurant",
+    5810
+   ],
+   [
+    "Dining and Drinking > Bar > Hookah Bar",
+    5396
+   ],
+   [
+    "Health and Medicine > Medical Center",
+    5251
+   ],
+   [
+    "Business and Professional Services > Factory",
+    5225
+   ]
+  ],
+  "top_city": [
+   [
+    "AE",
+    "abu-dhabi",
+    45017
+   ],
+   [
+    "SA",
+    "Riyadh",
+    41227
+   ],
+   [
+    "EG",
+    "Cairo",
+    32526
+   ],
+   [
+    "SA",
+    "الرياض",
+    31861
+   ],
+   [
+    "AE",
+    "Dubai",
+    29639
+   ],
+   [
+    "EG",
+    "Alexandria",
+    25753
+   ],
+   [
+    "SA",
+    "Jeddah",
+    23324
+   ],
+   [
+    "KW",
+    "Kuwait City",
+    19827
+   ],
+   [
+    "EG",
+    "Giza",
+    13124
+   ],
+   [
+    "EG",
+    "القاهرة",
+    13056
+   ],
+   [
+    "AE",
+    "دبي",
+    12496
+   ],
+   [
+    "AE",
+    "al-ain",
+    12158
+   ]
+  ],
+  "name_script": [
+   [
+    "Latin / other",
+    544971
+   ],
+   [
+    "Arabic",
+    266926
+   ]
+  ],
+  "dup_names": 40208,
+  "dup_rows": 110376,
+  "desc_len": [
+   15,
+   51.0,
+   823
+  ],
+  "seen": [
+   "2010-02-12T00:00:00Z",
+   "2026-12-13T19:40:34Z"
+  ],
+  "key_type": [
+   [
+    "n:",
+    792613
+   ],
+   [
+    "d:",
+    19284
+   ]
+  ]
+ },
+ "sources_by_level": [
+  [
+   "foursquare_os_places",
+   693,
+   88709,
+   455865
+  ],
+  [
+   "overture_places",
+   612,
+   389263,
+   130672
+  ],
+  [
+   "yello_eg",
+   0,
+   449,
+   72185
+  ],
+  [
+   "yello_ae",
+   876,
+   171,
+   69073
+  ],
+  [
+   "osm_businesses",
+   414,
+   8854,
+   52764
+  ],
+  [
+   "yello_kw",
+   60,
+   26,
+   31082
+  ],
+  [
+   "gleif_lei",
+   1,
+   14,
+   16561
+  ],
+  [
+   "wikidata_companies",
+   33,
+   1107,
+   5100
+  ],
+  [
+   "team_terbo",
+   24,
+   1608,
+   4069
+  ]
+ ],
+ "readiness_x_level": [
+  [
+   "bronze",
+   "high",
+   5958
+  ],
+  [
+   "bronze",
+   "medium",
+   150167
+  ],
+  [
+   "bronze",
+   "seed",
+   655772
+  ],
+  [
+   "gold",
+   "high",
+   653
+  ],
+  [
+   "gold",
+   "medium",
+   636
+  ],
+  [
+   "silver",
+   "high",
+   130947
+  ],
+  [
+   "silver",
+   "medium",
+   320932
+  ]
+ ],
+ "natpack_pool": [
+  [
+   "Pharmaceutical",
+   2,
+   1592,
+   4568,
+   51,
+   4614,
+   23374
+  ],
+  [
+   "Cosmetics",
+   0,
+   1632,
+   593,
+   14,
+   3207,
+   5225
+  ],
+  [
+   "Food & beverage",
+   0,
+   2985,
+   3769,
+   19,
+   8255,
+   30314
+  ],
+  [
+   "Chemicals",
+   1,
+   818,
+   940,
+   9,
+   1401,
+   2152
+  ],
+  [
+   "Industrial / factory",
+   10,
+   5810,
+   4403,
+   41,
+   10263,
+   13260
+  ]
+ ],
+ "totals": 1265065
+}
