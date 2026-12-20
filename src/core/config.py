@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     profiler_output_dir: str = "output"
     openrouter_api_key: SecretStr = SecretStr("")
     profile_model: str = "openrouter/free" 
+    leads_model: str = "openrouter/free"
+    leads_db_path: str = "data/jusoor_levels.duckdb"
     scrapling_internal_requests: int = 3
     max_pages: int = 12
     timeout: int = 20

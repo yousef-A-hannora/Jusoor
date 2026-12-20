@@ -151,6 +151,9 @@ activemq-data/
 # Environments
 .env
 .envrc
+data/
+*.duckdb
+*.db
 .venv
 env/
 venv/
