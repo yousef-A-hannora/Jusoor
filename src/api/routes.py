@@ -1,19 +1,27 @@
 import logging
 import time
 
+import duckdb
 from fastapi import APIRouter, HTTPException, Request
 
 from src.schemas.input_schemas import CompanyInput
+from src.schemas.lead_schemas import LeadMatchRequest, LeadMatchResponse
 from src.schemas.output_schemas import CompanyProfileDraft
 
+from src.agents.leads.matcher import LeadMatcherAgent
 from src.agents.profiler.agent import CompanyProfilerAgent
-
-from src.agents.profiler.scraper import ScraplingWebsiteScraper
-
 from src.agents.profiler.extractor import ProfileExtractor
 
 from src.core.utils import save_profile
 from src.core.config import get_settings
+from src.db.duckdb_repository import DuckDBLeadRepository
+from src.db.lead_repository import LeadRepository
+
+
+def _open_lead_repository(db_path: str):
+    if db_path.endswith(".duckdb"):
+        return DuckDBLeadRepository(db_path=db_path)
+    return LeadRepository(db_path=db_path)
 
 route = APIRouter()
 logger = logging.getLogger("jusoor.api")
@@ -25,6 +33,8 @@ def check_health():
 
 @route.post("/input/{user_id}", response_model=CompanyProfileDraft)
 async def get_user_query(request: Request, company_input: CompanyInput) -> CompanyProfileDraft:
+    from src.agents.profiler.scraper import ScraplingWebsiteScraper
+
     settings = get_settings()
 
     scraper = ScraplingWebsiteScraper(max_pages=12)
@@ -79,3 +89,44 @@ async def get_user_query(request: Request, company_input: CompanyInput) -> Compa
     logger.info("\nCompany Profile Completed!\n")
 
     return CompanyProfileDraft(**result.profile.model_dump())
+
+
+@route.get("/leads/stats")
+def get_leads_stats():
+    settings = get_settings()
+    try:
+        repo = _open_lead_repository(settings.leads_db_path)
+    except (duckdb.IOException, FileNotFoundError, OSError) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Leads database unavailable: {exc}",
+        ) from exc
+    try:
+        return {"db_path": settings.leads_db_path, "counts": repo.count_by_tier()}
+    finally:
+        repo.close()
+
+
+@route.post("/leads/match", response_model=LeadMatchResponse)
+async def match_leads(payload: LeadMatchRequest) -> LeadMatchResponse:
+    settings = get_settings()
+    try:
+        repo = _open_lead_repository(settings.leads_db_path)
+    except (duckdb.IOException, FileNotFoundError, OSError) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Leads database unavailable: {exc}",
+        ) from exc
+    try:
+        agent = LeadMatcherAgent(
+            repository=repo,
+            model=settings.leads_model,
+            api_key=settings.openrouter_api_key.get_secret_value(),
+        )
+        return await agent.match(
+            profile=payload.company_profile,
+            total_leads=payload.total_leads,
+            use_llm=payload.use_llm,
+        )
+    finally:
+        repo.close()
