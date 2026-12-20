@@ -1,0 +1,120 @@
+{
+    "company_name": "Natpack",
+    "country": "Egypt",
+    "languages": [
+      "English"
+    ],
+    "primary_domain": "Industrial packaging",
+    "secondary_domains": [
+      "Plastic packaging",
+      "Packaging solutions"
+    ],
+    "business_model": "manufacturer",
+    "offerings": [
+      {
+        "name": "Plastic packaging solutions",
+        "kind": "service",
+        "description": "Design and manufacture of plastic packaging solutions tailored to the functional, regulatory, and commercial needs of clients.",
+        "category": "Packaging solutions",
+        "evidence": [
+          {
+            "source_url": "https://natpack.info/about/",
+            "snippet": "We design and manufacture plastic packaging solutions tailored to the functional, regulatory, and commercial needs of our clients."
+          },
+          {
+            "source_url": "https://natpack.info/en/",
+            "snippet": "Natpack is a specialized manufacturer of plastic packaging solutions, serving pharmaceutical, cosmetic, food, and industrial sectors since 1996."
+          }
+        ]
+      },
+      {
+        "name": "Flexible packaging",
+        "kind": "product",
+        "description": "Flexible packaging, including flexible tubes and sleeves.",
+        "category": "Flexible packaging",
+        "evidence": [
+          {
+            "source_url": "user_input://initial-company-brief",
+            "snippet": "- Flexible packaging"
+          },
+          {
+            "source_url": "https://natpack.info/facilities/",
+            "snippet": "Specialized extrusion lines designed for producing high-quality flexible tubes and sleeves."
+          }
+        ]
+      },
+      {
+        "name": "Industrial packaging solutions",
+        "kind": "service",
+        "description": "Industrial packaging solutions serving industrial sector clients.",
+        "category": "Industrial packaging solutions",
+        "evidence": [
+          {
+            "source_url": "user_input://initial-company-brief",
+            "snippet": "- Industrial packaging solutions"
+          }
+        ]
+      },
+      {
+        "name": "Bottles",
+        "kind": "product",
+        "description": "Plastic bottles in multiple sizes (e.g., 0051 ml, 0053 ml, 0101 ml, 0103 ml).",
+        "category": "Bottles",
+        "evidence": [
+          {
+            "source_url": "https://natpack.info/shop/",
+            "snippet": "Bottle 0051 ml Read more Bottle 0053 ml Read more Bottle 0101 ml Read more Bottle 0103 ml"
+          }
+        ]
+      },
+      {
+        "name": "Flexible tubes and sleeves",
+        "kind": "product",
+        "description": "High-quality flexible tubes and sleeves produced via specialized extrusion lines.",
+        "category": "Flexible tubes and sleeves",
+        "evidence": [
+          {
+            "source_url": "https://natpack.info/facilities/",
+            "snippet": "Specialized extrusion lines designed for producing high-quality flexible tubes and sleeves."
+          }
+        ]
+      }
+    ],
+    "stated_customers": [
+      "Pharmaceuticals",
+      "Cosmetics",
+      "Food & Beverage",
+      "Chemicals",
+      "Industrial sector"
+    ],
+    "target_buyer_segments": [
+      "Pharmaceutical manufacturers",
+      "Cosmetics manufacturers",
+      "Food and beverage manufacturers",
+      "Chemical manufacturers",
+      "Industrial companies"
+    ],
+    "geography_served": [
+      "Egypt",
+      "30+ countries"
+    ],
+    "size_signals": [
+      "Production of over 1 billion units per year (1B+)",
+      "500+ skilled employees",
+      "Facility spans over 10,000 square meters",
+      "Plant operates 24/7",
+      "Established in 1996",
+      "ISO 7 clean rooms",
+      "Certified to ISO standards",
+      "Machinery brands include Engel, Husky, Bekum, Kautex, Jomar, Novapax"
+    ],
+    "confidence": 0.85,
+    "gaps": [
+      "Exact list of countries served (only '30+ countries' is stated).",
+      "Exact employee count (only '500+' is stated).",
+      "Specific ISO certification names (only 'ISO 7 clean rooms' and generic 'ISO standards' are mentioned).",
+      "Complete product catalog (shop lists only a few items such as bottles).",
+      "Whether 'New Mold', 'Dropper strarization', and 'Oxide Gamma' are actual products.",
+      "Website languages beyond English (only English content observed)."
+    ]
+  }

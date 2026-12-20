@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>تقرير اختبار الـ Collector v2</title>
+<style>
+  body { font-family: "Segoe UI", Tahoma, "Noto Naskh Arabic", sans-serif; direction: rtl; text-align: right;
+         max-width: 920px; margin: 32px auto; padding: 0 20px; line-height: 1.8; color: #1f2328; background: #fff; }
+  h1 { font-size: 1.7em; border-bottom: 2px solid #d0d7de; padding-bottom: 8px; }
+  h2 { font-size: 1.25em; margin-top: 32px; color: #0b4f8a; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+  th, td { border: 1px solid #d0d7de; padding: 6px 10px; vertical-align: top; }
+  th { background: #f6f8fa; }
+  td.n { direction: ltr; text-align: left; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  code { direction: ltr; unicode-bidi: embed; background: #f6f8fa; padding: 1px 5px; border-radius: 4px; font-size: .92em; }
+  .ok { color: #1a7f37; font-weight: 600; }
+  .bad { color: #cf222e; font-weight: 600; }
+  .warn { color: #9a6700; font-weight: 600; }
+  .box { border-right: 4px solid #0b4f8a; background: #f6f8fa; padding: 10px 14px; margin: 14px 0; }
+  .meta { color: #57606a; font-size: .9em; }
+</style>
+</head>
+<body>
+
+<h1>تقرير اختبار الـ Collector v2</h1>
+<p class="meta">التاريخ: 19 ديسمبر 2026 · كل الأرقام هنا من مخرجات الأدوات (التشغيل والاختبارات وقاعدة البيانات)، مش تقديرات.
+التصميم: <code>docs/superpowers/specs/2026-12-19-collector-v2-design.md</code> · الخطة: <code>docs/superpowers/plans/2026-12-19-collector-v2.md</code></p>
+
+<div class="box">
+<b>الخلاصة:</b> الـ collector الجديد شغال من أول الاكتشاف لحد التخزين في PostgreSQL، وكل الاختبارات نجحت.
+أول تشغيل كشف <b>مشكلتين</b> واتصلحوا. وفي التشغيل التاني، من غير أي غلطة، اتجابت <b>110 صفحة</b> و<b>300 سجل</b>
+من EgyDir، والسجلات دي <b>متحجوزة</b> مستنية موافقة شخص زي ما القواعد بتقول.
+ما ظهرش أي موقع جديد، لأن SearXNG ما اشتغلش (Docker مش شغال على الجهاز ده)، والـ index بتاع Common Crawl رفض الاتصال.
+</div>
+
+<h2>1. اللي اتبنى</h2>
+<table>
+<tr><th>الجزء</th><th>الملف</th><th>دوره</th></tr>
+<tr><td>Schema</td><td><code>schema/collector_pg.sql</code></td><td>جداول PostgreSQL: المواقع، الطابور، الـ staging، الشركات، و gold / silver / bronze كـ views بنفس الأسامي القديمة</td></tr>
+<tr><td>الطابور</td><td><code>harness/collector/frontier.py</code></td><td>طابور لكل موقع، والثانيتين بين كل طلب والتاني متطبّقين جوه الداتابيز، فمهما زاد عدد الـ workers مش هيعدّوا الحد</td></tr>
+<tr><td>الـ fetch</td><td><code>harness/collector/fetcher.py</code></td><td>HTTP الأول. لو الصفحة محتاجة JavaScript يفتحها متصفح بيعرّف نفسه. لو فيه block يوقف الموقع ويعلّمه</td></tr>
+<tr><td>الاستخراج</td><td><code>harness/collector/structured.py</code></td><td>JSON-LD و microdata و OpenGraph و tel/mailto. الـ Person بيتجاهل، والإيميلات العامة بس اللي بتتاخد</td></tr>
+<tr><td>الـ workers</td><td><code>harness/collector/worker.py</code></td><td>صفحات مواقع الشركات (home و contact)، وصفحات الـ directories اللي ليها قواعد (list و detail)</td></tr>
+<tr><td>المراقب</td><td><code>harness/collector/supervisor.py</code></td><td>عدد الـ workers حسب الـ RAM الفاضية (كل 30 ثانية، و1300 ميجا محجوزة)، وأقصى عدد متصفحات 2</td></tr>
+<tr><td>الـ pipeline</td><td><code>harness/collector/pipeline.py</code> و <code>clean.py</code></td><td>تنضيف، وإزالة تكرار بالـ domain أو الاسم، وحساب المستوى، و<code>source_url</code> مع كل سجل</td></tr>
+<tr><td>الاكتشاف</td><td><code>harness/collector/discovery.py</code> و <code>categories.yaml</code></td><td>SearXNG و Common Crawl ومصادر القواعد. فيه 20 category في 4 دول، بالعربي والإنجليزي</td></tr>
+<tr><td>النقل</td><td><code>harness/collector/migrate.py</code></td><td>نقل مرة واحدة من DuckDB لـ PostgreSQL، ونفس الـ <code>company_id</code> بيفضل</td></tr>
+<tr><td>التشغيل على الـ VPS</td><td><code>deploy/docker-compose.yml</code> و <code>deploy/searxng/settings.yml</code></td><td>Postgres بحد 1GB، و SearXNG بحد 300 ميجا ومقفول على localhost، والـ collector</td></tr>
+<tr><td>الأوامر</td><td><code>python -m harness.collector</code></td><td><code>init</code> · <code>migrate</code> · <code>discover</code> · <code>run --minutes N</code> · <code>status</code></td></tr>
+</table>
+
+<h2>2. الاختبارات</h2>
+<table>
+<tr><th>الاختبار</th><th>النتيجة</th></tr>
+<tr><td><code>tests/test_collector.py</code>: الاستخراج، الـ JS، التنضيف والمستوى، المراقب، الاكتشاف، الطابور والـ pipeline على PostgreSQL</td><td class="ok">63 من 63 نجحوا</td></tr>
+<tr><td><code>tests/test_pipeline.py</code> (الموجود قبل كده)</td><td class="ok">ALL PASSED</td></tr>
+<tr><td><code>tests/test_dynamic_source.py</code> (الموجود قبل كده)</td><td class="ok">ALL PASSED</td></tr>
+</table>
+
+<h2>3. نقل الـ warehouse لـ PostgreSQL</h2>
+<table>
+<tr><th>البند</th><th>القيمة</th></tr>
+<tr><td>الشركات</td><td class="n">1,265,065</td></tr>
+<tr><td>روابط المصادر (<code>company_sources</code>)</td><td class="n">1,561,856</td></tr>
+<tr><td>gold / silver / bronze</td><td class="n">1,289 / 451,879 / 811,897</td></tr>
+<tr><td>الوقت</td><td class="n">46.8 s</td></tr>
+</table>
+<p>الأرقام مطابقة للـ warehouse الحالي بالظبط. التجربة اتعملت على PostgreSQL مؤقت على port 5433 في فولدر مؤقت، وقاعدة بياناتك الأصلية ما اتلمستش.</p>
+
+<h2>4. التشغيل الأول (5.02 دقيقة): مشكلتين ظهروا واتصلحوا</h2>
+<table>
+<tr><th>المشكلة</th><th>اللي حصل</th><th>الإصلاح</th></tr>
+<tr><td class="bad">سجلات trial دخلت جدول الشركات</td>
+<td>EgyDir لسه trial ومحدش وافق عليه، ومع ذلك 266 شركة دخلت bronze و7 شركات طلعت gold. ده ضد القاعدة اللي بتقول إن سجلات الـ trial ما تدخلش قبل الموافقة (<code>gated_sources</code>).</td>
+<td>سجلات المصادر اللي مش متوافق عليها بتفضل في الـ staging ومش بتدخل الجدول. اتضاف اختبار للحالة دي، واتعملت قاعدة البيانات التجريبية من الأول.</td></tr>
+<tr><td class="bad">شركة نزلت مستوى</td>
+<td>شركة كانت silver نزلت bronze بعد الدمج. السبب إن 824 شركة في الـ warehouse القديم مستواها silver أو gold من غير industry في السطر بتاعها.</td>
+<td>الدمج دلوقتي بيرفع المستوى أو يسيبه زي ما هو، وما بينزّلوش أبداً. واتضاف اختبار.</td></tr>
+</table>
+
+<h2>5. التشغيل التاني بعد الإصلاح (5.06 دقيقة)</h2>
+<table>
+<tr><th>المقياس</th><th>القيمة</th></tr>
+<tr><td>صفحات اتجابت بـ HTTP</td><td class="n">110</td></tr>
+<tr><td>صفحات اتجابت بمتصفح</td><td class="n">0</td></tr>
+<tr><td>سجلات اتطلعت واتحطت في الـ staging</td><td class="n">300</td></tr>
+<tr><td>منهم فيهم تليفون / فيهم وصف</td><td class="n">41 / 100</td></tr>
+<tr><td>اللي دخل جدول الشركات</td><td class="n">0 (<span class="ok">صح</span>: EgyDir لسه trial)</td></tr>
+<tr><td>مواقع اتعملها block / غلطات</td><td class="n">0 / 0</td></tr>
+<tr><td>المسافة بين طلبات EgyDir</td><td class="n">≈ 2.3 s</td></tr>
+<tr><td>صفحات الـ trial</td><td>5 صفحات قايمة لكل قسم، و10 صفحات شركة لكل صفحة قايمة، وده الحد المسموح للمصادر اللي لسه ما اتوافقش عليها</td></tr>
+<tr><td>أكبر عدد workers</td><td class="n">1 HTTP · 0 browser</td></tr>
+<tr><td>أقل RAM فاضية</td><td class="n">1,900 MB</td></tr>
+<tr><td>استهلاك Scrapling client واحد (اتقاس)</td><td class="n">337 MB</td></tr>
+</table>
+
+<h2>6. اللي ما اتختبرش في التشغيل الحقيقي</h2>
+<table>
+<tr><th>البند</th><th>السبب</th></tr>
+<tr><td class="warn">زيادة الـ workers لأكتر من واحد</td><td>كان فيه موقع واحد بس عنده شغل (EgyDir)، والمراقب مش بيشغّل workers أكتر من عدد المواقع اللي عندها شغل، وده المقصود. القرار ده متغطّي بالاختبارات بس.</td></tr>
+<tr><td class="warn">SearXNG</td><td>Docker Desktop مش شغال على الجهاز ده، فـ SearXNG ما اشتغلش، والاكتشاف كمّل من غيره زي ما هو متصمم.</td></tr>
+<tr><td class="warn">Common Crawl</td><td>السيرفر بتاعه قفل الاتصال في التشغيلين. اعتبرته مش متاح ومش بنكرر المحاولة عليه. هنجرّب تاني من الـ VPS.</td></tr>
+<tr><td class="warn">مواقع الشركات المستقلة والمتصفح</td><td>اتختبروا بصفحات تجريبية بس، لأن الاكتشاف ما جابش مواقع حقيقية في التشغيل ده.</td></tr>
+<tr><td class="warn">الدمج بالاسم والمكان</td><td>الـ warehouse القديم بيدمج الشركات اللي أسماؤها متطابقة وبينها أقل من حوالي 300 متر. ده لسه ما اتنقلش، والدمج دلوقتي بالـ domain أو بالاسم مع البلد والمدينة.</td></tr>
+</table>
+
+<h2>7. ملاحظة على الـ VPS</h2>
+<p>Scrapling client واحد بياخد حوالي 337 ميجا، وكل 4 workers بيشاركوا client واحد. يعني الـ worker الواحد بيكلّف حوالي 104 ميجا مش 60 زي ما كنا حاسبين.
+على VPS بـ 4GB، لو الذاكرة المتاحة حوالي 3.6GB (ده افتراض، هيتقاس على الـ VPS)، وبعد ما نحجز 1.3GB، يفضل حوالي 2.3GB للـ workers.
+ده يكفي الحد الأقصى، 20 worker HTTP، أو حوالي 17 worker مع متصفح واحد (450 ميجا).
+المراقب بيقيس الرقم ده بنفسه أول ما يشتغل.</p>
+
+<h2>8. الحاجات اللي رفضتها</h2>
+<table>
+<tr><th>الطلب</th><th>القرار</th></tr>
+<tr><td>لما الـ scraper يتعمله block يتحوّل لـ stealth (Chrome بيخبّي هويته)</td><td class="bad">رفضته. ده تخطّي لقرار صاحب الموقع وضد القاعدة 8. الكود بيوقف الموقع ويعلّمه <code>blocked</code>.</td></tr>
+<tr><td>أعدّل قاعدة الـ stealth في <code>AGENTS.md</code></td><td class="bad">رفضته. اقترحت بداله استثناء للمواقع اللي إديتنا إذن كتابي بس، وما بنيتوش.</td></tr>
+</table>
+
+<h2>9. الخطوات الجاية</h2>
+<ol>
+<li>نشغّل Docker ومعاه SearXNG من <code>deploy/docker-compose.yml</code>، ونعيد تشغيل الـ 5 دقايق عشان نختبر الاكتشاف والـ workers الكتير.</li>
+<li>شخص يراجع EgyDir ويوافق عليه، وساعتها الـ 300 سجل المحجوزين يدخلوا.</li>
+<li>ننقل الدمج بالاسم والمكان من الـ warehouse القديم.</li>
+<li>نشغّل على الـ VPS 72 ساعة ونكتب تقرير.</li>
+</ol>
+
+</body>
+</html>

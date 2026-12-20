@@ -1,0 +1,20 @@
+# keys
+.env
+# collected data and the built warehouse (rebuild with the tools)
+data/
+warehouse/*.duckdb
+warehouse/*.wal
+warehouse/*.building
+__pycache__/
+warehouse/tmp/
+
+# data exports (company data, large files)
+exports/
+
+# run logs, operator logs and reports (company data, written by every run)
+stats/
+# stray Windows device-name file
+nul
+*.zip
+# backups (an old stealth-mode client backup must never be pushed)
+*.bak

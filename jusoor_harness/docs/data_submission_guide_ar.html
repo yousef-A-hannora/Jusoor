@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>دليل إرسال بيانات الشركات</title>
+<meta name="claude:search" content="دليل باللغة العربية يشرح لأعضاء الفريق كيف يرسلون بيانات الشركات بصيغ CSV وJSON وSQL إلى خط بيانات واحد. يعرض الأعمدة المطلوبة والقواعد وطريقة التسليم والأوامر التي يشغلها مسؤول المستودع. صفحة مستند بخط عربي واضح ومخطط لمسار البيانات من الملف حتى جدول الشركات.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@500;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1416);--ink:light-dark(#14161a,#e6eceb);--mut:light-dark(#545a60,#9fb0ae);--teal:light-dark(#0b5d63,#5cc4c9);--soft:light-dark(#eef5f5,#13262a);--rule:light-dark(#d9dee0,#24363a);--bad:light-dark(#a3261d,#ff8a7f);--warn:light-dark(#8a5a00,#f0c060)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.8 "IBM Plex Sans Arabic",Tahoma,sans-serif;overflow-x:clip}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}html{scroll-padding-top:72px}
+main{max-width:1000px;margin:0 auto;padding:0 20px 64px}
+header{background:var(--teal);color:#fff}
+header .in{max-width:1000px;margin:0 auto;padding:40px 20px 32px}
+h1{font:700 clamp(32px,5vw,48px)/1.2 "Noto Naskh Arabic",serif;margin:0 0 12px}
+header p{margin:0;max-width:62ch;font-size:17.5px;opacity:.95}
+h2{font:700 27px/1.35 "Noto Naskh Arabic",serif;margin:48px 0 12px;color:var(--teal)}
+h3{font-size:18px;margin:24px 0 8px}
+p,li{max-width:72ch}
+.flow{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch;margin:24px 0 8px}
+.flow div{flex:1 1 150px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.35);border-radius:10px;padding:12px 14px}
+.flow b{display:block;font-size:15px}
+.flow span{font-size:13.5px;opacity:.9}
+.flow code{background:rgba(0,0,0,.18);color:#fff;padding:1px 6px;border-radius:5px;font-size:12.5px}
+nav.scroll{display:flex;gap:6px;padding:12px 0;border-bottom:1px solid var(--rule);background:var(--bg)}
+nav.scroll a{flex:none;color:var(--teal);text-decoration:none;font-weight:500;padding:8px 12px;border-radius:8px}
+nav.scroll a:hover,nav.scroll a:focus-visible{background:var(--soft);outline:none}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:2}}
+.lead{background:var(--soft);border-inline-start:4px solid var(--teal);padding:16px 18px;border-radius:8px;margin:24px 0}
+.lead ol{margin:6px 0 0;padding-inline-start:1.3em}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:12px 0}
+th,td{text-align:start;padding:9px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{color:var(--mut);font-weight:600;font-size:14px}
+td code,li code,p code{direction:ltr;unicode-bidi:isolate;background:var(--soft);padding:1px 6px;border-radius:5px;font-size:.88em;font-family:Consolas,"Cascadia Mono",monospace}
+.req{color:var(--teal);font-weight:600}
+.r{color:var(--bad);font-weight:600}.w{color:var(--warn);font-weight:600}
+.code{position:relative;margin:12px 0}
+pre{direction:ltr;text-align:left;background:light-dark(#10181a,#071012);color:#e2ecea;padding:16px 18px;border-radius:10px;font:13.5px/1.6 Consolas,"Cascadia Mono",monospace;margin:0}
+.copy{position:absolute;top:8px;left:8px;min-height:36px;padding:4px 12px;border:1px solid #3c5357;background:#1b2a2d;color:#e2ecea;border-radius:7px;font:inherit;font-size:13px;cursor:pointer}
+.copy:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:16px}
+.card{border:1px solid var(--rule);border-radius:10px;padding:14px 16px}
+.card h3{margin-top:0}
+footer{color:var(--mut);font-size:14px;border-top:1px solid var(--rule);margin-top:48px;padding-top:16px}
+@media(max-width:600px){table{font-size:13.5px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--mut);font-size:13px;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header><div class="in">
+  <h1>دليل إرسال بيانات الشركات</h1>
+  <p>كل ملف من كل عضو في الفريق يمر بخط بيانات واحد ويدخل جدولاً واحداً هو <b>companies</b>. أنت ترسل الملف، ومسؤول المستودع يشغّل أمراً واحداً فيُفحص الملف ويُنظَّف ويُدمج مع باقي المصادر.</p>
+  <div class="flow" aria-label="مسار البيانات">
+    <div><b>١. ملفك</b><span>CSV أو JSON أو SQL</span></div>
+    <div><b>٢. الفحص والتنظيف</b><span><code>harness/ingest.py</code> يرفض الصفوف الخاطئة مع السبب</span></div>
+    <div><b>٣. الحفظ</b><span><code>data/raw/team_&lt;name&gt;/</code></span></div>
+    <div><b>٤. الدمج</b><span><code>warehouse/build.py</code> يدمج ويحذف المكرر</span></div>
+    <div><b>٥. الجدول النهائي</b><span><code>gold.companies</code></span></div>
+  </div>
+</div></header>
+
+<main>
+<nav class="scroll" aria-label="أقسام الدليل">
+  <a href="#what">ماذا ترسل</a><a href="#rules">القواعد</a><a href="#formats">صيغ الملفات</a><a href="#handover">طريقة التسليم</a><a href="#owner">لمسؤول المستودع</a>
+</nav>
+
+<div class="lead">
+  <b>باختصار:</b>
+  <ol>
+    <li>صف واحد = شركة واحدة أو فرع واحد، بأسماء الأعمدة الموجودة في القالب.</li>
+    <li>المطلوب إجبارياً عمودان فقط: <code>company_name</code> و<code>country</code>. اترك الخانة فارغة إن لم تعرف القيمة.</li>
+    <li>بيانات شركات فقط: لا أسماء أشخاص ولا بريد أو جوال شخصي.</li>
+    <li>سمِّ الملف <code>اسمك__المحتوى.csv</code> وأرسل المجموعة كاملة في كل مرة.</li>
+  </ol>
+</div>
+
+<h2 id="what">١. ماذا ترسل</h2>
+<p><b>كل صف يمثل شركة واحدة أو فرعاً واحداً.</b> استخدم أسماء الأعمدة التالية كما هي بالإنجليزية. القالب <code>schema/companies_template.csv</code> فيه كل الأعمدة مع صفين للمثال، احذفهما قبل الإرسال.</p>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>العمود</th><th>إجباري</th><th>ماذا تكتب فيه</th><th>مثال</th></tr></thead>
+<tbody>
+<tr><td><code>company_name</code></td><td class="req">نعم</td><td>الاسم التجاري أو القانوني، بالعربية أو الإنجليزية</td><td><code>Nile Tech Solutions</code></td></tr>
+<tr><td><code>country</code></td><td class="req">نعم</td><td>رمز الدولة: <code>EG</code> <code>SA</code> <code>AE</code> <code>KW</code> <code>BH</code> <code>QA</code> <code>OM</code> <code>JO</code> أو <code>MENA</code>. أسماء الدول مقبولة أيضاً (مصر، السعودية، UAE...)</td><td><code>EG</code></td></tr>
+<tr><td><code>source_record_id</code></td><td>يُفضَّل</td><td>رقم الصف عندك. أبقِه ثابتاً عند إعادة الإرسال حتى تحل التحديثات محل الصفوف القديمة بدلاً من تكرارها</td><td><code>CRM-1042</code></td></tr>
+<tr><td><code>city</code></td><td></td><td>المدينة كما هي</td><td><code>Cairo</code></td></tr>
+<tr><td><code>address</code></td><td></td><td>العنوان التفصيلي</td><td>١٢ شارع التحرير، الدقي</td></tr>
+<tr><td><code>lat</code> و <code>lon</code></td><td></td><td>الموقع على الخريطة بالدرجات العشرية</td><td><code>30.04</code> و <code>31.23</code></td></tr>
+<tr><td><code>industry</code></td><td></td><td>القطاع أو النشاط</td><td><code>Software</code></td></tr>
+<tr><td><code>cr_or_700_number</code></td><td></td><td>السجل التجاري السعودي أو الرقم الموحد 700، عشرة أرقام (للسعودية فقط)</td><td><code>1010123456</code></td></tr>
+<tr><td><code>trade_license_no</code></td><td></td><td>رخصة تجارية: دائرة التنمية الاقتصادية في الإمارات أو وزارة التجارة في الكويت</td><td><code>123456</code></td></tr>
+<tr><td><code>website</code></td><td></td><td>الموقع الرسمي للشركة</td><td><code>https://niletech.com.eg</code></td></tr>
+<tr><td><code>email</code></td><td></td><td>بريد <b>الشركة</b> (info@ أو sales@)</td><td><code>info@niletech.com.eg</code></td></tr>
+<tr><td><code>phone</code></td><td></td><td>هاتف الشركة، بأي صيغة</td><td><code>02 2345 6789</code></td></tr>
+<tr><td><code>company_stage</code></td><td></td><td>واحدة من: <code>pre_seed</code> <code>seed</code> <code>series_a</code> <code>series_b</code> <code>series_c_plus</code> <code>growth</code> <code>public</code> <code>sme</code> <code>enterprise</code> <code>government</code> <code>non_profit</code></td><td><code>sme</code></td></tr>
+<tr><td><code>head_count</code></td><td></td><td>عدد الموظفين رقماً أو فئة (من <code>1-10</code> إلى <code>5001+</code>)</td><td><code>45</code></td></tr>
+<tr><td><code>description</code></td><td></td><td>جملة أو جملتان عن النشاط</td><td></td></tr>
+<tr><td><code>source_url</code></td><td></td><td>مصدر الصف: صفحة أو مجموعة بيانات أو اسم التصدير</td><td></td></tr>
+<tr><td><code>collected_at</code></td><td></td><td>وقت الجمع بصيغة ISO</td><td><code>2026-12-13T08:00:00Z</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>لا يلزم ملء كل الأعمدة. <b>اترك الخانة فارغة إذا لم تعرف القيمة</b>، ولا تكتب أبداً <code>N/A</code> أو <code>-</code> أو <code>0</code> أو "غير معروف".</p>
+
+<h2 id="rules">٢. القواعد</h2>
+<p>الصف الذي يخالف القواعد يُنظَّف أو يُرفض:</p>
+<ol>
+  <li><b>بيانات شركات فقط.</b> لا أسماء أشخاص ولا بريد شخصي ولا جوال شخصي. لا ترسل أعمدة مثل الشخص المسؤول أو اسم المالك أو قائمة الموظفين أو حسابات لينكدإن لأشخاص. أي عمود غير موجود في الجدول أعلاه <b>يُحذف ولا يُحفظ أبداً</b>.</li>
+  <li><b>لا بريد مجاني.</b> عناوين gmail وhotmail وyahoo وoutlook وبريد الجامعات تُحذف، لأنها قد تكون بريداً شخصياً.</li>
+  <li><b>الموقع الإلكتروني هو موقع الشركة نفسها.</b> روابط فيسبوك وإنستغرام وLinktree وواتساب وخرائط جوجل ليست مواقع وتُحذف.</li>
+  <li><b>الهواتف</b> تتحول إلى الصيغة الدولية <code dir="ltr">+رمز الدولة ثم الرقم</code>. الرقم الذي لا يناسب الدولة (طول خاطئ أو أرقام الكويت القديمة ذات السبعة أرقام) يُحذف ويبقى الصف.</li>
+  <li><b>بيانات مسموح باستخدامها فقط:</b> مصادر عامة، أو عملك أنت، أو بيانات وافق صاحبها على مشاركتها. لا ترسل بيانات جُمعت بتجاوز تسجيل دخول أو اشتراك مدفوع أو CAPTCHA أو حظر.</li>
+  <li><b>ترميز UTF-8</b> حتى يظهر النص العربي سليماً.</li>
+</ol>
+<h3>ماذا يحدث للصف</h3>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>المشكلة</th><th>النتيجة</th></tr></thead>
+<tbody>
+<tr><td>لا يوجد اسم شركة، أو اسم وهمي (<code>test</code> أو <code>N/A</code>)، أو الدولة فارغة أو غير معروفة</td><td><span class="r">يُرفض الصف</span> ويُسجَّل مع السبب</td></tr>
+<tr><td>هاتف خاطئ، بريد مجاني، رابط تواصل اجتماعي بدل موقع، سجل تجاري خاطئ، مرحلة غير معروفة، إحداثيات خاطئة</td><td><span class="w">تُحذف القيمة</span> ويبقى الصف مع تحذير في التقرير</td></tr>
+<tr><td>نفس <code>source_record_id</code> مكرر في الملف</td><td>يُحتفظ بآخر صف</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="formats">٣. صيغ الملفات</h2>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>ما لديك</th><th>ماذا ترسل</th></tr></thead>
+<tbody>
+<tr><td>جدول بيانات (Excel أو Google Sheets)</td><td><b>احفظه بصيغة CSV UTF-8</b>، فملفات Excel لا تُقرأ مباشرة</td></tr>
+<tr><td>ملف CSV أو TSV من أي برنامج</td><td>كما هو، والفاصل يُكتشف تلقائياً (فاصلة أو فاصلة منقوطة أو Tab أو <code>|</code>)</td></tr>
+<tr><td>JSON</td><td>مصفوفة من العناصر، أو <code>{"rows": [...]}</code> (أو <code>data</code> أو <code>records</code> أو <code>results</code> أو <code>items</code>). وملفات JSON Lines (<code>.jsonl</code>) مقبولة</td></tr>
+<tr><td>قاعدة بيانات</td><td><b>ملف SQLite أو DuckDB</b> مع ذكر اسم الجدول، أو صدِّر الجدول إلى CSV</td></tr>
+<tr><td>ملف <code>.sql</code></td><td>فقط بصيغة SQLite (‏<code>CREATE TABLE</code> و<code>INSERT</code>). من MySQL أو PostgreSQL صدِّر إلى CSV كما في الأسفل</td></tr>
+<tr><td>Parquet</td><td>كما هو</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>التصدير من قاعدة SQL إلى CSV مع إعادة تسمية الأعمدة</h3>
+<div class="code"><button class="copy" type="button">نسخ</button><pre><code>-- PostgreSQL (psql)
+\copy (SELECT id AS source_record_id, name AS company_name, 'EG' AS country, city, phone, website, email
+       FROM businesses) TO 'export.csv' WITH CSV HEADER ENCODING 'UTF8'
+
+-- MySQL
+SELECT 'source_record_id','company_name','country','city','phone','website','email'
+UNION ALL
+SELECT id, name, 'EG', city, phone, website, email FROM businesses
+INTO OUTFILE '/tmp/export.csv' CHARACTER SET utf8mb4 FIELDS TERMINATED BY ',' ENCLOSED BY '"' LINES TERMINATED BY '\n';
+
+-- SQLite
+.headers on
+.mode csv
+.output export.csv
+SELECT id AS source_record_id, name AS company_name, 'EG' AS country, city, phone FROM businesses;</code></pre></div>
+
+<h3>أسماء أعمدة مختلفة؟</h3>
+<p>الأسماء الشائعة تُعرف تلقائياً، مثل <code>name</code> و<code>Business Name</code> و<code>Tel</code> و<code>Web</code> و<code>Governorate</code> و<code>Sector</code> و"اسم الشركة" و"الهاتف". لأي أسماء أخرى أرسل مع بياناتك ملف ربط صغيراً مثل <code>schema/mapping_example.yaml</code>:</p>
+<div class="code"><button class="copy" type="button">نسخ</button><pre><code>columns:            # contract field: your column
+  company_name: "Business Name"
+  phone: "Tel 1"
+defaults:           # used when the file has no such column
+  country: EG</code></pre></div>
+
+<h2 id="handover">٤. طريقة التسليم</h2>
+<div class="cols">
+  <div class="card"><h3>١. سمِّ الملف</h3><p><code>اسمك__المحتوى.الامتداد</code>، مثل <code>sara__cairo_clinics.csv</code>، بأحرف إنجليزية صغيرة وأرقام وشرطة سفلية.</p></div>
+  <div class="card"><h3>٢. ضعه في مجلد الفريق</h3><p>ضع الملف، ومعه ملف الربط إن وُجد، في مجلد الاستلام المشترك أو أرسله لمسؤول المستودع، مع سطر واحد: من أين جاءت البيانات ومتى.</p></div>
+  <div class="card"><h3>٣. أرسل المجموعة كاملة</h3><p>إعادة إرسال نفس "المحتوى" <b>تستبدل</b> ملفك السابق بنفس الاسم، لذا أرسل كل الصفوف في كل مرة، وليس الجديدة فقط.</p></div>
+</div>
+<p>اختياري: إذا كان لديك المستودع وDocker، افحص ملفك قبل الإرسال. هذا الفحص لا يحفظ شيئاً:</p>
+<div class="code"><button class="copy" type="button">نسخ</button><pre><code>.\jusoor.ps1 ingest --file data\inbox\sara__cairo_clinics.csv --team sara --source cairo_clinics --dry-run</code></pre></div>
+<p>يعرض التقرير عدد الصفوف المقبولة وأسباب الرفض والأعمدة المحذوفة ومدى امتلاء كل حقل.</p>
+
+<h2 id="owner">٥. لمسؤول المستودع</h2>
+<div class="code"><button class="copy" type="button">نسخ</button><pre><code># 1. check only (nothing stored), read the report
+.\jusoor.ps1 ingest --file data\inbox\sara__cairo_clinics.csv --team sara --source cairo_clinics --dry-run
+# 2. store it (add --mapping data\inbox\sara_map.yaml or --table businesses when needed)
+.\jusoor.ps1 ingest --file data\inbox\sara__cairo_clinics.csv --team sara --source cairo_clinics
+# 3. rebuild the warehouse (picks up every data\raw\team_* folder)
+$env:PYTHONPATH="."; ..\.venv\Scripts\python.exe warehouse\build.py</code></pre></div>
+<h3>ما الذي يكتبه أمر الفحص</h3>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>الملف</th><th>المحتوى</th></tr></thead>
+<tbody>
+<tr><td><code>data/raw/team_&lt;team&gt;/&lt;source&gt;.jsonl</code></td><td>الصفوف المقبولة بعد التنظيف، بشكل العقد الموحد</td></tr>
+<tr><td><code>data/reports/rejected_team_&lt;team&gt;_&lt;source&gt;.jsonl</code></td><td>الصفوف المرفوضة مع الأسباب، لإعادتها إلى صاحبها</td></tr>
+<tr><td><code>data/reports/ingest_team_&lt;team&gt;_&lt;source&gt;.json</code></td><td>التقرير</td></tr>
+<tr><td><code>data/submissions/&lt;team&gt;/&lt;source&gt;/</code></td><td>الملف الأصلي كما وصل</td></tr>
+</tbody>
+</table>
+</div>
+<p>بعد إعادة البناء تظهر صفوف الفريق في <code>gold.companies</code>، مع مصدر كل صف في <code>gold.company_sources</code>، مدمجة مع المصادر الأخرى: نفس الموقع الإلكتروني، أو نفس الاسم والدولة والمدينة، يعني نفس الشركة.</p>
+<p>ويُحدَّد هناك <code>outreach_readiness</code>:</p>
+<ul>
+  <li><b>high</b>: وسيلة تواصل (هاتف أو بريد) + موقع إلكتروني + موقع جغرافي (مدينة أو عنوان أو إحداثيات).</li>
+  <li><b>medium</b>: وسيلة تواصل فقط.</li>
+  <li><b>seed</b>: الباقي.</li>
+</ul>
+
+<footer>
+  الملفات: العقد <code>schema/company_record.schema.json</code>، الجدول النهائي <code>schema/companies.sql</code>، القالب <code>schema/companies_template.csv</code>، الكود <code>harness/ingest.py</code>، الاختبارات <code>tests/test_ingest.py</code>.
+</footer>
+</main>
+
+<script>
+{
+  for (const b of document.querySelectorAll('.copy')) {
+    b.addEventListener('click', async () => {
+      const t = b.parentElement.querySelector('pre').innerText;
+      try { await navigator.clipboard.writeText(t); b.textContent = 'تم النسخ'; }
+      catch (e) { b.textContent = 'حدّد النص وانسخه'; }
+      setTimeout(() => { b.textContent = 'نسخ'; }, 1800);
+    });
+  }
+}
+</script>
+</body>
+</html>

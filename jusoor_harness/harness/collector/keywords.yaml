@@ -1,0 +1,335 @@
+# Search keyword dictionary for discovery. A keyword is a business form plus a specific trade term:
+#   Arabic:  <form> <term>    e.g. "مصنع بوليمر", "تاجر أخشاب"
+#   English: <term> <form>    e.g. "polymer factory", "timber trader"
+# Each keyword is searched with a country name, then with each city (discovery.keyword_queries).
+# 30 categories x ~30 terms x 11-13 forms x 2 languages = more than 20,000 keywords (checked by a test).
+# To add coverage: add terms to a category, or a new category with its form set. Category ids are labels only.
+
+forms:
+  goods:
+    ar: [مصنع, مصانع, تاجر, تاجر جملة, مورد, موزع, مستورد, مصدر, وكيل, معرض, شركة, مؤسسة, مخزن]
+    en: [factory, manufacturer, producer, supplier, trader, distributor, importer, exporter, wholesaler, dealer, company, agent, showroom]
+  services:
+    ar: [شركة, شركات, مكتب, مؤسسة, وكالة, مركز, مزود, مقاول, استشاري, خدمات, أفضل شركة]
+    en: [company, companies, agency, firm, services, contractor, provider, consultants, office, center, specialists]
+
+places:
+  EG:
+    name: [Egypt, مصر]
+    cities: [[Cairo, القاهرة], [Alexandria, الإسكندرية], [Giza, الجيزة], [6th of October, 6 أكتوبر],
+             [10th of Ramadan, العاشر من رمضان], [Mansoura, المنصورة], [Tanta, طنطا], [Port Said, بورسعيد],
+             [Suez, السويس], [Assiut, أسيوط], [Sadat City, مدينة السادات], [Obour, العبور]]
+  SA:
+    name: [Saudi Arabia, السعودية]
+    cities: [[Riyadh, الرياض], [Jeddah, جدة], [Dammam, الدمام], [Mecca, مكة], [Medina, المدينة المنورة],
+             [Khobar, الخبر], [Jubail, الجبيل], [Qassim, القصيم], [Tabuk, تبوك], [Abha, أبها], [Taif, الطائف]]
+  AE:
+    name: [UAE, الإمارات]
+    cities: [[Dubai, دبي], [Abu Dhabi, أبوظبي], [Sharjah, الشارقة], [Ajman, عجمان], [Ras Al Khaimah, رأس الخيمة],
+             [Fujairah, الفجيرة], [Al Ain, العين], [Umm Al Quwain, أم القيوين]]
+  KW:
+    name: [Kuwait, الكويت]
+    cities: [[Kuwait City, مدينة الكويت], [Hawalli, حولي], [Farwaniya, الفروانية], [Ahmadi, الأحمدي],
+             [Jahra, الجهراء], [Shuwaikh, الشويخ]]
+
+categories:
+  - id: building_materials
+    forms: goods
+    ar: [أسمنت, حديد تسليح, طوب, بلوك, رمل, زلط, جبس, رخام, جرانيت, سيراميك, بورسلين, بلاط, دهانات, عوازل, مواد عزل مائي,
+         خرسانة جاهزة, ألواح جبسية, مواسير, أدوات صحية, خلاطات, أبواب خشب, أبواب حديد, ألوميتال, زجاج سيكوريت, مسامير,
+         سقالات, حجر هاشمي, انترلوك, كربستون, شبك حديد, صاج]
+    en: [cement, rebar, steel bars, bricks, concrete blocks, sand, gypsum, marble, granite, ceramic tiles, porcelain tiles,
+         floor tiles, paints, insulation materials, waterproofing materials, ready mix concrete, gypsum boards, pipes,
+         sanitary ware, faucets, wooden doors, steel doors, aluminium windows, tempered glass, nails, scaffolding,
+         natural stone, interlock pavers, curbstones, wire mesh, steel sheets]
+  - id: wood_timber
+    forms: goods
+    ar: [أخشاب, خشب زان, خشب موسكي, خشب سويد, خشب ماهوجني, خشب بلوط, خشب أرو, أبلكاش, MDF, كونتر, قشرة خشب, خشب طبيعي,
+         خشب مستورد, خشب صناديق, باليتات خشب, ألواح خشب, خشب أرضيات, باركيه, خشب HDF, فورمايكا, خشب تيك, خشب جوز,
+         خشب معالج, خشب نجارة, خشب لاتيه, خشب بناء, خشب ديكور, خشب أبيض, نشارة خشب, خشب كونتر مرين]
+    en: [timber, beech wood, pine wood, plywood, MDF boards, HDF boards, hardwood, softwood, oak wood, teak wood, mahogany,
+         walnut wood, wood veneer, wooden pallets, lumber, wood flooring, parquet, laminate flooring, chipboard,
+         particle board, OSB boards, formica sheets, treated wood, wood planks, wood logs, sawn timber, decking wood,
+         wood panels, imported timber, sawdust]
+  - id: plastics_packaging
+    forms: goods
+    ar: [بوليمر, بلاستيك, بولي إيثيلين, بولي بروبلين, بي في سي, حبيبات بلاستيك, ماستر باتش, أكياس بلاستيك, عبوات بلاستيك,
+         زجاجات بلاستيك, كرتون, علب كرتون, كراتين مضلعة, أكياس ورق, تغليف, مواد تغليف, استرتش, شرنك, فوم,
+         بلاستيك معاد تدويره, خراطيم بلاستيك, مواسير بلاستيك, أكواب بلاستيك, عبوات طعام, أغطية بلاستيك, جراكن,
+         براميل بلاستيك, شنط قماش, ليبل وملصقات, نايلون, بولي ستايرين]
+    en: [polymer, plastic, polyethylene, polypropylene, PVC, plastic granules, masterbatch, plastic bags, plastic containers,
+         plastic bottles, PET preforms, cardboard boxes, corrugated cartons, paper bags, packaging materials, stretch film,
+         shrink film, foam packaging, recycled plastic, plastic hoses, plastic pipes, plastic cups, food containers,
+         plastic caps, jerry cans, plastic drums, non woven bags, labels and stickers, flexible packaging, nylon,
+         polystyrene, blister packaging]
+  - id: metals_steel
+    forms: goods
+    ar: [حديد, صلب, ألومنيوم, نحاس, ستانلس ستيل, خردة, خردة حديد, مواسير حديد, قطاعات حديد, زوايا حديد, كمر حديد,
+         صاج مجلفن, ألواح ألومنيوم, أسلاك نحاس, سبائك, رصاص, زنك, مسبوكات, مشغولات معدنية, هياكل معدنية, براغي وصواميل,
+         سلك شائك, جلفنة, قطع معدنية, مكابس معدن, تشكيل معادن, درفلة, لفائف صلب, مطروقات, صاج مشكل]
+    en: [steel, iron, aluminium, copper, stainless steel, scrap metal, steel pipes, steel sections, steel angles, steel beams,
+         galvanized sheets, aluminium sheets, copper wire, alloys, lead, zinc, metal castings, metal fabrication,
+         steel structures, bolts and nuts, barbed wire, galvanizing, metal parts, welding supplies, metal stamping,
+         metal forming, rolling mill, steel coils, forged parts, sheet metal]
+  - id: food_manufacturing
+    forms: goods
+    ar: [أغذية, ألبان, أجبان, عصائر, مياه معدنية, مكرونة, دقيق, زيوت, سمن, حلويات, شوكولاتة, بسكويت, مخبوزات, تمور, عسل,
+         توابل, بهارات, شاي, قهوة, لحوم, دواجن, أسماك, مجمدات, معلبات, صلصة, مربى, مخللات, سكر, أرز, بقوليات, مكسرات,
+         حلاوة طحينية, آيس كريم, سناكس]
+    en: [food, dairy, cheese, juice, mineral water, pasta, flour, edible oil, ghee, sweets, chocolate, biscuits, bakery,
+         dates, honey, spices, tea, coffee, meat, poultry, seafood, frozen food, canned food, tomato paste, jam, pickles,
+         sugar, rice, legumes, nuts, tahini, ice cream, snacks]
+  - id: agriculture
+    forms: goods
+    ar: [أسمدة, مبيدات, بذور, تقاوي, شتلات, نخيل, صوب زراعية, أعلاف, أعلاف دواجن, معدات زراعية, ري بالتنقيط, رشاشات ري,
+         جرارات زراعية, خضروات, فاكهة, موالح, بطاطس, بصل, عنب, مانجو, فراولة, زهور, نباتات زينة, تربة زراعية, بيت موس,
+         أسمدة عضوية, دواجن حية, أسماك مزارع, مواشي, أغنام, أبقار, زراعة مائية]
+    en: [fertilizers, pesticides, seeds, seedlings, palm trees, greenhouses, animal feed, poultry feed,
+         agricultural equipment, drip irrigation, sprinklers, tractors, vegetables, fruits, citrus, potatoes, onions,
+         grapes, mangoes, strawberries, flowers, ornamental plants, soil, peat moss, organic fertilizer, live poultry,
+         farmed fish, livestock, sheep, cattle, hydroponics, fodder]
+  - id: chemicals
+    forms: goods
+    ar: [كيماويات, منظفات, صابون, شامبو, مطهرات, كلور, أحماض, صودا كاوية, مذيبات, أصباغ, أحبار, راتنجات, غراء, سيليكون,
+         إيبوكسي, مواد لاصقة, زيوت صناعية, شحوم, زيوت محركات, إضافات خرسانة, كيماويات معالجة مياه, بتروكيماويات, عطور,
+         زيوت عطرية, مستحضرات تجميل, ورنيش, تنر, بويات, مواد خام كيميائية, منظفات صناعية]
+    en: [chemicals, detergents, soap, shampoo, disinfectants, chlorine, acids, caustic soda, solvents, dyes, printing inks,
+         resins, adhesives, glue, silicone, epoxy, industrial oils, grease, lubricants, motor oil, concrete admixtures,
+         water treatment chemicals, petrochemicals, perfumes, essential oils, cosmetics, varnish, thinner, pigments,
+         raw chemicals, industrial cleaners]
+  - id: electrical
+    forms: goods
+    ar: [كابلات, أسلاك كهربائية, لوحات كهربائية, مفاتيح كهرباء, إضاءة, لمبات ليد, كشافات, محولات كهربائية, مولدات,
+         مولدات ديزل, بطاريات, يو بي اس, ألواح شمسية, إنفرتر, عدادات كهرباء, قواطع, مواتير كهربائية, طلمبات مياه,
+         كاميرات مراقبة, إنذار حريق, أجهزة منزلية, ثلاجات, غسالات, تلفزيونات, عدد كهربائية, ترانسات, شواحن سيارات كهربائية,
+         أجهزة منزل ذكي, أفياش, مستلزمات كهرباء]
+    en: [cables, electrical wires, switchgear, electrical panels, switches and sockets, lighting, LED lights, floodlights,
+         transformers, generators, diesel generators, batteries, UPS, solar panels, inverters, electricity meters,
+         circuit breakers, electric motors, water pumps, CCTV cameras, fire alarm, home appliances, refrigerators,
+         washing machines, televisions, power tools, EV chargers, smart home devices, electrical supplies, cable trays]
+  - id: hvac
+    forms: goods
+    ar: [تكييف, مكيفات, تكييف مركزي, تكييف سبليت, تشيلر, دكت, مراوح شفط, تهوية, تبريد, غرف تبريد, ثلاجات عرض, سخانات مياه,
+         غلايات, فلاتر هواء, عزل دكت, ضواغط, فريون, مبردات هواء, مكيفات صحراوي, أنظمة VRF, تكييف شباك, مضخات حرارية,
+         تبريد صناعي, قطع غيار تكييف, مجاري هواء, مكيفات مستعملة, مراوح سقف, أبراج تبريد, وحدات فان كويل, نحاس تكييف]
+    en: [air conditioning, air conditioners, central AC, split AC, chillers, ductwork, exhaust fans, ventilation,
+         refrigeration, cold rooms, display fridges, water heaters, boilers, air filters, duct insulation, compressors,
+         refrigerant gas, air coolers, evaporative coolers, VRF systems, window AC, heat pumps, industrial cooling,
+         AC spare parts, air ducts, used air conditioners, ceiling fans, cooling towers, fan coil units, AC copper pipes]
+  - id: furniture
+    forms: goods
+    ar: [أثاث, أثاث مكتبي, أثاث منزلي, أثاث فنادق, غرف نوم, أنتريهات, صالونات, كراسي, طاولات, مكاتب خشب, مطابخ,
+         مطابخ ألوميتال, دواليب, مراتب, سراير, ستائر, سجاد, موكيت, ورق حائط, ديكور, إكسسوارات منزلية, أثاث حدائق,
+         أثاث مدارس, أثاث مستشفيات, كنب, أثاث خشبي, أثاث معدني, رفوف, خزائن, منتجات خيزران]
+    en: [furniture, office furniture, home furniture, hotel furniture, bedroom sets, sofas, chairs, tables, desks, kitchens,
+         wardrobes, mattresses, beds, curtains, carpets, rugs, wallpaper, interior decor, home accessories,
+         outdoor furniture, school furniture, hospital furniture, wooden furniture, metal furniture, shelves, cabinets,
+         rattan furniture, upholstery, lighting fixtures, blinds]
+  - id: textiles
+    forms: goods
+    ar: [ملابس, نسيج, أقمشة, قطن, غزل, ملابس جاهزة, ملابس أطفال, ملابس رياضية, يونيفورم, ملابس عمل, ملابس داخلية, جينز,
+         تيشيرتات, عبايات, أحذية, شنط, جلود, مفروشات, بطاطين, فوط, ملايات, خيوط, تطريز, صباغة أقمشة, طباعة على القماش,
+         أقمشة ستائر, سجاد يدوي, ملابس محجبات, ملابس رجالي, شرابات]
+    en: [garments, textiles, fabrics, cotton, yarn, ready made garments, kids clothing, sportswear, uniforms, workwear,
+         underwear, denim, t-shirts, abayas, shoes, bags, leather, home textiles, blankets, towels, bed linen, threads,
+         embroidery, fabric dyeing, textile printing, curtain fabrics, handmade carpets, socks, knitwear, hijab fashion]
+  - id: automotive
+    forms: goods
+    ar: [قطع غيار سيارات, إطارات, كاوتش, بطاريات سيارات, زيوت سيارات, فلاتر سيارات, زجاج سيارات, إكسسوارات سيارات,
+         سيارات مستعملة, سيارات جديدة, شاحنات, معدات ثقيلة, رافعات, أوناش, قطع غيار شاحنات, قطع غيار معدات, فرامل, رديترات,
+         عوادم, جنوط, دراجات نارية, سكوتر, حافلات, مقطورات, معدات غسيل سيارات, كهرباء سيارات, قطع غيار يابانية,
+         قطع غيار ألماني, قطع غيار كوري, زيوت هيدروليك]
+    en: [auto parts, tyres, car batteries, car oils, car filters, car glass, car accessories, used cars, new cars,
+         heavy trucks, heavy equipment, cranes, forklifts, truck parts, equipment spare parts, brakes, radiators,
+         exhaust systems, alloy wheels, motorcycles, scooters, buses, trailers, car wash equipment, auto electrical parts,
+         japanese car parts, german car parts, korean car parts, hydraulic oil, engine parts]
+  - id: healthcare
+    forms: goods
+    ar: [مستلزمات طبية, أجهزة طبية, معدات طبية, أدوات جراحية, كمامات, قفازات طبية, سرنجات, أسرة مستشفيات, كراسي متحركة,
+         أجهزة أشعة, أجهزة تحاليل, مستلزمات أسنان, أجهزة أسنان, نظارات طبية, عدسات لاصقة, سماعات أذن طبية, أطراف صناعية,
+         أجهزة تنفس, أكسجين طبي, مستهلكات طبية, شاش وقطن طبي, ملابس طبية, أجهزة علاج طبيعي, أجهزة قياس ضغط, أجهزة سكر,
+         أجهزة تعقيم, أجهزة تجميل, أجهزة ليزر, مستلزمات معامل, مستلزمات عظام]
+    en: [medical supplies, medical devices, medical equipment, surgical instruments, face masks, medical gloves, syringes,
+         hospital beds, wheelchairs, x-ray machines, laboratory equipment, dental supplies, dental equipment,
+         optical glasses, contact lenses, hearing aids, prosthetics, ventilators, medical oxygen, medical consumables,
+         gauze and cotton, scrubs, physiotherapy equipment, blood pressure monitors, glucose meters,
+         sterilization equipment, aesthetic devices, laser machines, lab consumables, orthopedic supplies]
+  - id: pharma
+    forms: goods
+    ar: [أدوية, مستحضرات صيدلانية, أدوية بيطرية, مكملات غذائية, فيتامينات, أعشاب طبية, مستحضرات تجميل طبية, لقاحات,
+         مضادات حيوية, مستلزمات صيدليات, أدوية بشرية, محاليل وريدية, مواد خام دوائية, أدوية جنيسة, مستحضرات أطفال,
+         منتجات عناية بالبشرة, منتجات عناية بالشعر, أغذية أطفال, حليب أطفال, مستحضرات طبيعية, زيوت طبية, كريمات, مراهم,
+         أقراص, شراب أدوية, أعشاب, مكملات رياضية, منتجات صحية, أدوية بدون وصفة, مستلزمات تجميل]
+    en: [pharmaceuticals, medicines, veterinary medicines, food supplements, vitamins, herbal medicines, cosmeceuticals,
+         vaccines, antibiotics, pharmacy supplies, generic drugs, IV fluids, active pharmaceutical ingredients,
+         baby products, skin care products, hair care products, baby food, infant formula, natural products, creams,
+         ointments, tablets, syrups, herbs, sports supplements, nutraceuticals, OTC medicines, health products,
+         beauty supplies, medical cosmetics]
+  - id: printing_paper
+    forms: goods
+    ar: [ورق, مطابع, طباعة أوفست, طباعة ديجيتال, ورق طباعة, أدوات مكتبية, كتب, مجلات, كراسات, دفاتر, أحبار طابعات,
+         ماكينات طباعة, لافتات, يافطات, لوحات إعلانية, كروت شخصية, طباعة علب, مناديل ورقية, ورق تواليت, أكواب ورقية,
+         ورق كرافت, رولات ورق, كرتون مقوى, أدوات مدرسية, هدايا دعائية, طباعة تيشيرتات, أختام, بنرات, ستيكرات, تقاويم]
+    en: [paper, printing press, offset printing, digital printing, printing paper, office stationery, books, magazines,
+         notebooks, printer ink, printing machines, signage, signs, billboards, business cards, box printing,
+         tissue paper, toilet paper, paper cups, kraft paper, paper rolls, paperboard, school supplies, promotional gifts,
+         t-shirt printing, rubber stamps, banners, stickers, packaging printing, calendars]
+  - id: machinery_industrial
+    forms: goods
+    ar: [ماكينات, معدات صناعية, خطوط إنتاج, ماكينات تعبئة, ماكينات تغليف, مكابس, كمبروسرات, مضخات, صمامات, محابس,
+         رولمان بلي, سيور ناقلة, جيربوكس, أدوات قياس, معدات لحام, معدات مطابخ, معدات مخابز, معدات مطاعم, ماكينات خياطة,
+         ماكينات CNC, مخارط, معدات رفع, روافع شوكية, جنازير, هيدروليك, نيوماتيك, فلاتر صناعية, غلايات صناعية,
+         أفران صناعية, معدات مصانع]
+    en: [machinery, industrial equipment, production lines, filling machines, packaging machines, presses, air compressors,
+         pumps, valves, bearings, conveyor belts, gearboxes, measuring instruments, welding equipment, kitchen equipment,
+         bakery equipment, restaurant equipment, sewing machines, CNC machines, lathes, lifting equipment,
+         industrial chains, hydraulics, pneumatics, industrial filters, industrial boilers, industrial ovens,
+         factory equipment, machine spare parts, industrial tools]
+  - id: oil_gas_energy
+    forms: goods
+    ar: [بترول, غاز, معدات بترولية, وقود, ديزل, غاز طبيعي, أسطوانات غاز, زيوت تشحيم, مواسير بترول, معدات حفر,
+         طاقة متجددة, طاقة رياح, عزل أنابيب, صمامات بترول, خزانات وقود, بيتومين, أسفلت, فحم, فحم نباتي, حطب, غازات صناعية,
+         أكسجين صناعي, نيتروجين, سولار, بنزين, كيروسين, زيوت مستعملة, معدات محطات وقود, عدادات وقود, أنابيب غاز]
+    en: [petroleum, gas, oilfield equipment, fuel, diesel, natural gas, LPG cylinders, lubricating oils, line pipes,
+         drilling equipment, renewable energy, wind energy, pipe insulation, oil valves, fuel tanks, bitumen, asphalt,
+         coal, charcoal, firewood, industrial gases, industrial oxygen, nitrogen, gasoline, kerosene, used oil,
+         fuel station equipment, fuel meters, gas pipes, solar energy systems]
+  - id: gifts_household
+    forms: goods
+    ar: [ذهب, مجوهرات, فضة, ساعات, بخور, عود, هدايا, ورود, شوكولاتة هدايا, ألعاب أطفال, أدوات منزلية, أواني طبخ,
+         أدوات مطبخ, زجاجيات, أطقم صيني, تحف, أنتيكات, مستلزمات حفلات, بالونات, نظارات شمسية, شنط يد, إكسسوارات,
+         ساعات حائط, لوحات فنية, سبح, منتجات يدوية, خزف, فخار, شموع, معطرات منزلية]
+    en: [gold, jewelry, silver, watches, incense, oud, gifts, flowers, gift chocolates, toys, household items, cookware,
+         kitchenware, glassware, dinnerware, antiques, party supplies, balloons, sunglasses, handbags, accessories,
+         wall clocks, paintings, prayer beads, handicrafts, ceramics, pottery, candles, home fragrance, souvenirs]
+  - id: electronics_hardware
+    forms: goods
+    ar: [كمبيوتر, لابتوب, موبايلات, هواتف, إكسسوارات موبايل, طابعات, أحبار ليزر, معدات شبكات, سيرفرات, راوترات,
+         كابلات شبكات, أجهزة نقاط بيع, كاشير, باركود, أجهزة بصمة, شاشات, شاشات عرض, بروجكتور, سماعات, ألعاب فيديو,
+         قطع غيار موبايل, هاردوير, وحدات تخزين, فلاشات, أجهزة لوحية, ساعات ذكية, كاميرات, أجهزة صوت, أجهزة جيمنج,
+         أجهزة مكتبية]
+    en: [computers, laptops, mobile phones, phone accessories, printers, toner, networking equipment, servers, routers,
+         network cables, POS systems, cash registers, barcode scanners, fingerprint devices, monitors, display screens,
+         projectors, headphones, video games, mobile spare parts, IT hardware, data storage, USB flash drives, tablets,
+         smart watches, cameras, audio equipment, gaming PCs, office equipment, computer accessories]
+  - id: safety_security
+    forms: goods
+    ar: [معدات سلامة, طفايات حريق, أنظمة إطفاء, ملابس سلامة, أحذية سلامة, خوذات, نظارات واقية, بوابات أمنية,
+         أجهزة إنذار, أقفال, خزائن حديد, أبواب مصفحة, بوابات إلكترونية, حواجز طرق, لافتات سلامة, حقائب إسعافات أولية,
+         كواشف غاز, كواشف دخان, أجهزة كشف معادن, أنظمة دخول, أجهزة حضور وانصراف, سياج, إنتركم, رشاشات حريق,
+         خراطيم حريق, أبواب حريق, إضاءة طوارئ, بدل حريق, معدات إنقاذ, سترات نجاة]
+    en: [safety equipment, fire extinguishers, fire fighting systems, safety clothing, safety shoes, helmets,
+         safety glasses, security gates, alarm systems, locks, safes, armored doors, automatic gates, road barriers,
+         safety signs, first aid kits, gas detectors, smoke detectors, metal detectors, access control,
+         time attendance systems, fencing, intercom, fire sprinklers, fire hoses, fire doors, emergency lighting,
+         fire suits, rescue equipment, life jackets]
+  - id: construction
+    forms: services
+    ar: [مقاولات, مقاولات عامة, مقاولات بناء, تشطيبات, ديكورات, ترميم, هدم, حفر, عزل أسطح, عزل مائي, دهانات ومحارة,
+         سباكة, كهرباء مباني, أعمال حديد, أعمال نجارة, أعمال ألوميتال, تنسيق حدائق, لاندسكيب, إنشاءات, طرق وكباري,
+         بنية تحتية, صرف صحي, شبكات مياه, حمامات سباحة, مظلات وسواتر, مباني جاهزة, كرفانات, هناجر, تصميم داخلي, رصف,
+         خرسانات, فلل]
+    en: [general contracting, building contracting, finishing works, interior design, renovation, demolition, excavation,
+         roof insulation, waterproofing, plastering, plumbing, electrical contracting, steel works, carpentry,
+         aluminium works, landscaping, construction, road construction, infrastructure, sewage works, water networks,
+         swimming pools, shades and canopies, prefab buildings, caravans, steel hangars, fit out, paving, concrete works,
+         MEP contracting, villa construction, facade works]
+  - id: logistics
+    forms: services
+    ar: [شحن, نقل, شحن بحري, شحن جوي, شحن بري, تخليص جمركي, نقل أثاث, نقل عفش, توصيل, شحن دولي, مستودعات, تخزين,
+         سلاسل إمداد, نقل مبرد, نقل بضائع, شحن سيارات, شحن حاويات, بريد سريع, مندوب توصيل, خدمات لوجستية, نقل ثقيل,
+         تأجير شاحنات, تأجير معدات, ونش, شحن طرود, وكيل ملاحي, نقل ركاب, تأجير باصات, شحن مبرد, نقل معدات]
+    en: [shipping, transport, sea freight, air freight, land freight, customs clearance, furniture moving, movers,
+         delivery, international shipping, warehousing, storage, supply chain, cold chain, cargo, car shipping,
+         container shipping, express mail, courier, logistics, heavy transport, truck rental, equipment rental,
+         tow truck, parcel delivery, freight forwarding, shipping agent, passenger transport, bus rental,
+         equipment transport]
+  - id: it_services
+    forms: services
+    ar: [برمجيات, برمجة, تطوير مواقع, تصميم مواقع, تطبيقات موبايل, استضافة مواقع, أمن معلومات, حلول سحابية, أنظمة ERP,
+         برامج محاسبة, أنظمة CRM, ذكاء اصطناعي, تحليل بيانات, دعم فني, شبكات واتصالات, تحول رقمي, متاجر إلكترونية,
+         برمجة ألعاب, أنظمة كاشير, حلول تقنية, تصميم جرافيك, موشن جرافيك, تعهيد برمجيات, اختبار برمجيات,
+         أنظمة إدارة مدارس, أنظمة مستشفيات, إنترنت الأشياء, بلوك تشين, خدمات تقنية المعلومات, مراكز بيانات]
+    en: [software development, programming, web development, web design, mobile apps, web hosting, cybersecurity,
+         cloud solutions, ERP systems, accounting software, CRM systems, artificial intelligence, data analytics,
+         IT support, telecom networks, digital transformation, e-commerce development, game development, POS software,
+         tech solutions, graphic design, motion graphics, software outsourcing, software testing,
+         school management software, hospital software, IoT solutions, blockchain, managed IT services, data center]
+  - id: marketing
+    forms: services
+    ar: [تسويق, تسويق إلكتروني, دعاية وإعلان, إعلانات, سوشيال ميديا, تحسين محركات البحث, إدارة حسابات, تصوير,
+         تصوير منتجات, إنتاج فيديو, إنتاج إعلامي, علاقات عامة, تنظيم معارض, تنظيم مؤتمرات, تنظيم حفلات, تنظيم فعاليات,
+         هوية بصرية, تصميم شعارات, إعلانات طرق, تسويق عقاري, تسويق بالمحتوى, كتابة محتوى, ترجمة, أبحاث سوق,
+         مراكز اتصال, تسويق عبر المؤثرين, إعلانات جوجل, طباعة دعائية, بوثات معارض, تسويق بالعمولة]
+    en: [marketing, digital marketing, advertising, ads, social media, SEO, social media management, photography,
+         product photography, video production, media production, public relations, exhibition organizers,
+         conference organizers, party planners, event management, branding, logo design, outdoor advertising,
+         real estate marketing, content marketing, copywriting, translation, market research, call center,
+         influencer marketing, google ads, promotional printing, exhibition stands, affiliate marketing]
+  - id: real_estate
+    forms: services
+    ar: [عقارات, تطوير عقاري, وساطة عقارية, إدارة أملاك, تقييم عقاري, شقق للبيع, فلل للبيع, أراضي, مكاتب للإيجار,
+         محلات للإيجار, عقارات تجارية, كمبوندات, منتجعات, شاليهات, استثمار عقاري, تمليك عقارات, شقق مفروشة,
+         إدارة مرافق, صيانة عقارات, مخازن للإيجار, مصانع للبيع, مستودعات للإيجار, عقارات سكنية, مشاريع عقارية, سكن عمال,
+         عقارات فاخرة, تمويل عقاري, رهن عقاري, مزادات عقارية, تسويق مشاريع عقارية]
+    en: [real estate, real estate development, real estate brokerage, property management, property valuation,
+         apartments for sale, villas for sale, land plots, offices for rent, shops for rent, commercial real estate,
+         compounds, resorts, chalets, real estate investment, freehold property, furnished apartments,
+         facility management, property maintenance, storage for rent, factories for sale, warehouses for rent,
+         residential property, real estate projects, labor accommodation, luxury property, mortgage, property finance,
+         property auctions, off plan projects]
+  - id: education_training
+    forms: services
+    ar: [تدريب, دورات تدريبية, تعليم لغات, تعليم إنجليزي, مدارس خاصة, مدارس دولية, حضانات, تدريب مهني, تدريب إداري,
+         دورات برمجة, دورات محاسبة, تنمية بشرية, تعليم قيادة, دروس خصوصية, تعليم أونلاين, تدريب طبي, سلامة مهنية,
+         دورات أيزو, تدريب مبيعات, تحفيظ قرآن, معاهد, أكاديميات, تدريب رياضي, تعليم موسيقى, تعليم رسم, تحضير اختبارات,
+         استشارات تعليمية, دراسة بالخارج, تدريب شركات, تعليم أطفال]
+    en: [training center, training, courses, language school, english courses, private schools, international schools,
+         nurseries, vocational training, management training, coding courses, accounting courses, personal development,
+         driving school, tutoring, online learning, medical training, occupational safety training, ISO training,
+         sales training, quran school, institutes, academies, sports training, music school, art classes,
+         test preparation, education consultants, study abroad, corporate training]
+  - id: hospitality
+    forms: services
+    ar: [ضيافة, تموين, كاترينج, مطاعم, مقاهي, فنادق, شقق فندقية, بوفيهات, حفلات, قاعات أفراح, قاعات مؤتمرات,
+         تأجير معدات حفلات, حلويات مناسبات, مطابخ مركزية, توريد وجبات, وجبات مدارس, وجبات شركات, تأجير خيام,
+         منظمي رحلات, سياحة, حج وعمرة, تذاكر طيران, حجوزات فنادق, رحلات سفاري, رحلات بحرية, ليموزين, سيارات بسائق,
+         منتجعات صحية, مخيمات, تموين طائرات]
+    en: [hospitality, catering, catering services, restaurants, cafes, hotels, serviced apartments, buffets, event catering,
+         wedding halls, conference halls, party rental, event sweets, central kitchens, meal supply, school meals,
+         corporate meals, tent rental, tour operators, tourism, hajj and umrah, flight tickets, hotel booking,
+         desert safari, boat trips, limousine, chauffeur service, spa, camping, airline catering]
+  - id: professional_services
+    forms: services
+    ar: [محاسبة, مراجعة حسابات, استشارات ضريبية, محاماة, استشارات قانونية, تأسيس شركات, استشارات إدارية, موارد بشرية,
+         توظيف, استقدام عمالة, تأمين, وساطة تأمين, تخليص معاملات, ترجمة معتمدة, دراسات جدوى, استشارات هندسية,
+         مكاتب هندسية, تصميم معماري, مساحة, استشارات بيئية, شهادات أيزو, تدقيق جودة, تحصيل ديون, تقييم أعمال,
+         استشارات مالية, صرافة, تمويل شركات, تأجير تمويلي, براءات اختراع, تسجيل علامات تجارية]
+    en: [accounting, auditing, tax consultancy, law firm, legal consultancy, company formation, management consulting,
+         human resources, recruitment, manpower supply, insurance, insurance brokerage, government services,
+         certified translation, feasibility studies, engineering consultancy, engineering office, architectural design,
+         land surveying, environmental consultancy, ISO certification, quality audit, debt collection,
+         business valuation, financial advisory, money exchange, business financing, leasing, patents,
+         trademark registration]
+  - id: cleaning_maintenance
+    forms: services
+    ar: [تنظيف, نظافة, تنظيف منازل, تنظيف مكاتب, تنظيف واجهات, مكافحة حشرات, رش مبيدات, تنظيف خزانات, تنظيف سجاد,
+         تنظيف كنب, صيانة عامة, صيانة مباني, صيانة مصاعد, مصاعد, صيانة أجهزة منزلية, صيانة كهرباء, صيانة سباكة,
+         تسليك مجاري, تنظيف بعد البناء, غسيل سيارات, مغاسل ملابس, دراي كلين, إدارة نفايات, تدوير مخلفات, جمع خردة,
+         عمالة نظافة, تعقيم, تنظيف مطابخ, تنظيف مداخن, صيانة حمامات سباحة]
+    en: [cleaning, cleaning company, home cleaning, office cleaning, facade cleaning, pest control, fumigation,
+         water tank cleaning, carpet cleaning, sofa cleaning, general maintenance, building maintenance,
+         elevator maintenance, elevators, appliance repair, electrical maintenance, plumbing maintenance, drain cleaning,
+         post construction cleaning, car wash, laundry, dry cleaning, waste management, recycling, scrap collection,
+         cleaning staff, sanitization, kitchen cleaning, chimney cleaning, pool maintenance]
+  - id: healthcare_services
+    forms: services
+    ar: [مستشفى, مستشفيات خاصة, عيادات, عيادة أسنان, مراكز أشعة, معامل تحاليل, مراكز تجميل, عيادات جلدية, علاج طبيعي,
+         مراكز تأهيل, رعاية منزلية, تمريض منزلي, عيادات عيون, مراكز أطفال, عيادات نساء وتوليد, مراكز سمنة, زراعة شعر,
+         ليزر تجميل, عيادات بيطرية, مراكز نفسية, علاج إدمان, مراكز سكر, عيادات عظام, مراكز قلب, مراكز أورام,
+         سياحة علاجية, إسعاف خاص, تحاليل منزلية, مراكز سمع, مراكز تخاطب]
+    en: [hospital, private hospitals, clinics, dental clinic, radiology center, medical laboratory, beauty center,
+         dermatology clinic, physiotherapy, rehabilitation center, home care, home nursing, eye clinic, pediatric center,
+         ob gyn clinic, obesity center, hair transplant, laser clinic, veterinary clinic, mental health clinic,
+         addiction treatment, diabetes center, orthopedic clinic, cardiac center, oncology center, medical tourism,
+         private ambulance, home lab tests, hearing center, speech therapy]
