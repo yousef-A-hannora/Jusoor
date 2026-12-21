@@ -1,5 +1,59 @@
 # Jusoor (جسور)
 
+<!-- branch scope: start -->
+## This branch: agent 5, Need scorer
+
+> You are on the `Scorer` branch. Work here on **agent 5 only**: `agents/scorer/`.
+
+**Job.** Decide which leads need the client's offering now, and rank them with reasons.
+
+**In scope**
+
+- Works out what a company that needs the offering looks like.
+- Looks for evidence: product fit, growth, hiring, tenders, exhibitions, size, and negative signs.
+- Gives each lead a `need_score` from 0 to 100 with a breakdown, a "why now" line, a pitch and a link per reason.
+
+**Out of scope**
+
+- Find new leads (agent 3) or fill contact fields (agent 4).
+- Give a reason without a source link.
+
+| Takes | Gives |
+|---|---|
+| `CompanyProfile` from agent 2 and the enriched leads from agent 4 | The ranked list the client sees: hot (75+), warm (50 to 74), later |
+
+**Files of this agent**
+
+| File | What it is |
+|---|---|
+| [`agents/scorer/PLAN.md`](agents/scorer/PLAN.md) | the full spec: evidence, score weights, output, learning, build order. The only file today |
+
+**Shared files it uses** (other agents depend on them: agree with the team before changing one)
+
+| File | Why |
+|---|---|
+| [`shared/schemas/output_schemas.py`](shared/schemas/output_schemas.py) | the client profile |
+| [`shared/schemas/lead_schemas.py`](shared/schemas/lead_schemas.py) | the leads today; agent 4's enriched-lead schema will be added in `shared/schemas/` |
+| [`agents/collector/warehouse/build.py`](agents/collector/warehouse/build.py) | builds the signals table the plan uses, `analytics.fact_signal`, in the DuckDB warehouse. The live Postgres has no signals table yet: agree on it with the collector owner |
+| [`agents/enricher/PLAN.md`](agents/enricher/PLAN.md) | what agent 4 will deliver |
+
+**Status.** Designed, no code yet. Put the new code in `agents/scorer/` and follow "Building it in steps" in the plan. Until agent 4 exists, work with agent 3's leads.
+
+**Check your work**
+
+```bash
+# none yet: add checks for this agent in tests/, then run the existing ones
+python -m tests.test_workflow
+```
+
+**Merging to `main`.** Open a pull request with your agent's changes, and leave this section out: `main` keeps the
+general README.
+
+The rest of this README describes the whole project.
+<!-- branch scope: end -->
+
+---
+
 **Jusoor finds B2B buyers for a business in Egypt, Saudi Arabia, the UAE and Kuwait.**
 
 A company tells Jusoor what it does: by its website, a short description, or a row in a CSV. Jusoor works out who would
