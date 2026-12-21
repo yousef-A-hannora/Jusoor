@@ -1,5 +1,65 @@
 # Jusoor (جسور)
 
+<!-- branch scope: start -->
+## This branch: agent 2, Profiler
+
+> You are on the `profiler` branch. Work here on **agent 2 only**: `agents/profiler/`.
+
+**Job.** Understand the client: turn a website, a description or a CSV row into one structured `CompanyProfile`.
+
+**In scope**
+
+- Reads the client's website and own text.
+- Extracts what it sells, its business model, countries and likely buyers, with evidence.
+- Asks the client when a required field is missing.
+
+**Out of scope**
+
+- Search for leads or read the company database (agent 3).
+- Invent a field that is not in the client's material.
+
+| Takes | Gives |
+|---|---|
+| `CompanyInput`: website, description, domain, products | `CompanyProfile`, read by agents 3 and 5 |
+
+**Files of this agent**
+
+| File | What it is |
+|---|---|
+| [`agents/profiler/PLAN.md`](agents/profiler/PLAN.md) | the enhancement plan: what to build next, in which order, how to measure it |
+| [`agents/profiler/agent.py`](agents/profiler/agent.py) | the steps: start, questions, resume, final profile |
+| [`agents/profiler/scraper.py`](agents/profiler/scraper.py) | crawls the client's website |
+| [`agents/profiler/extractor.py`](agents/profiler/extractor.py) | LLM extraction |
+| [`agents/profiler/offline.py`](agents/profiler/offline.py) | extraction without an LLM |
+| [`agents/profiler/prompts.py`](agents/profiler/prompts.py) | the LLM prompt |
+| [`agents/profiler/keywords.py`](agents/profiler/keywords.py) | words that mark useful pages |
+| [`agents/profiler/samples/`](agents/profiler/samples/) | example profiles |
+
+**Shared files it uses** (other agents depend on them: agree with the team before changing one)
+
+| File | Why |
+|---|---|
+| [`shared/schemas/input_schemas.py`](shared/schemas/input_schemas.py) | the input |
+| [`shared/schemas/output_schemas.py`](shared/schemas/output_schemas.py) | the output, `CompanyProfile`: agents 3 and 5 depend on it |
+| [`workflow/inputs.py`](workflow/inputs.py) | website / text / CSV reading |
+| [`api/routes.py`](api/routes.py) | `POST /input/{user_id}` |
+
+**Status.** Built. Next: the plan's part A (quality of the scraped text) and part B (LLM extraction).
+
+**Check your work**
+
+```bash
+python -m tests.test_workflow          # part "agent 2: profiler", no database or LLM key needed
+```
+
+**Merging to `main`.** Open a pull request with your agent's changes, and leave this section out: `main` keeps the
+general README.
+
+The rest of this README describes the whole project.
+<!-- branch scope: end -->
+
+---
+
 **Jusoor finds B2B buyers for a business in Egypt, Saudi Arabia, the UAE and Kuwait.**
 
 A company tells Jusoor what it does: by its website, a short description, or a row in a CSV. Jusoor works out who would
