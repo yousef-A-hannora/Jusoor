@@ -17,7 +17,7 @@ Run from the repo root (Jusoor/), with the collector's Postgres up:
     python -m workflow.run_workflow --website https://example.com
     python -m workflow.run_workflow --csv workflow/samples/clients.csv
     python -m workflow.run_workflow --text workflow/samples/client_description.txt
-  options: --leads 30   --no-feed-collector   --offline (force the offline profiler even with a key)
+  options: --leads 1000   --no-feed-collector   --offline (force the offline profiler even with a key)
   needs JUSOOR_PG_DSN (postgresql://jusoor:<password>@127.0.0.1:5434/jusoor); keys only in .env / environment.
 Output: workflow/output/<client>/profile.json, leads.json, summary.md
 """
@@ -304,28 +304,40 @@ def apply_answers(draft, answers):
 
 
 # ------------------------------------------------------------------ inputs
+def client_input(**fields):
+    """(CompanyInput, None), or (None, reason) when the input is too thin to profile (one bad client must not stop
+    the others)."""
+    try:
+        return CompanyInput(**fields), None
+    except ValueError as error:
+        errors = getattr(error, "errors", None)
+        message = errors()[0]["msg"] if callable(errors) and errors() else str(error)
+        return None, message.removeprefix("Value error, ")[:200]
+
+
 def inputs_from_args(args):
-    """(label, CompanyInput, extra source documents) for each client."""
+    """(label, CompanyInput or None, reason when None) for each client. Fully empty CSV rows are skipped."""
     if args.website:
-        yield args.website, CompanyInput(website_url=args.website), []
+        yield (args.website, *client_input(website_url=args.website))
     if args.text:
         brief = Path(args.text).read_text(encoding="utf-8")
-        yield Path(args.text).stem, CompanyInput(company_description=brief), []
+        yield (Path(args.text).stem, *client_input(company_description=brief))
     if args.csv:
         with open(args.csv, encoding="utf-8-sig", newline="") as handle:
-            for row in csv.DictReader(handle):
+            for number, row in enumerate(csv.DictReader(handle), start=2):
                 row = {k.strip().lower(): (v or "").strip() for k, v in row.items() if k}
+                if not any(row.values()):
+                    continue
                 name = row.get("company_name") or row.get("name") or ""
                 description = "\n".join(x for x in [
                     "Company name: " + name if name else "",
                     "Country: " + row["country"] if row.get("country") else "",
                     row.get("description", "")] if x)
                 products = [p.strip() for p in re.split(r"[;,|]", row.get("products_services", "")) if p.strip()]
-                yield (name or row.get("website") or "csv row"), CompanyInput(
-                    website_url=row.get("website") or None,
-                    company_description=description or None,
-                    business_domain=row.get("business_domain") or None,
-                    products_services=products), []
+                yield ((name or row.get("website") or "CSV line " + str(number)),
+                       *client_input(website_url=row.get("website") or None, company_description=description or None,
+                                     business_domain=row.get("business_domain") or None,
+                                     products_services=products))
 
 
 # ------------------------------------------------------------------ collector feedback
@@ -393,7 +405,7 @@ async def run_one(label, company_input, args, repo, log):
         response = await matcher.match(profile, total_leads=args.leads, use_llm=True)
         competitors = 0
     else:                                       # offline: ask for more, drop companies in the client's own category
-        response = await matcher.match(profile, total_leads=min(500, args.leads * 2), use_llm=False)
+        response = await matcher.match(profile, total_leads=args.leads * 2, use_llm=False)
         own = fold(profile.primary_domain)
         kept = [lead for lead in response.leads if fold(lead.category) != own]
         competitors = len(response.leads) - len(kept)
@@ -442,20 +454,26 @@ async def main(argv=None):
     parser.add_argument("--website", help="the client's website (live)")
     parser.add_argument("--csv", help="CSV of clients: company_name, website, country, description, products_services")
     parser.add_argument("--text", help="a .txt file describing the client's business")
-    parser.add_argument("--leads", type=int, default=30, help="leads per client (default 30)")
+    parser.add_argument("--leads", type=int, default=1000, help="leads per client (default 1000, max 1000)")
     parser.add_argument("--offline", action="store_true", help="offline profiler even when an LLM key is set")
     parser.add_argument("--no-feed-collector", action="store_true", help="do not queue new sites for the collector")
     parser.add_argument("--dsn", default=os.environ.get("JUSOOR_PG_DSN"), help="collector Postgres DSN")
     args = parser.parse_args(argv)
     if not (args.website or args.csv or args.text):
         parser.error("give --website, --csv or --text")
+    if not 1 <= args.leads <= 1000:
+        parser.error("--leads must be between 1 and 1000")
     if not args.dsn:
         parser.error("set JUSOOR_PG_DSN (the collector's Postgres)")
     repo = CollectorLeadRepository(args.dsn)
     print("lead pool (collector): " + json.dumps(repo.count_by_tier()))
     results = []
     try:
-        for label, company_input, _ in inputs_from_args(args):
+        for label, company_input, reason in inputs_from_args(args):
+            if company_input is None:
+                print("\n== " + label + "\n  skipped: " + reason)
+                results.append({"client": label, "status": "invalid_input", "error": reason})
+                continue
             try:
                 results.append(await run_one(label, company_input, args, repo, print))
             except Exception as error:          # one client must not stop the others

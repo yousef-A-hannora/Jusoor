@@ -57,7 +57,7 @@ class LeadMatchRequest(BaseModel):
     """Request payload for Agent 2 lead matching."""
 
     company_profile: CompanyProfile
-    total_leads: int = Field(default=100, ge=1, le=500)
+    total_leads: int = Field(default=1000, ge=1, le=1000)
     use_llm: bool = True
 
     @field_validator("company_profile")

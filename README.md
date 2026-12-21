@@ -121,6 +121,12 @@ with the reason for each and the fields agent 4 must fill.
 **Output.** `LeadMatchResponse`: leads with company data, `source_urls`, `explanation`, and `fields_for_agent3` (the
 missing fields for enrichment).
 
+**Planned: hybrid retrieval.** The keyword search (`LIKE`) is to become two searches merged with Reciprocal Rank
+Fusion. The first is Postgres full-text search, with English and Arabic stemming and weighted by industry, then name,
+then description. The second is an embedding search with an open multilingual model in pgvector, so that Arabic and
+English terms with the same meaning match. Filtering and ranking stay as they are. Plan, order of work and how each step
+is measured: [`AGENT3_LEAD_SUGGESTER.md`](jusoor_harness/docs/lead_agent/AGENT3_LEAD_SUGGESTER.md#enhancement-hybrid-retrieval-full-text-search--embeddings).
+
 ### 4. Enricher: fills the gaps, with proof (designed)
 
 **Role.** For each lead missing data, searches the web and returns every field it can prove: website, description,
@@ -238,7 +244,7 @@ python -m harness.collector run --minutes 60
 ```bash
 python -m workflow.run_workflow --website https://example.com
 python -m workflow.run_workflow --csv workflow/samples/clients.csv
-python -m workflow.run_workflow --text workflow/samples/client_description.txt --leads 30
+python -m workflow.run_workflow --text workflow/samples/client_description.txt --leads 1000
 ```
 
 **API** (agents 2 and 3):
@@ -256,6 +262,23 @@ uvicorn src.main:app --reload --port 8000     # docs at http://localhost:8000/do
 
 Environment variables: `OPENROUTER_API_KEY`, `PROFILE_MODEL`, `LEADS_MODEL`, `LEADS_DB_PATH`,
 `SCRAPLING_INTERNAL_REQUESTS` (0 or 1), `JUSOOR_PG_DSN`. Keys live only in `.env`, which git ignores.
+
+---
+
+## Checks
+
+```bash
+# agents 1 + 2 + 3 together: profiler, identifier on the collector schema, collector feedback, workflow files
+# (needs an EMPTY test database: it is wiped and rebuilt)
+JUSOOR_TEST_PG_DSN=postgresql://jusoor:<password>@127.0.0.1:5434/jusoor_test python -m tests.test_workflow
+# also the live collector database (read only) and a real website
+python -m tests.test_workflow --live
+
+# agent 1 alone, from jusoor_harness/
+python -m tests.test_collector   # also: test_pipeline, test_dynamic_source, test_ingest, test_agent
+```
+
+No LLM is used in the checks, so the results are repeatable.
 
 ---
 

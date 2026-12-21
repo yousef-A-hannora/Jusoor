@@ -145,9 +145,218 @@ WHERE country = 'EG'
 LIMIT 50;
 ```
 
+## Enhancement: hybrid retrieval (full-text search + embeddings)
+
+Step 2 today is `LIKE '%word%'` on `industry`, `company_name` and `description` (`src/db/duckdb_repository.py`). It
+has three weaknesses: no relevance score (a company matching one word ranks like one matching five), no link between
+Arabic and English ("منظفات" never finds "detergents"), and no meaning ("detergents" never finds "cleaning
+chemicals"). The fix is to run **two searches side by side and merge them**, then keep the existing filter and ranking
+steps (3 to 6) unchanged.
+
+```
+profile -> buyer segments + English/Arabic terms (step 1, unchanged)
+              |
+   +----------+-----------+
+   | full-text search     | embedding search      both with the same hard filters inside the SQL:
+   | top 200 per level    | top 200 per level     country, level, not the customer, not already given
+   +----------+-----------+
+              |
+   merge with RRF, drop duplicates
+              |
+   steps 3 to 6 (unchanged): drop competitors / consumer places, LLM yes/no check, fit score, level quotas, budget
+```
+
+**Hard filters go inside both searches, not after them.** If the top 200 are taken first and filtered later, they can
+all be in the wrong country or level and the result is empty.
+
+### A. Full-text search (FTS), replacing `LIKE`
+
+Checked on our Postgres 17.12: an `arabic` text-search configuration exists, and the `pg_trgm` extension is available
+(not installed yet).
+
+- **One search column** on `core.companies`, stored and indexed (GIN):
+  ```sql
+  ALTER TABLE core.companies ADD COLUMN search_tsv tsvector GENERATED ALWAYS AS (
+      setweight(to_tsvector('english', coalesce(industry, '')), 'A') ||
+      setweight(to_tsvector('arabic',  coalesce(industry, '')), 'A') ||
+      setweight(to_tsvector('english', company_name), 'B') ||
+      setweight(to_tsvector('arabic',  company_name), 'B') ||
+      setweight(to_tsvector('english', coalesce(description, '')), 'C') ||
+      setweight(to_tsvector('arabic',  coalesce(description, '')), 'C')) STORED;
+  CREATE INDEX companies_search ON core.companies USING GIN (search_tsv);
+  ```
+  Weights: a match in `industry` counts more than in the name, and the name more than the description.
+- **Query:** the step 1 terms joined with OR, ranked with `ts_rank_cd`:
+  `WHERE search_tsv @@ to_tsquery(...) ORDER BY ts_rank_cd(search_tsv, query) DESC LIMIT 200`.
+  Stemming makes "hotels" find "hotel" and "المنظفات" find "منظف".
+- **Arabic prefixes:** the stemmer does not split a joined "و" ("and"): "والفنادق" stays one word. Step 1 adds both
+  forms of each Arabic term (`فنادق | والفنادق`), or a small normalisation step strips "و" / "ال" before indexing.
+- **Names with spelling variants** ("Al-Salam" / "Alsalam" / "El Salam"): `pg_trgm` similarity on `company_name`
+  (`CREATE EXTENSION pg_trgm`, GIN index with `gin_trgm_ops`), used when the customer names a specific buyer.
+- **Taxonomy codes** (`food_industry`, `craft=carpenter`, `A > B > C`): the English parser splits `_`, `=` and `>`
+  into words, so a search for "food" also finds `food_industry`.
+- Cost: no new service, about one index build (core.companies is 493 MB today); new rows are indexed automatically.
+
+### B. Embedding search (meaning, Arabic and English together)
+
+Two layers, cheapest first.
+
+**B1. Industry embeddings (small, do first).** The `industry` column has only **3,608 distinct values** (four
+taxonomies mixed). Embed each value once, and embed each buyer segment at query time; the nearest industry values
+(cosine similarity above a threshold, top 20 to 50) become extra filters for FTS (`industry = ANY(...)`). This alone
+maps "Hotels" to `hotel`, `Travel and Transportation > Lodging > Hotel`, `tourism=hotel` and `فنادق` without a
+hand-made list. It takes seconds to build and covers the 1.06 million companies that have an industry.
+
+**B2. Company embeddings (bigger).** One vector per company from `company_name + industry + description + city`,
+stored in Postgres with **pgvector**:
+
+- **Model:** an open multilingual embedding model that puts Arabic and English in the same space, for example
+  `intfloat/multilingual-e5-small` (384 dimensions, fast on CPU) or `BAAI/bge-m3` (1024 dimensions, better, several
+  times slower). Run locally with `sentence-transformers`: no API cost, no company data sent outside.
+- **Storage:**
+  ```sql
+  CREATE EXTENSION vector;
+  CREATE TABLE core.company_embeddings (
+      company_id  INTEGER PRIMARY KEY REFERENCES core.companies (company_id) ON DELETE CASCADE,
+      model       TEXT NOT NULL,             -- re-embed everything when the model changes
+      text_hash   TEXT NOT NULL,             -- re-embed one company when its text changes
+      embedding   halfvec(384) NOT NULL);
+  CREATE INDEX company_embeddings_hnsw ON core.company_embeddings USING hnsw (embedding halfvec_cosine_ops);
+  ```
+  `halfvec` (16-bit) halves the size. Rough estimate for 1.07 million companies at 384 dimensions: under 1 GB of
+  vectors plus the HNSW index; to be measured on the first build.
+- **Docker:** pgvector is **not** installed in our image (`postgres:17`). Switch `deploy/docker-compose.yml` to
+  `pgvector/pgvector:pg17` (same Postgres 17, same data volume, plus the extension).
+- **Which companies:** first the 1,066,000 with an industry or a description. The 205,761 with a name only get a
+  weak vector (the name alone); embed them last, or leave them to FTS until agent 4 enriches them. Average text per
+  company is only about 50 characters, so embedding is fast; the first full run is a background job (hours on CPU,
+  to be measured), then the collector embeds new and changed companies after each run (`text_hash`).
+- **Query:** embed the buyer segment ("query: hotels and hospitals in Kuwait" for e5), then
+  `ORDER BY embedding <=> :query LIMIT 200` with the same hard filters. With HNSW and filters, set
+  `hnsw.iterative_scan = relaxed_order` (pgvector 0.8+) so a strict country filter still returns enough rows.
+
+### C. Merging: Reciprocal Rank Fusion (RRF)
+
+Each search returns a ranked list. A company's merged score is `sum(1 / (60 + rank))` over the lists it appears in
+(60 is the usual constant). A company found by both searches rises to the top; one found by only one is kept. RRF uses
+ranks, not raw scores, so the FTS rank and the cosine distance never need to be put on one scale. The merged score
+becomes the "segment match" input of step 4, and `fit_reasons` say which search found the company
+("keyword match in industry", "similar in meaning to 'hotels'").
+
+### D. Without an LLM
+
+When no LLM is available (today's offline workflow), step 3's yes/no check can be replaced by a small open
+**cross-encoder reranker** (for example `BAAI/bge-reranker-v2-m3`, multilingual) on the top 50 merged candidates:
+it reads "buyer segment + company text" together and scores the pair, more accurate than either search alone.
+
+### E. What the LLM is asked (the search plan prompt)
+
+**Today** (`src/agents/leads/prompts.py`) the LLM works twice, and the search itself is fixed code:
+
+1. `CATEGORY_EXPANSION_PROMPT`: input is the whole profile; output is
+   `{"target_categories": [...], "buying_keywords": [...], "target_countries": [...]}`. The code splits every category
+   and keyword into single words, keeps the first 30 (LLM words first), and turns each into
+   `LIKE '%word%'` on `industry`, `company_name` and `description`, joined with OR.
+2. `BATCH_SCORING_PROMPT`: 20 candidates at a time; output per candidate is `fit_score`, `location_score`,
+   `buying_signals_matched` and `explanation` (0 for consumer places and direct competitors). Final score
+   `0.68 x fit + 0.32 x location`.
+
+Weaknesses seen in the 1,000-lead runs:
+
+| Weakness | Example |
+|---|---|
+| The LLM does not know which values exist in the database, so it guesses names | it writes "Hotels & Resorts"; the data has `tourism=hotel` and `Travel and Transportation > Lodging > Hotel`, matched only by luck on "hotel" |
+| Phrases are split into single words | "water treatment" becomes "water": a water park was a lead for a detergent maker |
+| No exclusion terms: everything wrong is removed only after the search | pharmacies and textile shops fill the end of the list |
+| Arabic is asked for but not checked, and joined forms are missing | "فنادق" but not "الفنادق" / "والفنادق" |
+| Prompts still say "Agent 2" (the identifier) and "Agent 3" (the enricher) | old numbering; now 3 and 4 |
+
+**New prompt: one search plan per customer.** The LLM gets the profile **and the real vocabulary**: the industry values
+closest to the profile (top 200 of the 3,608, found with the B1 industry embeddings). It may pick industry values only
+from that list, so every value it returns exists in the database. Output:
+
+```jsonc
+{
+  "segments": [
+    {
+      "name": "Hotels",
+      "why": "hotels buy cleaning chemicals in bulk for rooms, kitchens and laundry",
+      "industry_values": ["tourism=hotel", "Travel and Transportation > Lodging > Hotel", "Hospitality & Catering"],
+      "fts_terms_en": ["hotel", "resort", "hospitality"],          // phrases stay phrases: "water treatment"
+      "fts_terms_ar": ["فندق", "فنادق", "الفنادق", "منتجع"],          // with the "ال" / "و" forms
+      "semantic_query": "hotels and resorts that buy cleaning chemicals in bulk",
+      "exclude_terms": ["water park", "travel agency"]
+    }
+  ],
+  "competitor_terms": ["detergent manufacturer", "مصنع منظفات"],
+  "countries": ["KW", "SA", "AE"]                                 // ISO codes, customer's country first
+}
+```
+
+How each part is used:
+
+| Field | Used in |
+|---|---|
+| `industry_values` | exact filter `industry = ANY(...)` (strongest evidence; step 4's "industry confirms it") |
+| `fts_terms_en`, `fts_terms_ar` | full-text search (A), phrases as `phraseto_tsquery`, words joined with OR |
+| `semantic_query` | embedded and used for the vector search (B2), one per segment |
+| `exclude_terms`, `competitor_terms` | removed inside the SQL, before ranking, in both searches |
+| `countries` | the hard country filter and the home-country ranking |
+| `why` | shown in `fit_reasons`, so a person can see why a segment was chosen |
+
+Rules for this prompt:
+- 4 to 8 segments, each a type of **buyer**, never the customer's own industry.
+- Each segment has at least 2 English and 2 Arabic terms; the code checks this and asks once more if not.
+- `industry_values` only from the given list; the code drops any value not in it.
+- Output is validated with a Pydantic model (like the profiler's), not parsed loosely.
+- The plan is saved with the run (`search_plan.json`), so the same customer can be re-run and compared.
+
+**Checking the candidates (scoring prompt, extended).** Same batches of 20, plus two fields per candidate:
+
+```jsonc
+{"id": "...", "fit_score": 0.0, "location_score": 0.9, "segment": "Hotels",
+ "reject_reason": "water park: a leisure place, does not buy chemicals in bulk",   // null when it fits
+ "explanation": "..."}
+```
+
+`segment` says which segment the lead belongs to (for the per-segment counts and quotas). `reject_reason` is kept per
+run; the words that keep bringing rejected companies (for example "water", "park") are shown to the team as candidate
+`exclude_terms` for the next run of the same customer. They are suggestions only, never added by the model itself.
+
+**Without an LLM** the same `search_plan.json` shape is filled by code: segments from the profile's
+`target_buyer_segments` and `stated_customers`, `industry_values` from the B1 nearest industries, terms from the
+collector's English and Arabic keyword dictionary, `semantic_query` from the segment name. So FTS, embeddings and RRF
+work the same way with or without a model.
+
+### Order of work and how to measure it
+
+1. **FTS + RRF-ready output** (no new service): search column, GIN index, `ts_rank_cd` ranking in place of `LIKE`.
+2. **B1 industry embeddings** (3,608 values, minutes).
+3. **Search plan prompt (E)**: new prompt with the industry vocabulary, Pydantic output, `search_plan.json`, the
+   offline version of the plan, and the agent numbers in the prompts fixed.
+4. **pgvector + B2 company embeddings** (image change, background embedding job, hook in the collector), then RRF.
+5. **Reranker** for the offline mode.
+
+Each step is measured on the same fixed set of customers (the four used in `tests/test_workflow.py`: Elsewedy, Delta
+Pallets, Najd Food Packaging, the Kuwaiti detergent maker), with a person marking the top 20 leads as fit / not fit:
+
+- **precision@20:** share of the top 20 marked fit (the main number);
+- **precision at the end of the list:** the same check on leads 980 to 1,000 of a 1,000-lead run, where the current
+  keyword search is weakest;
+- **rejected share:** how many candidates the scoring step rejects (`reject_reason`); a good search plan lowers it;
+- **recall of known buyers:** for each customer, a few buyers we know should appear (from `stated_customers`), and
+  how many of them are in the top 50;
+- **share of Arabic-named leads**, to see that Arabic companies are no longer missed;
+- **query time** per customer (target: well under a second for retrieval).
+
+A step is kept only if precision@20 goes up without a big loss in query time.
+
 ## Open decisions (for the team)
 
 1. Default `target_leads` and `level_quota` (the example uses 10 and 20/50/30%).
 2. Seconds per missing field for agent 4: measure it once agent 4 runs; 30 s is a placeholder.
 3. Should competitors (other packaging makers) be excluded, or returned as a separate list?
 4. Search only the customer's country first, or all four countries at once?
+5. Embedding model: `multilingual-e5-small` (fast) or `bge-m3` (better, slower). Decide after B1 on the test customers.
+6. Embed name-only companies now (weak vectors), or only after agent 4 enriches them?
+7. Should rejected-term suggestions be reviewed per customer, or collected into one shared exclusion list?

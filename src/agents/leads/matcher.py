@@ -128,7 +128,7 @@ class LeadMatcherAgent:
     async def match(
         self,
         profile: CompanyProfile,
-        total_leads: int = 100,
+        total_leads: int = 1000,
         use_llm: bool = True,
     ) -> LeadMatchResponse:
         target_categories, keywords, priority_keywords, target_countries = (

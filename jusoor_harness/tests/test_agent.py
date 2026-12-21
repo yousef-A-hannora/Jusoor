@@ -81,7 +81,9 @@ def main():
     result = agent.asyncio.run(agent.run_agent("reviewer", "review " + source, source, echo=False))
     assert result["check"]["tools_used"] == {"show_source": 1, "budget": 1}, result["check"]
     # the count was not returned by any tool in THIS run (show_source/budget), so it is flagged
-    assert result["check"]["unsupported_numbers"] == [str(real)], result["check"]
+    # (unless the same number happens to be in the budget output, e.g. 0 records in a fresh clone with no data/)
+    if str(real) not in json.dumps(tools.budget()):
+        assert result["check"]["unsupported_numbers"] == [str(real)], result["check"]
     assert "tools" not in SEEN[-1] and "TOOL RESULT (budget)" in SEEN[-1]["messages"][-1]["content"]
     assert "text protocol" in SEEN[-1]["messages"][0]["content"]
     print("json protocol:   ok  (fallback, <think> stripped, fenced JSON parsed, ungrounded count flagged)")
