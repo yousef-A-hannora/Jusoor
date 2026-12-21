@@ -1,0 +1,24 @@
+# Column mapping for one submission file: contract field  <-  your column name.
+# Only needed when your columns do not already use the contract names (or a known alias, see
+# harness/ingest.py ALIASES). Columns not listed and not recognised are dropped and reported.
+#
+# Use:  python -m harness.ingest --file my_export.csv --team sara --source cairo_clinics --mapping my_mapping.yaml
+
+columns:
+  company_name: "Business Name"
+  country: "Country"
+  city: "Governorate"
+  phone: "Tel 1"
+  website: "Web"
+  email: "Contact Email"
+  industry: "Sector"
+  source_record_id: "id"
+
+# Values used for every row when the file has no such column.
+defaults:
+  country: EG
+  source_url: "Cairo clinics export from the team CRM, 2026-12"
+
+# Optional: for a SQLite / DuckDB database file, which table or query to read.
+# table: businesses
+# query: "SELECT * FROM businesses WHERE status = 'active'"

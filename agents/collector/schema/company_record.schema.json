@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jusoor.local/schema/company_record.schema.json",
+  "title": "Jusoor company record (team submission contract)",
+  "description": "One record = one company or business branch. This is what harness/ingest.py accepts after column mapping. Values are cleaned by ingest (phone to E.164, website to domain, country names to codes); anything that cannot be cleaned is dropped with a warning, or the whole row is rejected if a required field fails. Unknown columns are dropped and never stored.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["company_name", "country"],
+  "properties": {
+    "source_record_id": {"type": ["string", "null"], "maxLength": 200, "description": "Your own id for the row (file row id, CRM id, place id). Keep it stable across re-submissions so updates replace old rows instead of duplicating them. If empty, ingest makes one from name + country + city."},
+    "company_name": {"type": "string", "minLength": 2, "maxLength": 300, "description": "Trading or legal name, as written by the source. Arabic or English."},
+    "country": {"type": "string", "enum": ["EG", "SA", "AE", "KW", "BH", "QA", "OM", "JO", "MENA"], "description": "ISO code. Ingest also accepts names: Egypt/مصر, Saudi Arabia/KSA/السعودية, UAE/الإمارات, Kuwait/الكويت, Bahrain, Qatar, Oman, Jordan."},
+    "city": {"type": ["string", "null"], "maxLength": 100},
+    "address": {"type": ["string", "null"], "maxLength": 500},
+    "lat": {"type": ["number", "null"], "minimum": -90, "maximum": 90},
+    "lon": {"type": ["number", "null"], "minimum": -180, "maximum": 180},
+    "industry": {"type": ["string", "null"], "maxLength": 200},
+    "cr_or_700_number": {"type": ["string", "null"], "pattern": "^[0-9]{10}$", "description": "Saudi CR (10 digits) or 700 unified number (10 digits starting with 7). Only for SA."},
+    "trade_license_no": {"type": ["string", "null"], "maxLength": 50, "description": "UAE DED / Kuwait MOCI licence number as issued."},
+    "website": {"type": ["string", "null"], "maxLength": 500, "description": "Company's own site. Social pages (facebook, instagram, linktr.ee, wa.me ...) are not websites and are dropped."},
+    "domain": {"type": ["string", "null"], "maxLength": 253, "description": "Optional; derived from website when empty."},
+    "email": {"type": ["string", "null"], "format": "email", "description": "Company mailbox only. Freemail (gmail, hotmail, yahoo ...) and university addresses are dropped."},
+    "phone": {"type": ["string", "null"], "description": "Company phone. Any format; ingest converts to E.164 using the country."},
+    "company_stage": {"type": ["string", "null"], "enum": ["pre_seed", "seed", "series_a", "series_b", "series_c_plus", "growth", "public", "sme", "enterprise", "government", "non_profit", null]},
+    "head_count": {"type": ["string", "integer", "null"], "description": "A number or a band. Stored as one of: 1-10, 11-50, 51-200, 201-500, 501-1000, 1001-5000, 5001+."},
+    "description": {"type": ["string", "null"], "maxLength": 2000},
+    "source_url": {"type": ["string", "null"], "maxLength": 1000, "description": "Where the row came from (page, file link, dataset name)."},
+    "collected_at": {"type": ["string", "null"], "format": "date-time", "description": "When the data was collected. Defaults to the ingest time."}
+  }
+}

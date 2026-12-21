@@ -1,0 +1,143 @@
+"""staging.records -> core.companies, one writer. For each record: clean, key, merge with the company
+already there (keep company_id, fill only empty fields), link the source, recompute the level, log a level change."""
+
+import json
+
+from harness import sources
+from harness.collector import clean
+
+FIELDS = ["normalized_name", "company_name", "country", "city", "industry", "cr_or_700_number", "trade_license_no",
+          "domain", "website", "email", "phone", "company_stage", "head_count", "description", "address", "lat", "lon",
+          "industry_source"]
+
+
+LEVEL_RANK = {"bronze": 0, "silver": 1, "gold": 2}
+DISCOVERY_SOURCE = "web_discovery"          # company sites found by search (worker.DISCOVERY_SOURCE)
+
+
+def merged(old, new):
+    """Fill only empty fields. The level never goes down: 824 companies from the DuckDB warehouse are silver or
+    gold without an industry in their row (their level came from source data), and a merge must not demote them."""
+    out = dict(old)
+    if old.get("industry_source") == "search_category" and new.get("industry_source") == "page":
+        out["industry"], out["industry_source"] = None, None      # the company's own page beats the search category
+    for field in FIELDS:
+        if field == "industry_source":
+            continue                                               # moves together with industry
+        if out.get(field) in (None, "") and new.get(field) not in (None, ""):
+            out[field] = new[field]
+            if field == "industry":
+                out["industry_source"] = new.get("industry_source")
+    level = clean.data_level(out)
+    out["data_level"] = level if LEVEL_RANK[level] >= LEVEL_RANK.get(old.get("data_level"), 0) else old["data_level"]
+    out["outreach_readiness"] = clean.readiness(out)
+    return out
+
+
+def process_one(conn, row):
+    raw = row["record"]
+    rec, reasons = clean.to_company(raw)
+    source = row["source"]
+    source_url = raw.get("source_url") or raw.get("_url")
+    if rec is None:
+        conn.execute("""INSERT INTO meta.rejected_companies (record_id, source, company_name, country, reason, source_url)
+                        VALUES (%s, %s, %s, %s, %s, %s)""",
+                     (row["record_id"], source, str(raw.get("company_name") or "")[:300], raw.get("country"),
+                      "; ".join(reasons), source_url))
+        return "rejected"
+    key = rec["company_key"]
+    old = conn.execute("SELECT * FROM core.companies WHERE company_key = %s FOR UPDATE", (key,)).fetchone()
+    if old is None:
+        columns = FIELDS + ["company_key", "data_level", "outreach_readiness"]
+        conn.execute("INSERT INTO core.companies (" + ", ".join(columns) + ") VALUES ("
+                     + ", ".join(["%s"] * len(columns)) + ")", [rec.get(c) for c in columns])
+        new_id = conn.execute("SELECT company_id FROM core.companies WHERE company_key = %s", (key,)).fetchone()
+        conn.execute("INSERT INTO analytics.level_changes (company_id, company_key, from_level, to_level) "
+                     "VALUES (%s, %s, NULL, %s)", (new_id["company_id"], key, rec["data_level"]))
+        result = "new_" + rec["data_level"]
+    else:
+        now = merged(old, rec)
+        sets = FIELDS + ["data_level", "outreach_readiness"]
+        conn.execute("UPDATE core.companies SET " + ", ".join(c + " = %s" for c in sets)
+                     + ", last_seen_at = now() WHERE company_key = %s", [now.get(c) for c in sets] + [key])
+        if now["data_level"] != old["data_level"]:
+            conn.execute("INSERT INTO analytics.level_changes (company_id, company_key, from_level, to_level) "
+                         "VALUES (%s, %s, %s, %s)", (old["company_id"], key, old["data_level"], now["data_level"]))
+            result = "up_" + now["data_level"]
+        else:
+            result = "merged"
+    inserted = conn.execute(
+        """INSERT INTO analytics.company_sources (company_key, source, source_record_id, collected_at, source_url)
+           VALUES (%s, %s, %s, %s, %s) ON CONFLICT DO NOTHING RETURNING company_key""",
+        (key, source, rec["source_record_id"], rec.get("collected_at"), source_url)).fetchone()
+    if inserted and old is not None:
+        conn.execute("UPDATE core.companies SET source_count = source_count + 1 WHERE company_key = %s", (key,))
+    return result
+
+
+def held_sources():
+    """Agent rules a person has not approved (harness/pipeline.py gated_sources): their trial rows are kept in
+    staging, never put in the company tables, until the source is approved."""
+    return {sid for sid, spec in sources.load_sources().items() if isinstance(spec, dict) and sources.trial_only(spec)}
+
+
+def process(conn, limit=2000, held=None):
+    """Process up to `limit` staged records (not the held ones). Returns counts by result."""
+    counts = {}
+    held = held_sources() if held is None else held
+    rows = conn.execute("SELECT * FROM staging.records WHERE processed_at IS NULL AND NOT (source = ANY(%s)) "
+                        "ORDER BY record_id LIMIT %s", (list(held), limit)).fetchall()
+    for row in rows:
+        if isinstance(row["record"], str):
+            row["record"] = json.loads(row["record"])
+        try:
+            with conn.transaction():
+                result = process_one(conn, row)
+                conn.execute("UPDATE staging.records SET processed_at = now(), result = %s WHERE record_id = %s",
+                             (result, row["record_id"]))
+        except Exception as error:                      # one bad record must not stop the pipeline
+            result = "error"
+            conn.execute("UPDATE staging.records SET processed_at = now(), result = %s WHERE record_id = %s",
+                         ("error: " + str(error)[:300], row["record_id"]))
+        counts[result] = counts.get(result, 0) + 1
+    return counts
+
+
+def stage(conn, source, site_id, record):
+    conn.execute("INSERT INTO staging.records (source, site_id, record) VALUES (%s, %s, %s)",
+                 (source, site_id, json.dumps(record, ensure_ascii=False, default=str)))
+
+
+def reprocess_discovery(conn, since, held=None):
+    """Run the pages of company sites found by search (web_discovery) through the current cleaning rules again.
+    Only companies first seen at or after `since` whose only source is web_discovery (never older warehouse rows);
+    their rows are rebuilt from the raw pages in staging.records, so the level may go down as well as up."""
+    with conn.transaction():
+        keys = [r["company_key"] for r in conn.execute(
+            """SELECT co.company_key FROM core.companies co
+               WHERE co.first_seen_at >= %s
+                 AND EXISTS (SELECT 1 FROM analytics.company_sources s
+                             WHERE s.company_key = co.company_key AND s.source = %s)
+                 AND NOT EXISTS (SELECT 1 FROM analytics.company_sources s
+                                 WHERE s.company_key = co.company_key AND s.source <> %s)""",
+            (since, DISCOVERY_SOURCE, DISCOVERY_SOURCE)).fetchall()]
+        if not keys:
+            return {"companies": 0}
+        before = {r["data_level"]: r["n"] for r in conn.execute(
+            "SELECT data_level, count(*) AS n FROM core.companies WHERE company_key = ANY(%s) GROUP BY 1", (keys,))}
+        ids = [r["source_record_id"] for r in conn.execute(
+            "SELECT DISTINCT source_record_id FROM analytics.company_sources WHERE company_key = ANY(%s)", (keys,))]
+        conn.execute("DELETE FROM analytics.level_changes WHERE company_key = ANY(%s)", (keys,))
+        conn.execute("DELETE FROM analytics.company_sources WHERE company_key = ANY(%s)", (keys,))
+        conn.execute("DELETE FROM core.companies WHERE company_key = ANY(%s)", (keys,))
+        records = conn.execute("""UPDATE staging.records SET processed_at = NULL, result = NULL
+                                  WHERE source = %s AND record->>'source_record_id' = ANY(%s)""",
+                               (DISCOVERY_SOURCE, ids)).rowcount
+    totals = {}
+    while True:
+        counts = process(conn, 5000, held=held)
+        if not counts:
+            break
+        for k, v in counts.items():
+            totals[k] = totals.get(k, 0) + v
+    return {"companies": len(keys), "records": records, "before": before, "results": totals}

@@ -1,0 +1,986 @@
+# Written through save_rules (harness/sources.py) by an agent. Review before approving:
+#   python -m harness.cli approve <source>
+# Overlays sources.yaml; a source with contract: company is gated (harness/pipeline.py).
+egydir:
+  extract:
+    mode: selectors
+    item_selector: a.colapse-panel[data-id]
+    fields:
+      company_name:
+        css: span::text, ::text
+        regex: ^(?:\s*\d+\s*-\s*)?(.+)$
+      source_record_id: ::attr(data-id)
+    required:
+    - company_name
+  urls:
+  - https://www.egydir.com/ar/listings/factory?sector=190
+  - https://www.egydir.com/ar/listings/factory?sector=210
+  pagination:
+    param: page
+    first: 1
+    step: 1
+    skip_first_param: true
+    max_pages: 68
+  detail:
+    url_template: https://www.egydir.com/ar/get-listing-data/{source_record_id}
+    fields:
+      phone:
+        css: a[href^='tel:']::attr(href)
+        regex: tel:(.+)
+      website:
+        css: a[target='_blank']::attr(href)
+      email:
+        css: a[href^='mailto:']::attr(href)
+        regex: mailto:(.+)
+      description:
+        css: div.panel-body > div::text
+    max_per_page: 30
+  contract: company
+  dedupe_key: source_record_id
+  title: EgyDir Egyptian company directory (https://www.egydir.com)
+  signal: directory
+  country: EG
+  timeout: 10
+  approved: false
+guideriyadh_com:
+  extract:
+    mode: selectors
+    item_selector: li.ds-result
+    fields:
+      company_name:
+        css: h3.ds-result__name a::text
+      source_record_id:
+        css: ::attr(data-item-id)
+      detail_url:
+        css: h3.ds-result__name a::attr(href)
+        absolute: true
+      city:
+        css: ::attr(data-item-city)
+      address:
+        css: ::attr(data-item-address)
+      industry:
+        css: ::attr(data-item-type)
+      phone:
+        css: .ds-result__call span[dir='ltr']::text
+    required:
+    - company_name
+  urls:
+  - https://guideriyadh.com/results/%D8%B4%D8%B1%D9%83%D8%A9-%D8%A3%D8%AF%D9%88%D9%8A%D8%A9/%D8%A7%D9%84%D8%B1%D9%8A%D8%A7%D8%B6
+  pagination:
+    param: page
+    first: 1
+    step: 1
+    max_pages: 12
+    skip_first_param: true
+  detail:
+    link_field: detail_url
+    fields:
+      phone:
+        css: a.ds-item__tel::text
+      website:
+        css: section[aria-labelledby='item-contact'] dd.ds-item__value a[href^='http']::attr(href)
+        absolute: true
+      email:
+        css: a[href^='mailto:']::attr(href)
+        regex: mailto:(.+)
+      address:
+        css: address.ds-item__address::text
+  contract: company
+  dedupe_key: source_record_id
+  title: Daleel Riyadh company directory (https://guideriyadh.com)
+  signal: directory
+  country: SA
+  approved: false
+sehaguide_com:
+  extract:
+    mode: selectors
+    item_selector: div.item4
+    fields:
+      company_name:
+        css: h4.block-title::text
+      source_record_id:
+        css: a.linklisting::attr(href)
+        regex: /Item/([0-9]+)
+      detail_url:
+        css: a.linklisting::attr(href)
+        absolute: true
+      address:
+        css: .item-address::text
+      city:
+        css: .cityarea a::text
+    required:
+    - company_name
+  urls:
+  - https://sehaguide.com/ar/Results/%D9%85%D8%B3%D8%AA%D8%B4%D9%81%D9%8A%D8%A7%D8%AA
+  - https://sehaguide.com/ar/Results/%D8%B4%D8%B1%D9%83%D8%A7%D8%AA-%D8%B7%D8%A8%D9%8A%D8%A9/%D9%85%D8%AF%D9%8A%D9%86%D8%A9-%D8%A7%D9%84%D8%AF%D9%85%D8%A7%D9%85
+  pagination:
+    param: page
+    first: 1
+    step: 1
+    max_pages: 10
+    skip_first_param: true
+  detail:
+    link_field: detail_url
+    fields:
+      phone:
+        css: div[itemprop='telephone'] a::attr(href)
+        regex: tel:(.+)
+      lat:
+        css: a[href*='google.com/maps?q=']::attr(href)
+        regex: q=([0-9.]+),
+      lon:
+        css: a[href*='google.com/maps?q=']::attr(href)
+        regex: q=[0-9.]+,([0-9.]+)
+  contract: company
+  dedupe_key: source_record_id
+  title: Seha Guide Saudi medical directory (https://sehaguide.com)
+  signal: directory
+  country: SA
+  approved: false
+logistics_alyamani_sa:
+  extract:
+    mode: selectors
+    item_selector: div.e-loop-item
+    fields:
+      company_name: h3.elementor-heading-title::text
+      city:
+        css: h2.elementor-heading-title::text
+        regex: فرع\s*(.+)
+      phone: .elementor-widget-divider + .elementor-widget-heading h3.elementor-heading-title::text
+      detail_url:
+        css: a.elementor-button::attr(href)
+        absolute: true
+      source_record_id:
+        css: a.elementor-button::attr(href)
+        regex: /branch/([^/]+)/
+    required:
+    - company_name
+  urls:
+  - https://logistics.alyamani.sa/branch/
+  pagination:
+    param: paged
+    first: 1
+    step: 1
+    max_pages: 40
+    skip_first_param: true
+  detail:
+    link_field: detail_url
+    fields:
+      company_name:
+        css: li.elementor-icon-list-item:nth-of-type(1) .elementor-icon-list-text::text
+        regex: إسم الشركة:\s*(.+)
+      city:
+        css: li.elementor-icon-list-item:nth-of-type(2) .elementor-icon-list-text::text
+        regex: الفرع:\s*(.+)
+      phone:
+        css: li.elementor-icon-list-item:nth-of-type(3) .elementor-icon-list-text::text
+        regex: رقم التواصل:\s*(.+)
+  contract: company
+  dedupe_key: source_record_id
+  title: Saudi shipping companies branch directory (https://logistics.alyamani.sa)
+  signal: directory
+  country: SA
+  approved: false
+arabiantalks_com:
+  extract:
+    mode: selectors
+    item_selector: div.business-card
+    fields:
+      company_name: h4.business-card__title::text
+      description: .business-card__desc::text
+      address: .business-card__location .text::text
+      phone: .business-card__whats-link .text::text
+      detail_url: meta[itemprop='url']::attr(content)
+      source_record_id:
+        css: meta[itemprop='url']::attr(content)
+        regex: arabiantalks\.com/(\d+)/
+    required:
+    - company_name
+  urls:
+  - https://www.arabiantalks.com/category/kuwait/caterers
+  - https://www.arabiantalks.com/category/kuwait/contractors-general
+  - https://www.arabiantalks.com/category/kuwait/general-traders
+  - https://www.arabiantalks.com/category/kuwait/heat-exchangers
+  - https://www.arabiantalks.com/category/kuwait/human-resources-development
+  - https://www.arabiantalks.com/category/kuwait/instrumentation
+  - https://www.arabiantalks.com/category/kuwait/kitchen-equipment-parts-supplies
+  - https://www.arabiantalks.com/category/kuwait/pumps
+  - https://www.arabiantalks.com/category/kuwait/restaurants
+  - https://www.arabiantalks.com/category/kuwait/restaurants-arabic-lebanese
+  - https://www.arabiantalks.com/category/kuwait/restaurants-indian
+  - https://www.arabiantalks.com/category/kuwait/storage-tanks
+  - https://www.arabiantalks.com/category/kuwait/valves
+  - https://www.arabiantalks.com/category/kuwait/welding-equipment-supplies
+  detail:
+    link_field: detail_url
+    fields:
+      company_name: h1.company-top__title::text
+      city: h2[title^='Location of']::text
+      address: h2[title^='Address of']::text
+      email: h2[title^='Email of']::text
+      phone: h2[title^='Phone of']::text
+      website: h2[title^='Website of'] a::attr(href)
+      industry: .home-right__card--listedcat a::text
+      description: p.company-about::text
+  contract: company
+  dedupe_key: source_record_id
+  title: ArabianTalks Kuwait business directory (https://www.arabiantalks.com/category/kuwait/...)
+  signal: directory
+  country: KW
+  approved: false
+thebiomedicalindex_com:
+  extract:
+    mode: selectors
+    item_selector: ul.hub-list li
+    fields:
+      company_name: b::text
+      detail_url:
+        css: a::attr(href)
+        absolute: true
+      city:
+        css: small::text
+        regex: · *(.+)
+      industry:
+        css: small::text
+        regex: ^(.+?)( *·|$)
+    required:
+    - company_name
+    - detail_url
+  urls:
+  - https://thebiomedicalindex.com/country/eg/
+  - https://thebiomedicalindex.com/country/sa/
+  - https://thebiomedicalindex.com/country/ae/
+  - https://thebiomedicalindex.com/country/kw/
+  detail:
+    link_field: detail_url
+    fields:
+      country:
+        css: dl.facts a[href^='/country/']::text
+      description: p.d-desc::text
+      website:
+        css: article.d-card a.btn.pri::attr(href)
+        absolute: true
+    max_per_page: 100
+  contract: company
+  dedupe_key: detail_url
+  title: The Biomedical Index — medical device companies (EG/SA/AE/KW country pages)
+  signal: directory
+  approved: false
+to_all_com:
+  extract:
+    mode: selectors
+    item_selector: article.toall-paid-card, article.toall-free-card
+    fields:
+      company_name: h3.toall-paid-title a::text, h3.toall-free-title::text
+      address: p.toall-paid-address span:last-child::text, p.toall-free-address span:last-child::text
+      phone:
+        css: a.toall-paid-quick-call::attr(href), a.toall-free-phone::attr(href)
+        regex: tel:(.+)
+      detail_url:
+        css: a.toall-paid-title-link::attr(href), a.toall-paid-banner::attr(href)
+        absolute: true
+      source_record_id: ::attr(id)
+    required:
+    - company_name
+  urls:
+  - https://www.to-all.com/labsandscan-zayed/
+  - https://www.to-all.com/labsandscan-maadi/
+  - https://www.to-all.com/labsandscan-elmokattam/
+  - https://www.to-all.com/labsandscan-dokki/
+  - https://www.to-all.com/labsandscan-nasrcity/
+  - https://www.to-all.com/labsandscan-altagamoa/
+  - https://www.to-all.com/labsandscan-heliopolis/
+  - https://www.to-all.com/labs-alquba/
+  - https://www.to-all.com/labs-ain-shams/
+  - https://www.to-all.com/labs-helwan/
+  - https://www.to-all.com/labs-october/
+  - https://www.to-all.com/labs-fasel/
+  - https://www.to-all.com/labs-haram/
+  detail:
+    link_field: detail_url
+    fields:
+      phone:
+        css: a[href^='tel:']::attr(href)
+        regex: tel:(.+)
+      city: a[href*='/region/'] span::text
+      industry: .category-name::text
+      address: li:has(.item-attr:contains('العنوان')) .item-property::text
+      description: .block-field-job_description .pf-body
+      lat:
+        css: script::text
+        regex: maps/@(-?\d+\.\d+),
+      lon:
+        css: script::text
+        regex: ',(-?\d+\.\d+)z'
+    max_per_page: 5
+  contract: company
+  dedupe_key: source_record_id
+  title: To-All medical directory - laboratories (to-all.com)
+  signal: directory
+  country: EG
+  timeout: 15
+  approved: false
+al_makan_com:
+  extract:
+    mode: selectors
+    item_selector: div.lf-item
+    fields:
+      company_name: h4.listing-preview-title::text
+      city: h6::text
+      phone: ul.lf-contact li::text
+      detail_url:
+        css: a::attr(href)
+        absolute: true
+    required:
+    - company_name
+  urls:
+  - https://www.al-makan.com/category/%D9%85%D8%B9%D9%85%D9%84-%D8%AA%D8%AD%D8%A7%D9%84%D9%8A%D9%84/
+  - https://www.al-makan.com/category/%D9%85%D8%B9%D9%85%D9%84-%D8%AA%D8%AD%D8%A7%D9%84%D9%8A%D9%84/page/2/
+  - https://www.al-makan.com/category/%D9%85%D8%B9%D9%85%D9%84-%D8%AA%D8%AD%D8%A7%D9%84%D9%8A%D9%84/page/3/
+  - https://www.al-makan.com/category/%D9%85%D8%B9%D9%85%D9%84-%D8%AA%D8%AD%D8%A7%D9%84%D9%8A%D9%84/page/4/
+  - https://www.al-makan.com/category/%D9%85%D8%B9%D9%85%D9%84-%D8%AA%D8%AD%D8%A7%D9%84%D9%8A%D9%84/page/5/
+  - https://www.al-makan.com/category/%D9%85%D8%B9%D9%85%D9%84-%D8%AA%D8%AD%D8%A7%D9%84%D9%8A%D9%84/page/6/
+  - https://www.al-makan.com/category/%D9%85%D8%B9%D9%85%D9%84-%D8%AA%D8%AD%D8%A7%D9%84%D9%8A%D9%84/page/7/
+  - https://www.al-makan.com/category/%D9%85%D8%B9%D9%85%D9%84-%D8%AA%D8%AD%D8%A7%D9%84%D9%8A%D9%84/page/8/
+  - https://www.al-makan.com/category/%D9%85%D8%B9%D9%85%D9%84-%D8%AA%D8%AD%D8%A7%D9%84%D9%8A%D9%84/page/9/
+  - https://www.al-makan.com/category/%D9%85%D8%B9%D9%85%D9%84-%D8%AA%D8%AD%D8%A7%D9%84%D9%8A%D9%84/page/10/
+  - https://www.al-makan.com/category/%D9%85%D8%B9%D9%85%D9%84-%D8%AA%D8%AD%D8%A7%D9%84%D9%8A%D9%84/page/11/
+  - https://www.al-makan.com/category/%D9%85%D8%B9%D9%85%D9%84-%D8%AA%D8%AD%D8%A7%D9%84%D9%8A%D9%84/page/12/
+  - https://www.al-makan.com/category/%D9%85%D8%B9%D9%85%D9%84-%D8%AA%D8%AD%D8%A7%D9%84%D9%8A%D9%84/page/13/
+  detail:
+    link_field: detail_url
+    fields:
+      phone:
+        css: a[href^='tel:']::attr(href)
+        regex: tel:(.+)
+      city: a[href*='/region/'] .category-name::text
+      industry: a[href*='/category/'] .category-name::text
+      address: .pf-body:has(h3.dynamic-title:contains('عنوان'))::text
+      description: .pf-body:has(h2.dynamic-title) p::text
+  contract: company
+  dedupe_key: detail_url
+  title: Al-Makan Egyptian business directory - medical labs (al-makan.com)
+  signal: directory
+  country: EG
+  timeout: 15
+  approved: false
+dubailocal_ae:
+  extract:
+    mode: selectors
+    item_selector: div.list-item
+    fields:
+      company_name: a.menu-title h3::text
+      detail_url:
+        css: a.menu-title::attr(href)
+        absolute: true
+      phone:
+        css: ul.contact-det a[href^='tel:']::attr(href)
+        regex: tel:(.+)
+      address: ul.contact-det li:first-child::text
+    required:
+    - company_name
+    - detail_url
+  urls:
+  - https://dubailocal.ae/businesses/gifts-and-flowers-in-dubai
+  - https://dubailocal.ae/businesses/perfume-stores-in-dubai
+  - https://dubailocal.ae/businesses/cosmetic-stores-in-dubai
+  - https://dubailocal.ae/businesses/beauty-product-suppliers-in-dubai
+  - https://dubailocal.ae/businesses/beauty-salons-in-dubai
+  pagination:
+    param: page
+    first: 1
+    step: 1
+    max_pages: 20
+    skip_first_param: true
+  detail:
+    link_field: detail_url
+    fields:
+      company_name: h1::text
+      address: table.business-address-top tr:nth-of-type(1) td:last-child::text
+      city: table.business-address-top tr:nth-of-type(2) td:last-child::text
+      phone:
+        css: table.business-address-top a[href^='tel:']::attr(href)
+        regex: tel:(.+)
+      website:
+        css: a.visit_dbus::attr(href)
+        absolute: true
+      email:
+        css: a[href^='mailto:']::attr(href)
+        regex: mailto:(.+)
+      description: h2 + p::text
+      industry: .bread_crumb a.subcat_bread::text
+  contract: company
+  dedupe_key: detail_url
+  title: Dubai Local business directory (https://dubailocal.ae)
+  signal: directory
+  country: AE
+  approved: false
+agmachine_com:
+  extract:
+    mode: selectors
+    item_selector: .sqs-html-content p
+    fields:
+      company_name:
+        css: a strong::text
+        regex: ^(.+?),\s*[A-Za-z ]+\.?\s*$
+      country:
+        css: a strong::text
+        regex: ',\s*([A-Za-z ]+?)\.?\s*$'
+      website:
+        css: a::attr(href)
+        absolute: true
+    required:
+    - company_name
+  urls:
+  - https://www.agmachine.com/egypt
+  - https://www.agmachine.com/saudi-arabia
+  - https://www.agmachine.com/uae
+  contract: company
+  dedupe_key: website
+  title: AgMachine Global agricultural machinery manufacturers by country
+  signal: directory
+  approved: false
+kuwait_zafaf_net:
+  extract:
+    mode: selectors
+    item_selector: div.listing-box
+    fields:
+      company_name: a.box-title::text
+      detail_url:
+        css: a.box-title::attr(href)
+        absolute: true
+      source_record_id:
+        css: a.box-title::attr(href)
+        absolute: true
+        regex: (\d+)$
+    required:
+    - company_name
+  urls:
+  - https://kuwait.zafaf.net/wedding-planning/city-of-kuwait
+  - https://kuwait.zafaf.net/wedding-venues/city-of-kuwait
+  - https://kuwait.zafaf.net/hotels/city-of-kuwait
+  - https://kuwait.zafaf.net/private-wedding-venues/city-of-kuwait
+  - https://kuwait.zafaf.net/restaurants/city-of-kuwait
+  - https://kuwait.zafaf.net/wedding-gowns/city-of-kuwait
+  - https://kuwait.zafaf.net/wedding-invitations/city-of-kuwait
+  - https://kuwait.zafaf.net/photographers-and-videographers/city-of-kuwait
+  - https://kuwait.zafaf.net/hair-make-up/city-of-kuwait
+  - https://kuwait.zafaf.net/wedding-cakes/city-of-kuwait
+  pagination:
+    param: page
+    first: 1
+    step: 1
+    max_pages: 10
+  detail:
+    link_field: detail_url
+    fields:
+      phone:
+        css: span.real_phone span.profile-tel::text
+        regex: ^[0-9+]+$
+      city:
+        css: div.profile-list
+        regex: المدينة\s+(.+)$
+      industry:
+        css: div.profile-list
+        regex: التصنيف\s+(.+?)\s+المدينة
+      address:
+        css: ul.profile-contact-info
+        regex: العنوان\s*(.+?)\s*$
+      description: div.profile-about p::text
+      source_record_id: input#provider_id::attr(value)
+    max_per_page: 30
+  contract: company
+  dedupe_key: source_record_id
+  title: Zafaf.net Kuwait wedding services directory
+  signal: directory
+  country: KW
+  approved: false
+cannedfood_it:
+  extract:
+    mode: selectors
+    item_selector: article.company-card
+    fields:
+      company_name: h2.card-title::text
+      source_record_id: ::attr(id)
+      description: div.mb-3 > p.mb-2::text
+      website:
+        css: a.btn-outline-primary::attr(href)
+        absolute: true
+    required:
+    - company_name
+  urls:
+  - https://www.cannedfood.it/manufacturers/egyptcannedfoodmanufacturers.html
+  contract: company
+  dedupe_key: source_record_id
+  title: CannedFood.it - canned food manufacturers in Egypt
+  signal: directory
+  country: EG
+  approved: false
+atlasdatabase_net:
+  extract:
+    mode: selectors
+    item_selector: div.hover-card
+    fields:
+      company_name: h5.card-title a::text
+      detail_url:
+        css: h5.card-title a::attr(href)
+        absolute: true
+      source_record_id:
+        css: h5.card-title a::attr(href)
+        absolute: true
+        regex: /company/(\d+)/
+      city: p.card-text a[href*='/city/']::text
+      country: p.card-text a[href*='/country/']::text
+    required:
+    - company_name
+    - detail_url
+    - source_record_id
+  urls:
+  - https://atlasdatabase.net/activity-sector/268/travel-agencies
+  - https://atlasdatabase.net/activity-sector/270/investment-insurance-financial-services
+  - https://atlasdatabase.net/activity-sector/18/beverages
+  pagination:
+    param: page
+    first: 1
+    step: 1
+    max_pages: 5
+    skip_first_param: true
+  detail:
+    link_field: detail_url
+    fields:
+      description: p.sc-hero__desc::text
+      industry: div.sc-hero__tags a.sc-tag::text
+      address: span.sc-tag--address::text
+      phone:
+        css: a.sc-contact-link:has(i.fa-phone)::attr(href)
+        regex: tel:(.+)
+      email:
+        css: a.sc-tag[href^='mailto:']::attr(href)
+        regex: mailto:(.+)
+      website: div.sc-card:has(i.fa-globe) a[href^='http']::attr(href)
+      head_count: div.sc-info-item:nth-of-type(4) .sc-info-item__value::text
+    max_per_page: 5
+  contract: company
+  dedupe_key: source_record_id
+  title: Atlas B2B company directory (atlasdatabase.net)
+  signal: directory
+  timeout: 20
+  approved: false
+recyex_com:
+  extract:
+    mode: selectors
+    item_selector: article.co-card
+    fields:
+      company_name: h3 a::text
+      detail_url:
+        css: h3 a::attr(href)
+        absolute: true
+      source_record_id:
+        css: h3 a::attr(href)
+        absolute: true
+        regex: /companies/([^/]+)/
+      city:
+        css: p.loc::text
+        regex: ^([^,]+),\s*Kuwait\s*$
+      address: p.loc::text
+      description: p.desc::text
+      industry: .chips a.chip::text
+    required:
+    - company_name
+    - detail_url
+    - source_record_id
+  urls:
+  - https://recyex.com/countries/kuwait/
+  detail:
+    link_field: detail_url
+    fields:
+      website: '#contact-panel a.btn-primary::attr(href)'
+      phone:
+        css: p#phone-line::text
+        regex: Phone:\s*(\+?[0-9][0-9\s().-]*[0-9])
+    max_per_page: 13
+  contract: company
+  dedupe_key: source_record_id
+  title: Recyex recycling companies directory (recyex.com)
+  signal: directory
+  country: KW
+  approved: false
+daleelplus_com:
+  extract:
+    mode: selectors
+    item_selector: article.business-card
+    fields:
+      company_name: .field--name-title::text
+      source_record_id:
+        css: .business-card__title a::attr(href)
+        regex: /node/(\d+)
+      detail_url:
+        css: .business-card__title a::attr(href)
+        absolute: true
+      industry: .field--name-field-business-category .field__item a::text
+      city: .field--name-field-business-area .field__item a::text
+      country: .field--name-field-business-country .field__item a::text
+    required:
+    - company_name
+  urls:
+  - https://daleelplus.com/mqawlat-w-anshayat
+  - https://daleelplus.com/msan
+  - https://daleelplus.com/athath-w-dykwr
+  - https://daleelplus.com/tsmym-wtbat
+  - https://daleelplus.com/tswyq-alktrwny
+  - https://daleelplus.com/mstlzmat-almrat
+  - https://daleelplus.com/mwq-mrwwf
+  - https://daleelplus.com/akhry
+  pagination:
+    param: page
+    first: 0
+    step: 1
+    skip_first_param: true
+    max_pages: 10
+  detail:
+    link_field: detail_url
+    fields:
+      phone:
+        css: .field--name-field-phone .field__item a::attr(href)
+        regex: tel:(.+)
+      industry: .field--name-field-business-category .field__item a::text
+      city: .field--name-field-business-area .field__item a::text
+      country: .field--name-field-business-country .field__item a::text
+  contract: company
+  dedupe_key: source_record_id
+  title: Daleel Plus Saudi business directory (https://daleelplus.com)
+  signal: directory
+  country: SA
+  approved: false
+dotlimo_com:
+  extract:
+    mode: selectors
+    item_selector: a[href*='/uae/']
+    fields:
+      company_name: ::text
+      detail_url:
+        css: ::attr(href)
+        absolute: true
+        regex: ^https://dotlimo\.com/uae/[^/]+/[^/]+/?$
+    required:
+    - company_name
+    - detail_url
+  urls:
+  - https://dotlimo.com/uae/abu-dhabi/
+  - https://dotlimo.com/uae/dubai/
+  - https://dotlimo.com/uae/fujairah/
+  - https://dotlimo.com/uae/ras-al-khaimah/
+  - https://dotlimo.com/uae/sharjah/
+  detail:
+    link_field: detail_url
+    fields:
+      company_name: h1::text
+      phone:
+        css: table:nth-of-type(2) tr:nth-of-type(1) td:nth-of-type(2)
+        regex: ^Show Phone\s+(.+)$
+      email:
+        css: table:nth-of-type(2) tr:nth-of-type(2) td:nth-of-type(2)
+        regex: ^Show Email\s+(.+)$
+      website:
+        css: table:nth-of-type(2) tr:nth-of-type(3) td:nth-of-type(2)
+        regex: ^Show Website\s+(.+)$
+      address:
+        css: table:nth-of-type(1) td
+        regex: Address\s+(.+)
+      description: .entry-content > p::text
+      city: li.trail-item:nth-of-type(3) a [itemprop=name]::text
+      country: li.trail-item:nth-of-type(2) a [itemprop=name]::text
+  contract: company
+  dedupe_key: detail_url
+  title: DotLimo UAE limousine & chauffeur company directory (https://dotlimo.com)
+  signal: directory
+  country: AE
+  approved: false
+spas_ae:
+  extract:
+    mode: selectors
+    item_selector: div.lp-grid-box
+    fields:
+      company_name: h4.lp-h4 a::text
+      detail_url:
+        css: h4.lp-h4 a::attr(href)
+        absolute: true
+      source_record_id:
+        css: h4.lp-h4 a::attr(href)
+        absolute: true
+        regex: listing/([^/]+)/$
+      city:
+        css: .lp-grid-box-left a[href*='/location/']::text
+      industry:
+        css: .lp-grid-box-left a[href*='listing-category']::text
+    required:
+    - company_name
+  urls:
+  - https://spas.ae/location/dubai/
+  - https://spas.ae/location/abu-dhabi/
+  - https://spas.ae/location/sharjah/
+  - https://spas.ae/location/ajman/
+  - https://spas.ae/location/ras-al-khaimah/
+  - https://spas.ae/location/fujairah/
+  - https://spas.ae/location/umm-al-quwain/
+  pagination:
+    param: paged
+    first: 1
+    step: 1
+    skip_first_param: true
+    max_pages: 8
+  detail:
+    link_field: detail_url
+    fields:
+      company_name: h1::text
+      address:
+        css: .add-on-map a > span:last-child::text
+      phone:
+        css: li.lp-listing-phone a::attr(href)
+        regex: tel:(.+)
+      website: li.lp-user-web a::attr(href)
+      source_record_id: a.add-to-fav::attr(data-post-id)
+      description: '#listing-detail .post-detail-content p::text'
+      lat:
+        css: a.singlebigmaptrigger::attr(data-lat)
+      lon:
+        css: a.singlebigmaptrigger::attr(data-lan)
+    max_per_page: 30
+  contract: company
+  dedupe_key: detail_url
+  title: spas.ae UAE spa and wellness business directory
+  signal: directory
+  country: AE
+  approved: false
+reviewsaudi_com:
+  extract:
+    mode: selectors
+    item_selector: div.review-content:has(span.hname)
+    fields:
+      company_name: span.hname a::text
+      detail_url:
+        css: span.hname a::attr(href)
+        absolute: true
+      source_record_id:
+        css: span.hname a::attr(href)
+        absolute: true
+        regex: (\d+)/?$
+    required:
+    - company_name
+  urls:
+  - https://reviewsaudi.com/riyadh/ice-cream-shop/1
+  - https://reviewsaudi.com/riyadh/ice-cream-shop/2
+  - https://reviewsaudi.com/riyadh/ice-cream-shop/3
+  - https://reviewsaudi.com/riyadh/ice-cream-shop/4
+  - https://reviewsaudi.com/riyadh/ice-cream-shop/5
+  - https://reviewsaudi.com/riyadh/ice-cream-shop/6
+  - https://reviewsaudi.com/riyadh/ice-cream-shop/7
+  - https://reviewsaudi.com/riyadh/ice-cream-shop/8
+  - https://reviewsaudi.com/riyadh/ice-cream-shop/9
+  - https://reviewsaudi.com/riyadh/ice-cream-shop/10
+  - https://reviewsaudi.com/riyadh/ice-cream-shop/11
+  - https://reviewsaudi.com/riyadh/ice-cream-shop/12
+  - https://reviewsaudi.com/riyadh/ice-cream-shop/13
+  - https://reviewsaudi.com/riyadh/ice-cream-shop/14
+  - https://reviewsaudi.com/riyadh/ice-cream-shop/15
+  - https://reviewsaudi.com/riyadh/ice-cream-shop/16
+  - https://reviewsaudi.com/riyadh/ice-cream-shop/17
+  - https://reviewsaudi.com/riyadh/ice-cream-shop/18
+  - https://reviewsaudi.com/riyadh/ice-cream-shop/19
+  - https://reviewsaudi.com/riyadh/ice-cream-shop/20
+  - https://reviewsaudi.com/riyadh/ice-cream-shop/21
+  - https://reviewsaudi.com/makkah/restaurant/1
+  - https://reviewsaudi.com/makkah/restaurant/2
+  - https://reviewsaudi.com/makkah/restaurant/3
+  - https://reviewsaudi.com/makkah/restaurant/4
+  - https://reviewsaudi.com/makkah/restaurant/5
+  - https://reviewsaudi.com/makkah/restaurant/6
+  - https://reviewsaudi.com/makkah/restaurant/7
+  - https://reviewsaudi.com/makkah/restaurant/8
+  - https://reviewsaudi.com/makkah/restaurant/9
+  - https://reviewsaudi.com/makkah/restaurant/10
+  - https://reviewsaudi.com/asir/coffee-shop/1
+  - https://reviewsaudi.com/asir/coffee-shop/2
+  - https://reviewsaudi.com/asir/coffee-shop/3
+  - https://reviewsaudi.com/asir/coffee-shop/4
+  - https://reviewsaudi.com/asir/coffee-shop/5
+  - https://reviewsaudi.com/asir/coffee-shop/6
+  - https://reviewsaudi.com/asir/coffee-shop/7
+  - https://reviewsaudi.com/asir/coffee-shop/8
+  - https://reviewsaudi.com/asir/coffee-shop/9
+  - https://reviewsaudi.com/asir/coffee-shop/10
+  - https://reviewsaudi.com/riyadh
+  - https://reviewsaudi.com/makkah
+  - https://reviewsaudi.com/asir
+  - https://reviewsaudi.com/eastern-region
+  - https://reviewsaudi.com/najran
+  - https://reviewsaudi.com/al-hudud-ash-shamaliyah
+  - https://reviewsaudi.com/hayel
+  - https://reviewsaudi.com/tabuk
+  - https://reviewsaudi.com/al-madinah
+  - https://reviewsaudi.com/al-qassim
+  - https://reviewsaudi.com/al-bahah
+  - https://reviewsaudi.com/jazan
+  - https://reviewsaudi.com/al-jouf
+  detail:
+    link_field: detail_url
+    fields:
+      company_name: h1.company-name::text
+      address: span[itemprop='address']::text
+      website:
+        css: span.company-info a[href^='http']::attr(href)
+        absolute: true
+      industry: .breadcrumbs > div:nth-of-type(3) span[itemprop='name']::text
+      city: .breadcrumbs > div:nth-of-type(1) span[itemprop='name']::text
+      source_record_id:
+        css: img.stmap::attr(src)
+        regex: /map/(\d+)
+      phone: span[itemprop='telephone']::text
+    max_per_page: 25
+  contract: company
+  dedupe_key: detail_url
+  title: reviewsaudi.com Saudi business reviews and directory
+  signal: directory
+  country: SA
+  approved: false
+ksa_directory:
+  extract:
+    mode: selectors
+    item_selector: div.each
+    fields:
+      company_name: div.txt h2::text
+      city: a.location::text
+      industry: a.category::text
+      detail_url:
+        css: div.img a::attr(href)
+        absolute: true
+      source_record_id:
+        css: div.img a::attr(href)
+        regex: /i/(\d+)
+    required:
+    - company_name
+  urls:
+  - https://www.ksa.directory/search?c=private-hospitals-178
+  - https://www.ksa.directory/search?c=restaurants-220
+  - https://www.ksa.directory/search?c=shopping-mall-198
+  - https://www.ksa.directory/search?c=super-market-265
+  - https://www.ksa.directory/search?c=universities-195
+  - https://www.ksa.directory/search?c=government-hospitals-177
+  - https://www.ksa.directory/search?c=entertainment-and-lifestyle-175
+  - https://www.ksa.directory/search?c=tourism-and-hospitality-218
+  - https://www.ksa.directory/search?c=shopping-186
+  pagination:
+    param: p
+    first: 1
+    step: 1
+    skip_first_param: true
+    max_pages: 20
+  detail:
+    link_field: detail_url
+    fields:
+      company_name:
+        css: h1[itemprop=name]::text
+      phone:
+        css: span[itemprop=telephone]::text
+      website:
+        css: a[itemprop=url]::attr(href)
+        absolute: true
+      address:
+        css: p[itemprop=location]::text
+      description:
+        css: '#tab1 div.desc p::text'
+      source_record_id:
+        css: input[name=business_id]::attr(value)
+  contract: company
+  dedupe_key: source_record_id
+  title: KSA Directory Saudi Arabia business directory (https://www.ksa.directory)
+  signal: directory
+  country: SA
+  approved: false
+fazwaz_ae:
+  extract:
+    mode: selectors
+    item_selector: div.dvp-row
+    fields:
+      company_name: a.dvp-name::text
+      detail_url:
+        css: a.dvp-name::attr(href)
+        absolute: true
+      source_record_id:
+        css: a.dvp-name::attr(href)
+        regex: -d(\d+)
+    required:
+    - company_name
+  urls:
+  - https://www.fazwaz.ae/property-developers/united-arab-emirates
+  pagination:
+    param: page
+    first: 1
+    step: 1
+    skip_first_param: true
+    max_pages: 10
+  detail:
+    link_field: detail_url
+    fields:
+      company_name:
+        css: h1::text
+      description:
+        css: '#dp-about .dv-prose p::text'
+  contract: company
+  dedupe_key: source_record_id
+  title: FazWaz.ae UAE property developers directory (https://www.fazwaz.ae)
+  signal: directory
+  country: AE
+  approved: false
+findlawyer_ae:
+  extract:
+    mode: selectors
+    item_selector: a.group.block
+    fields:
+      company_name: h3::text
+      city: div.mt-1 span:first-of-type::text
+      address: div.mt-1 span.line-clamp-1::text
+      description: p.text-sm.text-gray-600.mt-2::text
+      detail_url:
+        css: a::attr(href)
+        absolute: true
+    required:
+    - company_name
+  urls:
+  - https://findlawyer.ae/ar/محامي-أسرة
+  - https://findlawyer.ae/ar/محامي-جنائي
+  - https://findlawyer.ae/ar/محامي-شركات
+  - https://findlawyer.ae/ar/محامي-عقاري
+  - https://findlawyer.ae/ar/محامي-عمالي
+  - https://findlawyer.ae/ar/محامي-هجرة
+  - https://findlawyer.ae/ar/محامي-بنوك
+  - https://findlawyer.ae/ar/محامي-ملكية-فكرية
+  - https://findlawyer.ae/ar/استشارات-قانونية
+  pagination:
+    param: page
+    first: 1
+    step: 1
+    skip_first_param: true
+    max_pages: 8
+  detail:
+    link_field: detail_url
+    fields:
+      phone:
+        css: a[href^='tel:']::attr(href)
+        regex: tel:(.+)
+      website: a[data-track='website']::attr(href)
+      address: div:has(> a[data-track='directions']) p::text
+      lat:
+        css: a[data-track='directions']::attr(href)
+        regex: query=([0-9.]+),
+      lon:
+        css: a[data-track='directions']::attr(href)
+        regex: query=[0-9.]+,([0-9.]+)
+      description: h2 ~ p::text
+      industry: div:has(> h1) span.text-sm.text-gray-600::text
+  contract: company
+  dedupe_key: detail_url
+  title: FindLawyer UAE legal directory (https://findlawyer.ae)
+  signal: directory
+  country: AE
+  approved: false

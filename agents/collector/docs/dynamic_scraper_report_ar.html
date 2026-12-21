@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تقرير: الـ Scraper الديناميكي، المراحل من ١ لـ ٦</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  body{font-family:"IBM Plex Sans Arabic",Tahoma,sans-serif;background:#f6f8f7;color:#1c2421;margin:0;line-height:1.85}
+  main{max-width:920px;margin:0 auto;padding:32px 22px 70px}
+  h1{font-size:1.75rem;margin:0 0 6px}
+  .lead{color:#4a5752;margin:0 0 22px}
+  h2{font-size:1.25rem;margin:34px 0 12px;padding-right:12px;border-right:4px solid #00a862}
+  .card{background:#fff;border:1px solid #e2e8e5;border-radius:12px;padding:16px 20px;margin:10px 0}
+  ul,ol{padding-right:22px;padding-left:0;margin:6px 0}
+  li{margin:5px 0}
+  code{direction:ltr;unicode-bidi:isolate;display:inline-block;background:#eef3f1;border-radius:5px;padding:0 6px;font-size:.88em;font-family:Consolas,monospace}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #e2e8e5;margin:10px 0}
+  th,td{padding:9px 12px;border-bottom:1px solid #eef2f0;text-align:right;vertical-align:top}
+  th{background:#eef5f1;font-weight:600}
+  td.n{direction:ltr;text-align:left;font-variant-numeric:tabular-nums}
+  .kpis{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}
+  .kpi{flex:1 1 180px;background:#fff;border:1px solid #e2e8e5;border-radius:12px;padding:12px 16px}
+  .kpi b{display:block;font-size:1.5rem;direction:ltr;text-align:right}
+  .kpi span{color:#5d6a65;font-size:.9em}
+  .ok{color:#00a862;font-weight:700}
+  .note{background:#fff8e6;border-color:#f0dca4}
+  .q{background:#e9f7f0;border-color:#b8e3cd}
+</style>
+</head>
+<body>
+<main>
+<h1>تقرير: الـ Scraper الديناميكي، المراحل من ١ لـ ٦</h1>
+<p class="lead">١٣ ديسمبر ٢٠٢٦. اتبنى نظام يخلّي أي agent يتعرّف على موقع دليل شركات من أول كام صفحة ويكتب قواعد الجمع، وبعد كده الكود يجمع الموقع كله لوحده. الموديل دلوقتي Claude Haiku من جوه Claude Code، من غير مفتاح API. ونفس الأدوات متاحة لأي agent تاني في الفريق.</p>
+
+<div class="kpis">
+  <div class="kpi"><b class="ok">٦ / ٦</b><span>مراحل اتنفذت</span></div>
+  <div class="kpi"><b class="ok">٤ / ٤</b><span>مجموعات اختبار نجحت</span></div>
+  <div class="kpi"><b>15</b><span>أداة في الـ MCP server</span></div>
+  <div class="kpi"><b>279,043</b><span>سجل بقى معاه <code>source_url</code></span></div>
+</div>
+
+<h2>١. أي agent يقدر يشتغل عليه</h2>
+<div class="card">
+<ul>
+<li><b>Claude Code:</b> subagent اسمه <code>jusoor-site-builder</code> بموديل Haiku (في <code>.claude/agents/</code>). يقدر يقرا الملفات ويستخدم أدوات <code>jusoor</code> بس، ومش مسموح له يعدّل أي ملف بإيده.</li>
+<li><b>Antigravity وDevin وأي agent بيدعم MCP:</b> بيتوصل بالـ MCP server <code>jusoor</code>، وطريقة الإعداد مكتوبة في <code>AGENTS.md</code>.</li>
+<li><b>أي agent بيشغّل أوامر بس:</b> نفس الأدوات من الـ shell: <code>python -m harness.cli tool &lt;name&gt; --args '&lt;json&gt;'</code>.</li>
+<li><b>موديل مفتوح (Qwen):</b> الـ loop القديم لسه شغّال، وبقى بيستخدم نفس الأدوات ونفس الفحوص.</li>
+<li><b>نقطة البداية لأي agent:</b> <code>AGENTS.md</code>. وخطوات العمل في <code>agents/site_setup.md</code>.</li>
+<li><code>.mcp.json</code> بقى بيشغّل الـ server من الـ <code>.venv</code> المحلي، بدل صورة Docker القديمة اللي الـ DuckDB بتاعها مش قادر يقرا الـ warehouse الحالي.</li>
+</ul>
+</div>
+
+<h2>٢. اللي اتعمل في كل مرحلة</h2>
+<table>
+<tr><th>#</th><th>المرحلة</th><th>اللي اتعمل</th></tr>
+<tr><td>1</td><td>Haiku وأي agent</td><td>أدوات جديدة: <code>save_rules</code> و<code>test_detail</code> و<code>field_coverage</code> و<code>source_health</code> و<code>read_rejected</code> و<code>show_source</code>. وكمان subagent بـ Haiku، و<code>AGENTS.md</code>، والـ CLI العام. الموافقة مش أداة متاحة لأي agent.</td></tr>
+<tr><td>2</td><td>صفحات الشركات</td><td>الـ runner بيفتح صفحة كل شركة، بعد ما يشيّك على robots.txt، ويحفظها كإثبات. قيمة صفحة الشركة بتملا الحقل الفاضي بس. و<code>source_url</code> = لينك صفحة الشركة، ولو مفيش، لينك صفحة القائمة.</td></tr>
+<tr><td>3</td><td>المخطط</td><td><code>save_rules</code> بيرفض أي حقل مش من عقد الشركة. الـ pipeline بينضّف الصفوف بنفس دوال الـ team files (التليفون بصيغة E.164، والموقع لـ domain، وإيميلات Gmail وأمثاله بتتشال). والـ warehouse بيقراها من غير كود مخصوص لكل موقع.</td></tr>
+<tr><td>4</td><td>التحقق</td><td>القيمة بتتقبل بس لو لقيناها في صفحة القائمة أو صفحة الشركة. السجل اللي فيه قيمة متألفة بيترفض، وبيتكتب معاه السبب.</td></tr>
+<tr><td>5</td><td>قياس الامتلاء</td><td><code>field_coverage</code> بيقيس امتلاء كل حقل. وللحقول الناقصة، بيشاور على الصفحة المحفوظة والـ HTML اللي جنبه، زي لينك <code>mailto:</code> أو بلوك "About".</td></tr>
+<tr><td>6</td><td>المتابعة والتصليح</td><td>الموافقة بتحفظ "خط أساس". لو الموقع اتغيّر (السجلات لكل صفحة قلّت، أو حقل كان مليان بقى فاضي، أو صفحات الشركات بتفشل، أو الرفض في الـ pipeline كتير)، المصدر بيتعلّم <code>needs_repair</code>، والجمع الكامل بيقف لحد ما القواعد تتصلّح ونوافق عليها تاني.</td></tr>
+</table>
+
+<h2>٣. خطوات العمل لأي موقع جديد</h2>
+<div class="card">
+<ol>
+<li>الـ agent يستكشف أول صفحة قائمة وصفحة شركة واحدة، ويكتب القواعد ويجرّبها على الصفحات المحفوظة.</li>
+<li><code>save_rules</code> بيحفظ القواعد في <code>sources.agent.yaml</code>. الملف ده منفصل، و<code>sources.yaml</code> مبيتغيّرش.</li>
+<li>تشغيل تجريبي بس: ٥ صفحات قائمة، و١٠ صفحات شركات لكل صفحة. وبعده <code>verify_source</code> و<code>field_coverage</code>، ويصلّح ويعيد.</li>
+<li>إنت تراجع التقرير وتوافق: <code>python -m harness.cli approve &lt;id&gt;</code>.</li>
+<li>الجمع الكامل بالكود من غير LLM، وبعدين <code>python -m harness.pipeline run</code>، والبيانات بتوصل لـ gold وsilver وbronze.</li>
+</ol>
+</div>
+
+<h2>٤. الاختبارات</h2>
+<table>
+<tr><th>الاختبار</th><th>عدد الفحوص</th><th>النتيجة</th></tr>
+<tr><td><code>test_dynamic_source</code> (جديد: موقع وهمي من أوله لآخره)</td><td class="n">35</td><td class="ok">نجح</td></tr>
+<tr><td><code>test_pipeline</code></td><td class="n">36</td><td class="ok">نجح</td></tr>
+<tr><td><code>test_ingest</code></td><td class="n">26</td><td class="ok">نجح</td></tr>
+<tr><td><code>test_agent</code> (الـ loop بتاع الموديل المفتوح)</td><td class="n">—</td><td class="ok">نجح</td></tr>
+</table>
+<div class="card">
+<p>الاختبار الجديد بيمشي السيناريو كله:</p>
+<ul>
+<li>قواعد غلط بتترفض.</li>
+<li>تشغيل تجريبي بصفحات الشركات.</li>
+<li>تلميح بإيميل ناقص.</li>
+<li>سجل متألف بيترفض.</li>
+<li>الـ warehouse فيه المستويات الصح و<code>source_url</code>.</li>
+<li>الموافقة.</li>
+<li>الموقع بيتغيّر، فالمصدر بيتعلّم <code>needs_repair</code> والجمع بيتمنع.</li>
+<li>التصليح، والموافقة تاني.</li>
+</ul>
+</div>
+<div class="card">
+<p>وكمان اتأكدت من السلسلة الحقيقية مرة: MCP client ← server <code>jusoor</code> ← Scrapling المحلي ← example.com. النتيجة: status 200، مفيش حظر، وrobots.txt بيسمح، والصفحة اتحفظت. الحفظ كان في فولدر مؤقت، بسبب حد التخزين (شوف تحت).</p>
+</div>
+
+<h2>٥. الـ warehouse الحقيقي بعد إعادة البناء</h2>
+<div class="card">
+<p>عدد الشركات زي ما هو: <b>1,265,065</b> (gold ‏1,289، silver ‏451,879، bronze ‏811,897). الجديد إن عمود <code>source_url</code> اتضاف في <code>analytics.company_sources</code>:</p>
+</div>
+<table>
+<tr><th>المصدر</th><th>السجلات</th><th>معاها <code>source_url</code></th><th>شكل الرابط</th></tr>
+<tr><td>Foursquare</td><td class="n">641,155</td><td class="n">0</td><td>مفيش صفحة (لسه محتاج قرار)</td></tr>
+<tr><td>Overture</td><td class="n">635,955</td><td class="n">0</td><td>ملف بيانات، مفيش صفحة (لسه محتاج قرار)</td></tr>
+<tr><td>OSM</td><td class="n">80,299</td><td class="n">80,299</td><td><code>openstreetmap.org/way/…</code></td></tr>
+<tr><td>Yello مصر</td><td class="n">72,859</td><td class="n">72,859</td><td>صفحة الشركة في الدليل</td></tr>
+<tr><td>Yello الإمارات</td><td class="n">70,952</td><td class="n">70,952</td><td>صفحة الشركة في الدليل</td></tr>
+<tr><td>Yello الكويت</td><td class="n">31,724</td><td class="n">31,724</td><td>صفحة الشركة في الدليل</td></tr>
+<tr><td>GLEIF</td><td class="n">16,596</td><td class="n">16,596</td><td><code>search.gleif.org/#/record/…</code></td></tr>
+<tr><td>Wikidata</td><td class="n">6,613</td><td class="n">6,613</td><td><code>wikidata.org/wiki/Q…</code></td></tr>
+<tr><td>TERBO (الفريق)</td><td class="n">5,703</td><td class="n">0</td><td>عمود <code>source_url</code> فاضي في ملفهم</td></tr>
+<tr><th>الإجمالي</th><th class="n">1,561,856</th><th class="n">279,043</th><th></th></tr>
+</table>
+
+<h2>٦. قبل المرحلة ٧ (التجربة على موقع حقيقي)</h2>
+<div class="card note">
+<ul>
+<li><b>حد التخزين:</b> <code>data/</code> فيه ٣١٦ ميجا والحد ٣٠٠، فأي حفظ صفحة جديدة بيترفض. لازم نقرر: نرفع الحد، ولا نحفظ عينة بس من صفحات الشركات؟</li>
+<li><b>إعادة تشغيل Claude Code:</b> علشان يقرا <code>.mcp.json</code> الجديد. الـ subagent <code>jusoor-site-builder</code> اتعمل، بس لسه ماجرّبتوش على موقع حقيقي.</li>
+<li><b>اختيار الموقع:</b> أنهي دليل شركات نجرّب عليه الأول، ولازم robots.txt بتاعه يسمح.</li>
+<li><b>Overture وFoursquare:</b> نسيبهم من غير <code>source_url</code>، ولا نستخدم رابط السوشيال (لـ Overture) أو رابط Foursquare بعد ما نتأكد إنه بيفتح؟</li>
+</ul>
+</div>
+
+<h2>٧. الملفات</h2>
+<div class="card">
+<ul>
+<li><b>جديد:</b> <code>harness/sources.py</code> و<code>harness/health.py</code> و<code>tests/test_dynamic_source.py</code> و<code>AGENTS.md</code> و<code>agents/site_setup.md</code> و<code>.claude/agents/jusoor-site-builder.md</code>.</li>
+<li><b>اتعدّل:</b> <code>runner.py</code> و<code>extract.py</code> و<code>verify.py</code> و<code>pipeline.py</code> و<code>tools.py</code> و<code>server.py</code> و<code>cli.py</code> و<code>agent_tools.py</code> و<code>warehouse/build.py</code> و<code>.mcp.json</code> و<code>README.md</code>.</li>
+<li><b>نسخة احتياطية</b> من الكود قبل التغيير في فولدر الـ scratchpad (<code>before_dynamic</code>).</li>
+</ul>
+</div>
+
+<div class="card q"><b>السؤال الجاي:</b> أنهي موقع دليل شركات Haiku يبدأ بيه، ونعمل إيه في حد التخزين؟</div>
+</main>
+</body>
+</html>

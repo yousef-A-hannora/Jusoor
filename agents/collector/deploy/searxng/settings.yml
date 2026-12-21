@@ -1,0 +1,25 @@
+# Private SearXNG for discovery (localhost only, JSON output). Engines that accept metasearch traffic.
+# When an engine blocks or asks for a CAPTCHA we stop using it (no CAPTCHA solving, no proof-of-work engines):
+# duckduckgo (CAPTCHA since 2026-12-19), qwant (access denied) and mojeek (proof-of-work CAPTCHA) are left out.
+use_default_settings:
+  engines:
+    keep_only: [brave, bing, yahoo]
+engines:
+  - name: brave
+    disabled: false
+  - name: bing
+    disabled: false
+  - name: yahoo
+    disabled: false
+server:
+  # secret_key comes from SEARXNG_SECRET (deploy/.env)
+  limiter: false
+  public_instance: false
+  image_proxy: false
+search:
+  formats: [html, json]
+  safe_search: 0
+outgoing:
+  request_timeout: 6.0
+  pool_connections: 20
+  pool_maxsize: 5

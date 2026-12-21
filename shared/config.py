@@ -1,0 +1,34 @@
+import os
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT = Path(__file__).resolve().parents[1]
+# agent 1 is its own project in this folder (package `harness`)
+COLLECTOR_DIR = Path(os.environ.get("JUSOOR_HARNESS_DIR", ROOT / "agents" / "collector"))
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=ROOT / ".env", extra="ignore")
+    app_name: str = "Jusoor"
+    app_version: str = "0.1.0"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    profiler_output_dir: str = "output"
+    openrouter_api_key: SecretStr = SecretStr("")
+    profile_model: str = "openrouter/free" 
+    leads_model: str = "openrouter/free"
+    leads_db_path: str = "data/jusoor_levels.duckdb"
+    scrapling_internal_requests: int = 3
+    max_pages: int = 12
+    timeout: int = 20
+    max_response_bytes: int = 2_000_000
+    max_text_per_page: int = 7000
+    request_delay: float = 0.4
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

@@ -1,0 +1,3 @@
+source_record_id,company_name,country,city,address,lat,lon,industry,cr_or_700_number,trade_license_no,website,domain,email,phone,company_stage,head_count,description,source_url,collected_at
+EXAMPLE-1,Example Trading LLC,AE,Dubai,"Office 12, Example Tower, Business Bay",25.1867,55.2744,Wholesale trade,,123456,https://www.example-trading.ae,,info@example-trading.ae,+971 4 000 0000,sme,11-50,Example row - delete before submitting,https://example.com/source-page,2026-12-13T08:00:00Z
+EXAMPLE-2,شركة مثال للتقنية,SA,الرياض,,,,Software,7000000000,,example-tech.sa,,sales@example-tech.sa,0110000000,seed,1-10,صف تجريبي - احذفه قبل الإرسال,,
