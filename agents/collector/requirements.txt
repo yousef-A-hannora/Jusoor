@@ -1,0 +1,9 @@
+# Agent 1 (collector) dependencies
+scrapling[fetchers]
+mcp
+psycopg[binary]
+pyyaml
+psutil
+lxml
+duckdb
+pyarrow
