@@ -1,5 +1,62 @@
 # Jusoor (جسور)
 
+<!-- branch scope: start -->
+## This branch: agent 4, Enricher
+
+> You are on the `Enricher` branch. Work here on **agent 4 only**: `agents/enricher/`.
+
+**Job.** Fill the missing fields of each lead from the web, and only with values it can prove.
+
+**In scope**
+
+- Finds the official website with SearXNG and checks that it is the same company.
+- Fills website, description, industry, company phone, email and address, each with its URL and snippet.
+- Works within a time budget, returns unfinished leads as `partial`, and writes proven fields back to the database.
+
+**Out of scope**
+
+- Choose or rank leads (agents 3 and 5).
+- Guess: an unclear match is returned as "ambiguous".
+- Use a paid search API or bypass a block.
+
+| Takes | Gives |
+|---|---|
+| `LeadMatchResponse` from agent 3 and a time budget | The same leads with the filled fields, evidence and status, for agent 5 |
+
+**Files of this agent**
+
+| File | What it is |
+|---|---|
+| [`agents/enricher/PLAN.md`](agents/enricher/PLAN.md) | the full spec: steps, tools, output, risks, build order. The only file today |
+
+**Shared files it uses** (other agents depend on them: agree with the team before changing one)
+
+| File | Why |
+|---|---|
+| [`shared/schemas/lead_schemas.py`](shared/schemas/lead_schemas.py) | the input; add the enriched-lead schema in `shared/schemas/` and agree on it with agent 5's owner |
+| [`agents/collector/harness/collector/fetcher.py`](agents/collector/harness/collector/fetcher.py) | reuse: honest page fetching |
+| [`agents/collector/harness/collector/structured.py`](agents/collector/harness/collector/structured.py) | reuse: company data from a page |
+| [`agents/collector/harness/collector/clean.py`](agents/collector/harness/collector/clean.py) | reuse: phone, website and email cleaning |
+| [`agents/collector/deploy/searxng/settings.yml`](agents/collector/deploy/searxng/settings.yml) | the SearXNG engines |
+| [`agents/identifier/samples/output_example.json`](agents/identifier/samples/output_example.json) | an example of the input described in the plan |
+
+**Status.** Designed, no code yet. Put the new code in `agents/enricher/` and follow "Building it in steps" in the plan.
+
+**Check your work**
+
+```bash
+# none yet: add checks for this agent in tests/, then run the existing ones
+python -m tests.test_workflow
+```
+
+**Merging to `main`.** Open a pull request with your agent's changes, and leave this section out: `main` keeps the
+general README.
+
+The rest of this README describes the whole project.
+<!-- branch scope: end -->
+
+---
+
 **Jusoor finds B2B buyers for a business in Egypt, Saudi Arabia, the UAE and Kuwait.**
 
 A company tells Jusoor what it does: by its website, a short description, or a row in a CSV. Jusoor works out who would
