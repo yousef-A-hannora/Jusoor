@@ -223,3 +223,6 @@ __marimo__/
 
 # workflow results (company data)
 workflow/output/
+
+# client profiles saved by the API (company data)
+/output/
