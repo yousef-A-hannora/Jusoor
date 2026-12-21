@@ -1,5 +1,61 @@
 # Jusoor (جسور)
 
+<!-- branch scope: start -->
+## This branch: agent 3, Identifier
+
+> You are on the `Identifier` branch. Work here on **agent 3 only**: `agents/identifier/`.
+
+**Job.** Find the companies that could buy from the client, from all three data levels, with the reason for each one.
+
+**In scope**
+
+- Turns the profile into buyer industries and search words.
+- Searches the database, scores fit and location, and fills the gold / silver / bronze quotas.
+- Lists the missing fields of every lead for agent 4.
+
+**Out of scope**
+
+- Collect data, search the web or change the database: it only reads.
+- Judge whether the company needs the product now (agent 5).
+
+| Takes | Gives |
+|---|---|
+| `CompanyProfile` from agent 2, and agent 1's database | `LeadMatchResponse`: leads, explanations, missing fields (named `fields_for_agent3` in the code; agent 4 uses them) |
+
+**Files of this agent**
+
+| File | What it is |
+|---|---|
+| [`agents/identifier/PLAN.md`](agents/identifier/PLAN.md) | the spec and the hybrid retrieval plan (full-text search + embeddings) |
+| [`agents/identifier/matcher.py`](agents/identifier/matcher.py) | expansion, search, scoring, quotas |
+| [`agents/identifier/prompts.py`](agents/identifier/prompts.py) | the two LLM prompts |
+| [`agents/identifier/samples/`](agents/identifier/samples/) | example input and output |
+
+**Shared files it uses** (other agents depend on them: agree with the team before changing one)
+
+| File | Why |
+|---|---|
+| [`shared/db/duckdb_repository.py`](shared/db/duckdb_repository.py) | the search query itself (`LIKE` today): the hybrid search changes it |
+| [`shared/db/collector_repository.py`](shared/db/collector_repository.py) | the same search on the live Postgres |
+| [`shared/schemas/lead_schemas.py`](shared/schemas/lead_schemas.py) | the output: agents 4 and 5 depend on it |
+| [`api/routes.py`](api/routes.py) | `POST /leads/match`, `GET /leads/stats` |
+
+**Status.** Built, up to 1000 leads per client. Next: hybrid retrieval, in the order given in the plan. It needs a Postgres image with pgvector, so agree on it with the collector's owner.
+
+**Check your work**
+
+```bash
+python -m tests.test_workflow          # set JUSOOR_TEST_PG_DSN (an EMPTY test database) for the identifier part
+```
+
+**Merging to `main`.** Open a pull request with your agent's changes, and leave this section out: `main` keeps the
+general README.
+
+The rest of this README describes the whole project.
+<!-- branch scope: end -->
+
+---
+
 **Jusoor finds B2B buyers for a business in Egypt, Saudi Arabia, the UAE and Kuwait.**
 
 A company tells Jusoor what it does: by its website, a short description, or a row in a CSV. Jusoor works out who would
