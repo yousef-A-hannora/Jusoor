@@ -6,3 +6,5 @@ openai
 fastapi
 uvicorn
 duckdb
+psycopg[binary]
+pyyaml
