@@ -1,0 +1,27 @@
+# Business categories for discovery queries (spec 5.6). en/ar: words used in search queries.
+categories:
+  - {id: construction, en: construction contracting company, ar: شركة مقاولات}
+  - {id: building_materials, en: building materials supplier, ar: مورد مواد بناء}
+  - {id: food_manufacturing, en: food factory, ar: مصنع أغذية}
+  - {id: food_distribution, en: food distributor, ar: شركة توزيع مواد غذائية}
+  - {id: healthcare, en: medical supplies company, ar: شركة مستلزمات طبية}
+  - {id: pharma, en: pharmaceutical company, ar: شركة أدوية}
+  - {id: logistics, en: logistics shipping company, ar: شركة شحن ونقل}
+  - {id: it_services, en: software company, ar: شركة برمجيات}
+  - {id: marketing, en: marketing agency, ar: شركة تسويق}
+  - {id: real_estate, en: real estate developer, ar: شركة تطوير عقاري}
+  - {id: manufacturing, en: manufacturing factory, ar: مصنع}
+  - {id: plastics_packaging, en: packaging plastics factory, ar: مصنع بلاستيك وتغليف}
+  - {id: chemicals, en: chemicals company, ar: شركة كيماويات}
+  - {id: electrical, en: electrical equipment supplier, ar: شركة معدات كهربائية}
+  - {id: hvac, en: HVAC air conditioning company, ar: شركة تكييف}
+  - {id: furniture, en: furniture factory, ar: مصنع أثاث}
+  - {id: textiles, en: textile garment factory, ar: مصنع ملابس ونسيج}
+  - {id: automotive, en: auto parts company, ar: شركة قطع غيار سيارات}
+  - {id: education_training, en: training center company, ar: مركز تدريب}
+  - {id: hospitality, en: catering hospitality company, ar: شركة ضيافة وتموين}
+countries:
+  EG: {en: Egypt, ar: مصر, cities_en: [Cairo, Alexandria, Giza], cities_ar: [القاهرة, الإسكندرية, الجيزة]}
+  SA: {en: Saudi Arabia, ar: السعودية, cities_en: [Riyadh, Jeddah, Dammam], cities_ar: [الرياض, جدة, الدمام]}
+  AE: {en: UAE, ar: الإمارات, cities_en: [Dubai, Abu Dhabi, Sharjah], cities_ar: [دبي, أبوظبي, الشارقة]}
+  KW: {en: Kuwait, ar: الكويت, cities_en: [Kuwait City], cities_ar: [الكويت]}

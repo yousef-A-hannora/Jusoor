@@ -1,0 +1,323 @@
+# Jusoor source registry. One entry = one source. Adding a source = adding an entry here
+# (web pages need no Python code). The scraper agent fills/repairs the "extract" rules
+# from pages it inspected with the tools; the reviewer checks them with verify.
+#
+# Common keys
+#   title, group (bulk|person1), signal (what makes a company a lead), country, licence
+#   kind: web    -> fetched page by page through Scrapling MCP (runner.py)
+#   kind: module -> Python collector for bulk files / APIs ("entry: module:function")
+#   needs_env / needs_files: keys or inbox files required (missing = skipped)
+#   dedupe_key: field used to drop repeats while collecting
+#   context_fields: fields the collector adds itself (not from the page) -> skipped by verify
+#   required_fields: for records without a page snapshot (bulk/API) -> checked by verify
+#
+# Web keys
+#   urls: list of URLs, or {template: "...{var}...", vars: {var: [values]}}
+#   pagination: {param, first, step, max_pages, skip_first_param}
+#   fetch: (ignored) every web page is fetched with Scrapling's stealthy browser
+#   extract: {mode: selectors|article_list|tables|links, ...}  (see harness/extract.py)
+
+# ------------------------------------------------------------------ bulk
+overture_places:
+  title: Overture Maps Places (all business/POI places)
+  group: bulk
+  kind: module
+  entry: harness.collectors.overture:run
+  options: {max_rows_per_country: 400000}
+  signal: existence, category, website, phone, location
+  country: [EG, SA, AE, KW]
+  licence: CDLA-Permissive-2.0 / Apache-2.0
+
+osm_businesses:
+  title: OpenStreetMap named businesses (Overpass API)
+  group: bulk
+  kind: module
+  entry: harness.collectors.osm:run
+  signal: existence, type, website, phone, location
+  country: [EG, SA, AE, KW]
+  licence: ODbL (credit "© OpenStreetMap contributors")
+  required_fields: [osm_id, name, country]
+
+foursquare_os_places:
+  title: Foursquare OS Places (Hugging Face, gated)
+  group: bulk
+  kind: module
+  entry: harness.collectors.foursquare:run
+  needs_env: [HF_TOKEN]
+  signal: existence, category, website, phone, social, closed date
+  country: [EG, SA, AE, KW]
+  licence: Apache-2.0
+
+google_places:
+  title: Google Maps businesses (official Places API, Text Search)
+  group: bulk
+  kind: module
+  entry: harness.collectors.google_places:run
+  needs_env: [GOOGLE_MAPS_API_KEY]
+  signal: existence, category, website, phone, rating, business status
+  country: [EG, SA, AE, KW]
+  licence: Google Maps Platform terms (store place_id; other fields cached max 30 days)
+  required_fields: [place_id, name]
+
+gleif_lei:
+  title: GLEIF legal entities (LEI register, official legal names + registration numbers)
+  group: bulk
+  kind: module
+  entry: harness.collectors.registries:run_gleif
+  signal: legal existence, legal form, status, commercial registration number
+  country: [EG, SA, AE, KW]
+  licence: CC0
+  required_fields: [lei, legal_name, country]
+
+wikidata_companies:
+  title: Wikidata companies (industry, website, founded, employees)
+  group: bulk
+  kind: module
+  entry: harness.collectors.registries:run_wikidata
+  signal: industry, size, website, listed (ISIN)
+  country: [EG, SA, AE, KW]
+  licence: CC0
+  required_fields: [wikidata_id, country]
+
+pdl_free_companies:
+  title: People Data Labs Free Company Dataset (manual download)
+  group: bulk
+  kind: module
+  entry: harness.collectors.keyed:run_pdl
+  signal: company size, industry, domain, LinkedIn
+  licence: CC-BY-4.0
+  required_fields: [name, country]
+
+# ------------------------------------------------------------------ person1 (web, via Scrapling MCP)
+wamda_news:
+  title: Wamda startup news (funding signals)
+  group: person1
+  kind: web
+  signal: funding
+  urls:
+    - https://www.wamda.com/
+  pagination: {param: page, first: 1, step: 1, max_pages: 1, skip_first_param: true}
+  extract:
+    mode: selectors
+    item_selector: "article.c-media"
+    fields:
+      headline: "h2.c-media__title a::text"
+      link: {css: "h2.c-media__title a::attr(href)", absolute: true}
+      date: "time::text"
+      category: {css: "p.tags-list a::text", all: true}
+    required: [headline, link]
+  dedupe_key: link
+
+zawya_news:
+  title: Zawya business news (expansion, projects, plants)
+  group: person1
+  kind: web
+  signal: expansion
+  # Reviewer fix: the static HTML only has the "most read" sidebar (div.mrpw-article);
+  # the main list is rendered by JavaScript, so this source uses Scrapling's browser.
+  fetch: browser
+  urls:
+    - https://www.zawya.com/en/business
+    - https://www.zawya.com/en/projects
+    - https://www.zawya.com/en/economy
+  extract:
+    mode: selectors
+    item_selector: "div.zawya-grid-of-headline-body-article"
+    fields:
+      headline: "div.zawya-grid-of-headline-body-article-headline::text"
+      link: {css: "a.zawya-grid-of-headline-body-article-link::attr(href)", absolute: true}
+      category: "a.zawya-grid-of-headline-body-article-tag::text"
+    required: [headline, link]
+  dedupe_key: link
+
+wuzzuf_jobs:
+  title: Wuzzuf job posts in Egypt (hiring sales = needs leads)
+  group: person1
+  kind: web
+  signal: hiring
+  country: EG
+  urls:
+    template: "https://wuzzuf.net/search/jobs/?q={keyword}&a=hpb"
+    vars:
+      keyword: [sales, business development, account manager, telesales, procurement]
+  pagination: {param: start, first: 0, step: 1, max_pages: 3, skip_first_param: true}
+  extract: {mode: links, href_contains: "/jobs/p/"}
+  dedupe_key: link
+  context_fields: [keyword]
+
+gulfood_exhibitors:
+  title: Gulfood exhibitors (country pavilion pages)
+  group: person1
+  kind: web
+  signal: trade show presence (export / distribution)
+  # The event is in Dubai (AE); this pavilion page lists CANADIAN exhibitors (suppliers
+  # selling into the Gulf). Add other countries' pavilion pages to widen it.
+  event_country: AE
+  exhibitor_origin: CA
+  urls:
+    - https://agriculture.canada.ca/en/international-trade/services-agri-food-exporters/trade-show-service/gulfood
+  extract:
+    mode: selectors
+    item_selector: "table tr"
+    fields:
+      company_name: "td:nth-child(1)"
+      website: {css: "td:nth-child(1) a::attr(href)"}
+      stand: "td:nth-child(2)"
+    required: [company_name, stand]
+  dedupe_key: company_name
+
+gulftalent_jobs:
+  title: GulfTalent job posts (Gulf hiring signal)
+  group: person1
+  kind: web
+  signal: hiring
+  urls:
+    - https://www.gulftalent.com/jobs
+  extract: {mode: links, href_contains: "/jobs/"}
+  dedupe_key: link
+
+yellowpages_eg:
+  title: Yellow Pages Egypt (every company in the Arabic directory)
+  group: person1
+  kind: module
+  entry: harness.collectors.yellowpages:run_async
+  options: {order: asc}
+  signal: existence, category, website, phone, whatsapp, address
+  country: EG
+  licence: public business directory (company listings only)
+  required_fields: [company_name, company_id]
+  context_fields: [category]
+
+yello_ae:
+  title: Yello business directory AE (https://www.yello.ae, about 224,000 companies)
+  group: person1
+  kind: module
+  entry: harness.collectors.yello:run_async
+  options: {country: AE}
+  signal: existence, address, company phone, founded year, map position
+  country: AE
+  licence: public business directory (company listings only); robots.txt allows /location/
+  required_fields: [company_name, company_id]
+  context_fields: [city_slug, country, verified]
+  dedupe_key: company_id
+  gate: true            # new rows reach the warehouse only through harness/pipeline.py (data/staged)
+
+yello_eg:
+  title: Yello business directory EG (https://www.egyptyello.com, about 108,000 companies)
+  group: person1
+  kind: module
+  entry: harness.collectors.yello:run_async
+  options: {country: EG}
+  signal: existence, address, company phone, founded year, map position
+  country: EG
+  licence: public business directory (company listings only); robots.txt allows /location/
+  required_fields: [company_name, company_id]
+  context_fields: [city_slug, country, verified]
+  dedupe_key: company_id
+  gate: true            # new rows reach the warehouse only through harness/pipeline.py (data/staged)
+
+yello_kw:
+  title: Yello business directory KW (https://www.kuwaityello.com, about 75,600 companies)
+  group: person1
+  kind: module
+  entry: harness.collectors.yello:run_async
+  options: {country: KW}
+  signal: existence, address, company phone, founded year, map position
+  country: KW
+  licence: public business directory (company listings only); robots.txt allows /location/
+  required_fields: [company_name, company_id]
+  context_fields: [city_slug, country, verified]
+  dedupe_key: company_id
+  gate: true            # new rows reach the warehouse only through harness/pipeline.py (data/staged)
+
+yello_sa:
+  title: Yello business directory SA (https://www.saudiayp.com, about blocked (403) companies)
+  group: person1
+  kind: module
+  entry: harness.collectors.yello:run_async
+  options: {country: SA}
+  signal: existence, address, company phone, founded year, map position
+  country: SA
+  licence: public business directory (company listings only); robots.txt allows /location/
+  required_fields: [company_name, company_id]
+  context_fields: [city_slug, country, verified]
+  dedupe_key: company_id
+
+company_websites:
+  title: Company websites (evidence for the Verifier agent)
+  group: person1
+  kind: module
+  entry: harness.collectors.websites:run_async
+  options: {max_domains: 150}
+  signal: proof the company exists, what it sells, public contact email
+  context_fields: [domain, page, final_url]
+
+# ------------------------------------------------------------------ need keys / files from the team
+search_exa:
+  title: Exa web search for buying signals
+  group: person1
+  kind: module
+  entry: harness.collectors.keyed:run_exa
+  needs_env: [EXA_API_KEY]
+  signal: funding / expansion / hiring news
+  required_fields: [url, title]
+
+search_firecrawl:
+  title: Firecrawl web search for buying signals
+  group: person1
+  kind: module
+  entry: harness.collectors.keyed:run_firecrawl
+  needs_env: [FIRECRAWL_API_KEY]
+  signal: funding / expansion / hiring news
+  required_fields: [url, title]
+
+wathq_cr:
+  title: Wathq Saudi commercial register lookup
+  group: person1
+  kind: module
+  entry: harness.collectors.keyed:run_wathq
+  needs_env: [WATHQ_API_KEY]
+  needs_files: [cr_numbers.txt]
+  signal: official registration status
+  required_fields: [looked_up_cr]
+
+dubai_pulse_ded_licenses:
+  title: Dubai DED business licences
+  group: person1
+  kind: module
+  entry: harness.collectors.keyed:run_dubai_pulse
+  options: {source: dubai_pulse_ded_licenses}
+  needs_files: [ded_licenses.csv]
+  signal: official licence, activity
+
+dubai_pulse_food_businesses:
+  title: Dubai food businesses (restaurants, cafes)
+  group: person1
+  kind: module
+  entry: harness.collectors.keyed:run_dubai_pulse
+  options: {source: dubai_pulse_food_businesses}
+  needs_files: [food_businesses.csv]
+  signal: food sector licence, employees, cuisine
+
+listed_dfm:
+  title: Dubai Financial Market listed equities (large listed companies)
+  group: person1
+  kind: web
+  signal: listed company (large account)
+  country: AE
+  # The list is filled by JavaScript after load, so this source uses Scrapling's browser.
+  # The page says "Showing 72 out of 132 Equities" but page=2 returns the same rows,
+  # so no pagination is set; only the rows the page serves on load are collected.
+  fetch: browser
+  urls:
+    - https://www.dfm.ae/the-exchange/market-information/listed-securities/equities
+  extract:
+    mode: selectors
+    item_selector: "div:has(> a[href*='market-information/company/'])"
+    fields:
+      symbol: "span.uppercase::text"
+      company_name: "div > span.font-medium::text"
+      sector: "div.divide-y > div:nth-child(3) > span:nth-child(2)::text"
+      profile_link: {css: "a[href*='market-information/company/']::attr(href)", absolute: true}
+    required: [company_name, symbol]
+  dedupe_key: symbol
