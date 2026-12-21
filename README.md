@@ -24,11 +24,11 @@ flowchart LR
 
 | # | Agent | Question it answers | Status | Code |
 |---|---|---|---|---|
-| 1 | Collector | Which companies exist, and what do we know about them? | Built, runs 24/7 | [`jusoor_harness/`](jusoor_harness) |
-| 2 | Profiler | Who is the client, what does it sell, to whom? | Built | [`src/agents/profiler/`](src/agents/profiler) |
-| 3 | Identifier | Which companies could buy from the client? | Built | [`src/agents/leads/`](src/agents/leads) |
-| 4 | Enricher | What is missing about each lead, and can we prove it from the web? | Designed | [spec](jusoor_harness/docs/lead_agent/AGENT4_LEAD_ENRICHER.md) |
-| 5 | Need scorer | Which leads need the client's offering now, and why? | Designed | [spec](jusoor_harness/docs/lead_agent/AGENT5_NEED_SCORER.md) |
+| 1 | Collector | Which companies exist, and what do we know about them? | Built, runs 24/7 | [`agents/collector/`](agents/collector) |
+| 2 | Profiler | Who is the client, what does it sell, to whom? | Built | [`agents/profiler/`](agents/profiler) |
+| 3 | Identifier | Which companies could buy from the client? | Built | [`agents/identifier/`](agents/identifier) |
+| 4 | Enricher | What is missing about each lead, and can we prove it from the web? | Designed | [spec](agents/enricher/PLAN.md) |
+| 5 | Need scorer | Which leads need the client's offering now, and why? | Designed | [spec](agents/scorer/PLAN.md) |
 
 Agents 1, 2 and 3 already run together as one workflow: [`workflow/run_workflow.py`](workflow/run_workflow.py).
 
@@ -83,7 +83,7 @@ schema, merges the same company across sources, and grades it gold, silver or br
 
 **Output.** About 1.27 million companies today (6,911 gold, 452,340 silver, 816,460 bronze), growing every hour.
 
-More: [`jusoor_harness/README.md`](jusoor_harness/README.md), [`jusoor_harness/AGENTS.md`](jusoor_harness/AGENTS.md).
+More: [`agents/collector/README.md`](agents/collector/README.md), [`agents/collector/AGENTS.md`](agents/collector/AGENTS.md).
 
 ### 2. Profiler: understands the client
 
@@ -125,7 +125,7 @@ missing fields for enrichment).
 Fusion. The first is Postgres full-text search, with English and Arabic stemming and weighted by industry, then name,
 then description. The second is an embedding search with an open multilingual model in pgvector, so that Arabic and
 English terms with the same meaning match. Filtering and ranking stay as they are. Plan, order of work and how each step
-is measured: [`AGENT3_LEAD_SUGGESTER.md`](jusoor_harness/docs/lead_agent/AGENT3_LEAD_SUGGESTER.md#enhancement-hybrid-retrieval-full-text-search--embeddings).
+is measured: [`agents/identifier/PLAN.md`](agents/identifier/PLAN.md#enhancement-hybrid-retrieval-full-text-search--embeddings).
 
 ### 4. Enricher: fills the gaps, with proof (designed)
 
@@ -142,7 +142,7 @@ industry, company phone and email, address, plus products and size when public.
 - Works within a time budget and returns unfinished leads as `partial`.
 - Writes proven fields back to the database, so bronze becomes silver and silver becomes gold for the next client.
 
-Spec: [`AGENT4_LEAD_ENRICHER.md`](jusoor_harness/docs/lead_agent/AGENT4_LEAD_ENRICHER.md)
+Spec: [`agents/enricher/PLAN.md`](agents/enricher/PLAN.md)
 
 ### 5. Need scorer: who needs it now (designed)
 
@@ -158,7 +158,7 @@ ranks the final list.
   every reason. Bands: hot (75+), warm (50 to 74), later.
 - Learns from what the client reports back (contacted, meeting, deal, not interested) and re-weights the signals.
 
-Spec: [`AGENT5_NEED_SCORER.md`](jusoor_harness/docs/lead_agent/AGENT5_NEED_SCORER.md)
+Spec: [`agents/scorer/PLAN.md`](agents/scorer/PLAN.md)
 
 ---
 
@@ -188,29 +188,48 @@ the LLM profiler and LLM lead scoring.
 
 ## Repository layout
 
+One folder per agent. Agents do not import each other's internals: they exchange the schemas in `shared/schemas/`.
+
 ```
 Jusoor/
-├── src/                      agents 2 and 3 + API
-│   ├── agents/profiler/      scraper, LLM extractor, profiler agent
-│   ├── agents/leads/         lead matcher and prompts
-│   ├── db/                   DuckDB / SQLite repositories
-│   ├── schemas/              CompanyProfile, LeadMatchResponse ...
-│   ├── api/routes.py         FastAPI endpoints
-│   └── main.py
+├── agents/
+│   ├── collector/            1 · its own project (package `harness`), runs 24/7
+│   │   ├── harness/collector/    discovery, workers, extraction, cleaning, pipeline
+│   │   ├── harness/collectors/   one file per bulk source or API (Overture, OSM, Yello ...)
+│   │   ├── agents/               written rules for the LLM operator (not code)
+│   │   ├── deploy/               docker-compose: PostgreSQL + SearXNG
+│   │   └── schema/ scripts/ docs/ tests/
+│   ├── profiler/             2 · scraper, LLM extractor, offline extractor, PLAN.md
+│   ├── identifier/           3 · matcher, prompts, samples, PLAN.md
+│   ├── enricher/             4 · PLAN.md (designed)
+│   └── scorer/               5 · PLAN.md (designed)
+├── shared/
+│   ├── schemas/              the contracts: CompanyProfile, LeadMatchResponse ...
+│   ├── db/                   lead repositories: collector Postgres, DuckDB, SQLite
+│   └── config.py             settings from .env
 ├── workflow/                 agents 1 → 2 → 3 in one run
-│   ├── run_workflow.py
-│   └── samples/              clients.csv, client_description.txt
-├── jusoor_harness/           agent 1: the collector
-│   ├── harness/collector/    discovery, workers, extraction, cleaning, pipeline
-│   ├── schema/               PostgreSQL and warehouse schemas
-│   ├── deploy/               docker-compose (PostgreSQL, SearXNG)
-│   ├── scripts/              24/7 loop with the Devin operator
-│   ├── agents/               rules for the LLM agents
-│   ├── docs/lead_agent/      specs for agents 3, 4 and 5
-│   └── tests/
+│   ├── run_workflow.py       the order of the steps
+│   ├── inputs.py             website / text / CSV
+│   ├── feedback.py           too few leads: new sites for the collector
+│   ├── report.py             summary.md
+│   └── samples/
+├── api/                      FastAPI: main.py, routes.py
+├── tests/                    the agents together
 ├── .env.example
 └── requirements.txt
 ```
+
+**Where did my file go?**
+
+| Before | Now |
+|---|---|
+| `jusoor_harness/` | `agents/collector/` |
+| `src/agents/profiler/` | `agents/profiler/` |
+| `src/agents/leads/` | `agents/identifier/` |
+| `src/core/prompts/system_prompt.py`, `src/core/enums/KeywordsEnums.py` | `agents/profiler/prompts.py`, `agents/profiler/keywords.py` |
+| `src/db/`, `src/schemas/`, `src/core/config.py`, `src/core/utils.py` | `shared/` |
+| `src/api/routes.py`, `src/main.py` | `api/` |
+| `jusoor_harness/docs/lead_agent/AGENT<n>_*.md` | `agents/<agent>/PLAN.md` |
 
 ---
 
@@ -225,14 +244,14 @@ cd Jusoor
 python -m venv .venv
 .venv\Scripts\activate            # Linux / macOS: source .venv/bin/activate
 pip install -r requirements.txt
-pip install -r jusoor_harness/requirements.txt
+pip install -r agents/collector/requirements.txt
 cp .env.example .env              # fill in your own values; never commit .env
 ```
 
 **Collector database** (agent 1):
 
 ```bash
-cd jusoor_harness
+cd agents/collector
 cp deploy/.env.example deploy/.env      # set POSTGRES_PASSWORD and SEARXNG_SECRET
 docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d
 python -m harness.collector init        # create the schema
@@ -250,7 +269,7 @@ python -m workflow.run_workflow --text workflow/samples/client_description.txt -
 **API** (agents 2 and 3):
 
 ```bash
-uvicorn src.main:app --reload --port 8000     # docs at http://localhost:8000/docs
+uvicorn api.main:app --reload --port 8000     # docs at http://localhost:8000/docs
 ```
 
 | Method and path | Purpose |
@@ -261,7 +280,8 @@ uvicorn src.main:app --reload --port 8000     # docs at http://localhost:8000/do
 | `POST /leads/match` | leads for a `CompanyProfile` (`total_leads`, `use_llm`) |
 
 Environment variables: `OPENROUTER_API_KEY`, `PROFILE_MODEL`, `LEADS_MODEL`, `LEADS_DB_PATH`,
-`SCRAPLING_INTERNAL_REQUESTS` (0 or 1), `JUSOOR_PG_DSN`. Keys live only in `.env`, which git ignores.
+`SCRAPLING_INTERNAL_REQUESTS` (0 or 1), `JUSOOR_PG_DSN`. `LEADS_DB_PATH` is a `.duckdb` file, or the collector's
+Postgres (`postgresql://...`) to give the API the same live data as the workflow. Keys live only in `.env`, which git ignores.
 
 ---
 
@@ -274,7 +294,7 @@ JUSOOR_TEST_PG_DSN=postgresql://jusoor:<password>@127.0.0.1:5434/jusoor_test pyt
 # also the live collector database (read only) and a real website
 python -m tests.test_workflow --live
 
-# agent 1 alone, from jusoor_harness/
+# agent 1 alone, from agents/collector/
 python -m tests.test_collector   # also: test_pipeline, test_dynamic_source, test_ingest, test_agent
 ```
 

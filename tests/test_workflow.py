@@ -21,12 +21,16 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 os.environ.pop("OPENROUTER_API_KEY", None)          # repeatable: no LLM in these checks
 
-from workflow import run_workflow as w  # noqa: E402
-from src.agents.leads.matcher import LeadMatcherAgent  # noqa: E402
-from src.agents.profiler.agent import CompanyProfilerAgent  # noqa: E402
-from src.schemas.input_schemas import CompanyInput, SourceDocument  # noqa: E402
-from src.schemas.lead_schemas import LeadMatchResponse  # noqa: E402
-from src.schemas.output_schemas import CompanyProfile  # noqa: E402
+import psycopg  # noqa: E402
+
+from workflow import feedback, inputs, run_workflow as w  # noqa: E402
+from agents.identifier.matcher import LeadMatcherAgent  # noqa: E402
+from agents.profiler.agent import CompanyProfilerAgent  # noqa: E402
+from agents.profiler.offline import OfflineProfileExtractor, fold  # noqa: E402
+from shared.config import COLLECTOR_DIR  # noqa: E402
+from shared.schemas.input_schemas import CompanyInput, SourceDocument  # noqa: E402
+from shared.schemas.lead_schemas import LeadMatchResponse  # noqa: E402
+from shared.schemas.output_schemas import CompanyProfile  # noqa: E402
 
 FAIL = []
 LIVE = "--live" in sys.argv
@@ -55,7 +59,7 @@ class NoScraper:
 
 
 def profile_of(text=None, website=None, pages=None, answers=None):
-    agent = CompanyProfilerAgent(scraper=NoScraper(pages), extractor=w.OfflineProfileExtractor())
+    agent = CompanyProfilerAgent(scraper=NoScraper(pages), extractor=OfflineProfileExtractor())
     result = run(agent.start(CompanyInput(company_description=text, website_url=website)))
     if result.status == "needs_input" and answers:
         result = run(agent.resume(result.session, answers))
@@ -111,7 +115,7 @@ check(r.profile and r.profile.company_name == "Example Cables Egypt" and r.profi
 check(r.profile and r.profile.primary_domain == "Electrical Equipment", "cables / transformers -> Electrical Equipment")
 
 agent = CompanyProfilerAgent(scraper=NoScraper(error=RuntimeError("connection refused")),
-                             extractor=w.OfflineProfileExtractor())
+                             extractor=OfflineProfileExtractor())
 res = run(agent.start(CompanyInput(website_url="https://down.example.com",
                                    company_description="Company name: Down Co\nPlastic bottles factory in Riyadh.")))
 check(res.profile is not None and any("scraping failed" in x.lower() for x in res.warnings),
@@ -124,32 +128,32 @@ except Exception:
     check(True, "an empty client input is refused")
 
 # leads count: default and limit 1000 (API schema and workflow command)
-from src.schemas.lead_schemas import LeadMatchRequest  # noqa: E402
+from shared.schemas.lead_schemas import LeadMatchRequest  # noqa: E402
 field = LeadMatchRequest.model_fields["total_leads"]
 check(field.default == 1000 and any(getattr(m, "le", None) == 1000 for m in field.metadata),
       "API: total_leads defaults to 1000, at most 1000")
 try:
-    w.asyncio.run(w.main(["--text", "x", "--leads", "1001"]))
+    run(w.main(["--text", "x", "--leads", "1001"]))
     check(False, "workflow refuses --leads 1001")
 except SystemExit as stop:
     check(stop.code == 2, "workflow refuses --leads 1001")
 
 # CSV input
 csv_args = types.SimpleNamespace(website=None, text=None, csv=str(ROOT / "workflow" / "samples" / "clients.csv"))
-rows = list(w.inputs_from_args(csv_args))
+rows = list(inputs.inputs_from_args(csv_args))
 check(len(rows) == 2 and rows[0][0] == "Delta Pallets & Timber", "CSV: two clients read, labelled by name")
 check(rows[0][1].products_services[:2] == ["pine wood", "beech wood"], "CSV: products split on ';'")
 check("Company name: Delta Pallets & Timber" in rows[0][1].company_description, "CSV: name passed to the profiler")
 tmp = Path(tempfile.mkdtemp(prefix="jusoor_wf_test_"))
 (tmp / "odd.csv").write_text("Company_Name ,Website,Description,Products_Services\n,,,\n,,,bolts; nuts\n"
                              "Acme Labs,acme-labs.com,Lab equipment supplier,\n", encoding="utf-8-sig")
-rows = list(w.inputs_from_args(types.SimpleNamespace(website=None, text=None, csv=str(tmp / "odd.csv"))))
+rows = list(inputs.inputs_from_args(types.SimpleNamespace(website=None, text=None, csv=str(tmp / "odd.csv"))))
 check(len(rows) == 2, "CSV: a fully empty row is skipped")
 check(rows[0][1] is None and rows[0][0] == "CSV line 3" and "website, description" in rows[0][2],
       "CSV: a row with only products is reported (line number + reason), not a crash")
 check(rows[1][1] is not None and rows[1][1].website_url == "acme-labs.com",
       "CSV with spaced headers and a BOM: read (the scraper adds https:// itself)")
-from src.agents.profiler.scraper import ScraplingWebsiteScraper  # noqa: E402
+from agents.profiler.scraper import ScraplingWebsiteScraper  # noqa: E402
 check(ScraplingWebsiteScraper.normalize_url("acme-labs.com").startswith("https://acme-labs.com"),
       "a website without https:// is normalised by the profiler's scraper")
 
@@ -159,7 +163,7 @@ if not DSN:
     print("\nskip database checks (set JUSOOR_TEST_PG_DSN to an empty test database)")
 else:
     print("\n-- agents 1 + 3: identifier on the collector's database (test copy)")
-    sys.path.insert(1, str(w.HARNESS))
+    sys.path.insert(1, str(COLLECTOR_DIR))
     from harness.collector import db, discovery  # noqa: E402
 
     conn = db.connect(DSN)
@@ -241,7 +245,7 @@ else:
     leads = LeadMatchResponse.model_validate_json((folder / "leads.json").read_text(encoding="utf-8"))
     check(prof.company_name == p.company_name, "profile.json validates against the profiler's schema")
     check(leads.total_returned == len(leads.leads), "leads.json validates against the identifier's schema")
-    check(all(fold_cat != "chemicals" for fold_cat in (w.fold(lead.category) for lead in leads.leads)),
+    check(all(fold_cat != "chemicals" for fold_cat in (fold(lead.category) for lead in leads.leads)),
           "offline: companies in the client's own category (competitors) are left out")
     check(summary["competitors_left_out"] >= 1, "the summary counts the competitors left out")
     check(summary["company_name"] in (folder / "summary.md").read_text(encoding="utf-8"), "summary.md names the client")
@@ -260,9 +264,9 @@ else:
         return ["https://www.newhotel-kw.com/about", "https://gulfhotel0.com/", "https://www.facebook.com/x"], None
 
     discovery.searxng_up, discovery.searxng_search = (lambda base=None: True), fake_search
-    w.time.sleep = lambda s: None
+    feedback.time.sleep = lambda s: None
     try:
-        fb = w.feed_collector(DSN, p, types.SimpleNamespace(total_returned=2), 20, lambda m: None)
+        fb = feedback.feed_collector(DSN, p, types.SimpleNamespace(total_returned=2), 20, lambda m: None)
         check(fb["new_sites_queued"] == 1, "a new company site is queued; a known company and a social page are not")
         site = conn.execute("SELECT status, origin FROM crawl.sites WHERE domain = 'newhotel-kw.com'").fetchone()
         check(site and site["origin"] == "workflow" and site["status"] == "active",
@@ -272,12 +276,12 @@ else:
         check(queued == 1, "its home page is waiting in the crawl queue")
         check(calls and all(q.isascii() and q.endswith("Kuwait") for q in calls),
               "searches are buyer category + the client's country")
-        again = w.feed_collector(DSN, p, types.SimpleNamespace(total_returned=2), 20, lambda m: None)
+        again = feedback.feed_collector(DSN, p, types.SimpleNamespace(total_returned=2), 20, lambda m: None)
         check(again["new_sites_queued"] == 0, "running it again queues nothing twice")
         logged = conn.execute("SELECT count(*) AS n FROM discovery.queries WHERE engine = 'searxng'").fetchone()["n"]
         check(logged == len(set(calls)), "every search is logged in discovery.queries")
         discovery.searxng_up = lambda base=None: False
-        down = w.feed_collector(DSN, p, types.SimpleNamespace(total_returned=2), 20, lambda m: None)
+        down = feedback.feed_collector(DSN, p, types.SimpleNamespace(total_returned=2), 20, lambda m: None)
         check("skipped" in down, "SearXNG down: the feedback step is skipped, nothing breaks")
     finally:
         discovery.searxng_up, discovery.searxng_search = real_up, real_search
@@ -318,12 +322,12 @@ if LIVE:
         check(s["primary_domain"] == "Electrical Equipment" and s["country"] == "Egypt",
               "live website profiled as Electrical Equipment, Egypt")
         leads = LeadMatchResponse.model_validate_json((Path(s["folder"]) / "leads.json").read_text(encoding="utf-8"))
-        with w.psycopg.connect(live_dsn) as c:
+        with psycopg.connect(live_dsn) as c:
             found = c.execute("SELECT count(*) FROM core.companies WHERE company_key = ANY(%s)",
                               ([lead.id for lead in leads.leads],)).fetchone()[0]
         check(found == len(leads.leads), "every live lead exists in the collector's database")
         check(sum(1 for lead in leads.leads if lead.country == "EG") >= 10, "most leads are in the client's country")
-        with w.psycopg.connect(live_dsn) as c:
+        with psycopg.connect(live_dsn) as c:
             linked = {row[0] for row in c.execute(
                 """SELECT DISTINCT company_key FROM analytics.company_sources WHERE company_key = ANY(%s)
                    AND coalesce(source_url, '') <> ''""", ([lead.id for lead in leads.leads],)).fetchall()}
