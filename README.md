@@ -1,5 +1,66 @@
 # Jusoor (جسور)
 
+<!-- branch scope: start -->
+## This branch: agent 1, Collector
+
+> You are on the `collector` branch. Work here on **agent 1 only**: `agents/collector/`.
+
+**Job.** Build and keep growing the company database: find companies, crawl them honestly, clean and merge them, and grade them gold, silver or bronze.
+
+**In scope**
+
+- Finds new company sites (SearXNG, keyword dictionary) and imports bulk sources and directories.
+- Crawls, extracts, cleans, removes duplicates and stores every record with its `source_url`.
+- Crawls the new sites the workflow queues when a client gets too few leads.
+
+**Out of scope**
+
+- Profile clients, choose leads or score them (agents 2, 3 and 5).
+- Bypass robots.txt, blocks or CAPTCHAs, or approve a new source: a person approves.
+
+| Takes | Gives |
+|---|---|
+| Open datasets, directories, company websites | PostgreSQL: `core.companies`, the `gold` / `silver` / `bronze` `.companies` views, `analytics.company_sources` |
+
+**Files of this agent**
+
+| File | What it is |
+|---|---|
+| [`agents/collector/AGENTS.md`](agents/collector/AGENTS.md) | start here: rules and commands |
+| [`agents/collector/agents/RULES.md`](agents/collector/agents/RULES.md) | the data rules, also enforced in code |
+| [`agents/collector/harness/collector/`](agents/collector/harness/collector/) | the 24/7 collector: `discovery.py`, `worker.py`, `structured.py`, `clean.py`, `pipeline.py`, `supervisor.py` |
+| [`agents/collector/harness/collectors/`](agents/collector/harness/collectors/) | one file per bulk source or API (Overture, OSM, Yello ...) |
+| [`agents/collector/harness/`](agents/collector/harness/) | shared tools, sources, health checks, command line and MCP server |
+| [`agents/collector/schema/`](agents/collector/schema/) | database schema (`collector_pg.sql`) |
+| [`agents/collector/deploy/`](agents/collector/deploy/) | Docker: PostgreSQL and SearXNG |
+| [`agents/collector/scripts/collector_forever.ps1`](agents/collector/scripts/collector_forever.ps1) | the 24/7 loop |
+| [`agents/collector/tests/`](agents/collector/tests/) | its tests |
+
+**Shared files it uses** (other agents depend on them: agree with the team before changing one)
+
+| File | Why |
+|---|---|
+| [`shared/db/collector_repository.py`](shared/db/collector_repository.py) | how agent 3 reads this database: a schema change can break it |
+| [`workflow/feedback.py`](workflow/feedback.py) | queues new sites for the collector |
+
+**Status.** Built, runs 24/7. Change sources only with the `save_rules` tool, never by editing `sources.yaml` or `sources.agent.yaml`.
+
+**Check your work**
+
+```bash
+cd agents/collector
+python -m tests.test_collector        # needs JUSOOR_TEST_PG_DSN (an EMPTY test database) for the database part
+python -m tests.test_pipeline         # also: test_dynamic_source, test_ingest, test_agent
+```
+
+**Merging to `main`.** Open a pull request with your agent's changes, and leave this section out: `main` keeps the
+general README.
+
+The rest of this README describes the whole project.
+<!-- branch scope: end -->
+
+---
+
 **Jusoor finds B2B buyers for a business in Egypt, Saudi Arabia, the UAE and Kuwait.**
 
 A company tells Jusoor what it does: by its website, a short description, or a row in a CSV. Jusoor works out who would
