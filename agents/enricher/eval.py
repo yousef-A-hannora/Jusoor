@@ -1,0 +1,352 @@
+"""Gold hold-out benchmark: mask real Gold companies, run dry-run enricher, score recovery."""
+
+import json
+import random
+import re
+import statistics
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+from agents.enricher.pipeline import EnrichmentPipeline
+from agents.enricher.tools.normalize import normalize_domain, normalize_email, normalize_phone
+from shared.schemas.enrichment_schemas import (
+    EnrichmentJob,
+    EnrichmentResult,
+    EvalItemScore,
+    EvalMode,
+    EvalReport,
+)
+
+MASK_PRESETS: dict[EvalMode, list[str]] = {
+    "silver": ["description"],
+    "bronze-website": ["industry", "phone", "email", "description"],
+    "bronze-hard": ["website", "domain", "industry", "phone", "email", "description"],
+}
+
+
+def snapshot_gold_duckdb(
+    duckdb_path: str | Path,
+    *,
+    size: int = 100,
+    seed: int = 42,
+    out_path: str | Path = "data/enricher/gold_100.json",
+) -> list[dict[str, Any]]:
+    """
+    Create a frozen, stratified Gold sample from DuckDB (strictly read_only=True).
+    Balances across EG, SA, AE, KW so the benchmark doesn't get dominated by AE alone.
+    """
+    import duckdb
+
+    con = duckdb.connect(str(duckdb_path), read_only=True)
+    cols = [
+        "company_id", "company_key", "company_name", "country", "city",
+        "industry", "domain", "website", "email", "phone", "description", "address",
+    ]
+    rows = con.sql(
+        f"""
+        SELECT {", ".join(cols)}
+        FROM gold.companies
+        WHERE company_name IS NOT NULL
+          AND country IN ('EG', 'SA', 'AE', 'KW')
+          AND description IS NOT NULL
+          AND industry IS NOT NULL
+          AND (phone IS NOT NULL OR email IS NOT NULL)
+        """
+    ).fetchall()
+    con.close()
+
+    by_country: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        rec = dict(zip(cols, row))
+        by_country.setdefault(rec["country"], []).append(rec)
+
+    rng = random.Random(seed)
+    for bucket in by_country.values():
+        rng.shuffle(bucket)
+
+    countries = sorted(by_country.keys())
+    selected: list[dict[str, Any]] = []
+    idx = 0
+    while len(selected) < size:
+        added = False
+        for cc in countries:
+            if idx < len(by_country[cc]) and len(selected) < size:
+                selected.append(by_country[cc][idx])
+                added = True
+        if not added:
+            break
+        idx += 1
+
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(selected, ensure_ascii=False, indent=2), encoding="utf-8")
+    return selected
+
+
+def mask_record(record: dict[str, Any], mode: EvalMode) -> tuple[EnrichmentJob, list[str]]:
+    """Strip masked fields AND provenance (`source_urls`) to guarantee zero data leakage."""
+    fields_to_mask = MASK_PRESETS[mode]
+    actually_masked = [f for f in fields_to_mask if record.get(f)]
+
+    known: dict[str, Any] = {
+        "company_name": record["company_name"],
+        "country": record["country"],
+    }
+    if record.get("city"):
+        known["city"] = record["city"]
+    for key in ("website", "domain", "industry", "phone", "email", "description", "address"):
+        if key not in fields_to_mask and record.get(key):
+            known[key] = record[key]
+
+    tier = "silver" if mode == "silver" else "bronze"
+    job = EnrichmentJob(
+        company_id=int(record["company_id"]),
+        company_key=str(record.get("company_key") or ""),
+        company_name=str(record["company_name"]),
+        country=str(record["country"]),
+        city=record.get("city"),
+        known=known,
+        missing_fields=list(actually_masked),
+        source_urls=[],  # anti-leakage: never pass ground-truth URLs
+        tier=tier,
+        dry_run=True,
+    )
+    return job, actually_masked
+
+
+def _token_overlap(truth: str, pred: str) -> float:
+    tok = lambda s: {w for w in re.findall(r"\w+", s.lower()) if len(w) >= 3}
+    t_set, p_set = tok(truth), tok(pred)
+    if not t_set or not p_set:
+        return 0.0
+    return round(len(t_set & p_set) / len(t_set), 3)
+
+
+def llm_judge_description(
+    company_name: str,
+    truth: str,
+    pred: str,
+    *,
+    api_key: str,
+    base_url: str | None,
+    model: str,
+) -> tuple[bool, float, str] | None:
+    """Semantic LLM-as-judge for description equivalence (allows paraphrases & richer facts)."""
+    if not api_key or not truth.strip() or not pred.strip():
+        return None
+    from openai import OpenAI
+
+    client = OpenAI(api_key=api_key, base_url=base_url)
+    prompt = (
+        "Compare a predicted company description against the reference (Gold) description.\n"
+        "A prediction MATCHES if it describes the same core business, products, or services "
+        "(paraphrases, spelling variants like jewellery/jewelry, or additional factual details are valid).\n"
+        "A prediction does NOT match if it describes a different business, contradicts the reference, "
+        "or is pure marketing fluff with no substantive description of what the company does.\n"
+        'Reply as JSON only: {"match": true|false, "score": 0.0-1.0, "reason": "short 1-sentence reason"}.\n'
+        f"Company: {company_name}\n"
+        f"Gold reference: {truth}\n"
+        f"Predicted: {pred}"
+    )
+    try:
+        resp = client.chat.completions.create(
+            model=model,
+            messages=[{"role": "user", "content": prompt}],
+            response_format={"type": "json_object"},
+            temperature=0.0,
+        )
+        data = json.loads(resp.choices[0].message.content or "{}")
+        score = float(data.get("score", 0.0))
+        is_match = bool(data.get("match", score >= 0.6))
+        reason = str(data.get("reason") or "").strip()
+        return is_match, max(0.0, min(1.0, round(score, 3))), reason
+    except Exception:
+        return None
+
+
+def score_item(
+    ground_truth: dict[str, Any],
+    masked_fields: list[str],
+    mode: EvalMode,
+    result: EnrichmentResult,
+    *,
+    description_judge=None,
+) -> EvalItemScore:
+    field_scores: dict[str, dict[str, Any]] = {}
+    recovered = 0
+    matched = 0
+    country = ground_truth.get("country")
+
+    for field in masked_fields:
+        truth_val = ground_truth.get(field)
+        ev = result.filled.get(field)
+        if ev is None:
+            field_scores[field] = {"recovered": False, "match": False, "score": 0.0, "truth": truth_val, "pred": None}
+            continue
+
+        recovered += 1
+        pred_val = ev.value
+        is_match = False
+        sim = 0.0
+        extra_judge: dict[str, Any] = {}
+
+        if field in ("website", "domain"):
+            t_dom = normalize_domain(truth_val)
+            p_dom = normalize_domain(pred_val)
+            is_match = bool(t_dom and p_dom and t_dom == p_dom)
+            sim = 1.0 if is_match else 0.0
+        elif field == "phone":
+            t_ph = normalize_phone(truth_val, country=country)
+            p_ph = normalize_phone(pred_val, country=country)
+            is_match = bool(t_ph and p_ph and t_ph == p_ph)
+            sim = 1.0 if is_match else 0.0
+        elif field == "email":
+            t_em = normalize_email(truth_val, require_generic=False)
+            p_em = normalize_email(pred_val, require_generic=False)
+            is_match = bool(t_em and p_em and t_em == p_em)
+            sim = 1.0 if is_match else 0.0
+        elif field == "industry":
+            t_ind = str(truth_val or "").strip().lower()
+            p_ind = str(pred_val or "").strip().lower()
+            is_match = t_ind == p_ind or (len(t_ind) >= 4 and (t_ind in p_ind or p_ind in t_ind))
+            sim = 1.0 if is_match else 0.0
+        elif field == "description":
+            judge_out = None
+            if description_judge is not None:
+                judge_out = description_judge(str(ground_truth["company_name"]), str(truth_val), str(pred_val))
+            if judge_out is not None:
+                is_match, sim, judge_reason = judge_out
+                extra_judge = {"judge_method": "llm_judge", "judge_reason": judge_reason}
+            else:
+                sim = _token_overlap(str(truth_val), str(pred_val))
+                is_match = sim >= 0.25
+                extra_judge = {"judge_method": "token_overlap"}
+        else:
+            is_match = str(truth_val).strip().lower() == str(pred_val).strip().lower()
+            sim = 1.0 if is_match else 0.0
+            extra_judge = {}
+
+        if is_match:
+            matched += 1
+        field_scores[field] = {
+            "recovered": True,
+            "match": is_match,
+            "score": sim,
+            "truth": truth_val,
+            "pred": pred_val,
+            "method": ev.method,
+            "source_url": ev.source_url,
+            **extra_judge,
+        }
+
+    promoted = (mode == "silver" and result.new_level == "gold") or (
+        mode.startswith("bronze") and result.new_level in ("silver", "gold")
+    )
+    return EvalItemScore(
+        company_id=int(ground_truth["company_id"]),
+        company_name=str(ground_truth["company_name"]),
+        mode=mode,
+        status=result.status,
+        identity_confidence=result.identity_confidence,
+        masked_fields=masked_fields,
+        field_scores=field_scores,
+        recovered_count=recovered,
+        matched_count=matched,
+        promoted=promoted,
+        seconds=result.seconds,
+        queries_count=len(result.queries_used),
+        notes=result.notes,
+    )
+
+
+def summarize_eval(mode: EvalMode, snapshot_path: str, items: list[EvalItemScore]) -> EvalReport:
+    status_counts = dict(Counter(item.status for item in items))
+    total_masked = sum(len(item.masked_fields) for item in items)
+    total_recovered = sum(item.recovered_count for item in items)
+    total_matched = sum(item.matched_count for item in items)
+    promoted = sum(1 for item in items if item.promoted)
+    durations = [item.seconds for item in items]
+
+    per_field_totals: dict[str, dict[str, int]] = {}
+    for item in items:
+        for field, data in item.field_scores.items():
+            bucket = per_field_totals.setdefault(field, {"masked": 0, "recovered": 0, "matched": 0})
+            bucket["masked"] += 1
+            if data["recovered"]:
+                bucket["recovered"] += 1
+            if data["match"]:
+                bucket["matched"] += 1
+
+    per_field = {
+        f: {
+            **b,
+            "fill_rate": round(b["recovered"] / b["masked"], 3) if b["masked"] else 0.0,
+            "match_rate": round(b["matched"] / b["masked"], 3) if b["masked"] else 0.0,
+        }
+        for f, b in sorted(per_field_totals.items())
+    }
+
+    return EvalReport(
+        mode=mode,
+        snapshot_path=snapshot_path,
+        total_companies=len(items),
+        status_counts=status_counts,
+        fill_rate=round(total_recovered / total_masked, 3) if total_masked else 0.0,
+        exact_match_rate=round(total_matched / total_masked, 3) if total_masked else 0.0,
+        promotion_rate=round(promoted / len(items), 3) if items else 0.0,
+        median_seconds=round(statistics.median(durations), 3) if durations else 0.0,
+        per_field=per_field,
+        items=items,
+    )
+
+
+def render_markdown_report(report: EvalReport) -> str:
+    lines = [
+        f"# Gold Hold-Out Evaluation Report (`{report.mode}`)",
+        "",
+        f"- **Snapshot:** `{report.snapshot_path}` ({report.total_companies} companies)",
+        f"- **Fill rate:** {report.fill_rate:.1%}",
+        f"- **Match rate:** {report.exact_match_rate:.1%}",
+        f"- **Tier promotion rate:** {report.promotion_rate:.1%}",
+        f"- **Median seconds / company:** {report.median_seconds:.2f}s",
+        f"- **Statuses:** `{report.status_counts}`",
+        "",
+        "## Per-Field Breakdown",
+        "",
+        "| Field | Masked | Recovered | Matched | Fill Rate | Match Rate |",
+        "|---|---|---|---|---|---|",
+    ]
+    for field, stats in report.per_field.items():
+        lines.append(
+            f"| `{field}` | {stats['masked']} | {stats['recovered']} | {stats['matched']} "
+            f"| {stats['fill_rate']:.1%} | {stats['match_rate']:.1%} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def run_eval(
+    snapshot_path: str | Path,
+    pipeline: EnrichmentPipeline,
+    *,
+    mode: EvalMode = "silver",
+    limit: int | None = None,
+    out_dir: str | Path = "data/enricher/eval",
+    description_judge=None,
+) -> EvalReport:
+    records = json.loads(Path(snapshot_path).read_text(encoding="utf-8"))
+    if limit is not None:
+        records = records[:limit]
+
+    items: list[EvalItemScore] = []
+    for rec in records:
+        job, masked = mask_record(rec, mode)
+        result = pipeline.enrich(job)
+        items.append(score_item(rec, masked, mode, result, description_judge=description_judge))
+
+    report = summarize_eval(mode, str(snapshot_path), items)
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / f"eval_{mode}.json").write_text(report.model_dump_json(indent=2), encoding="utf-8")
+    (out / f"eval_{mode}.md").write_text(render_markdown_report(report), encoding="utf-8")
+    return report

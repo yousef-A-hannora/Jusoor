@@ -1,0 +1,65 @@
+"""Enricher configuration loaded from environment / .env."""
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class EnricherSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=ROOT / ".env", extra="ignore")
+
+    # Databases
+    jusoor_pg_dsn: str = ""
+    leads_db_path: str = str(ROOT / "data" / "jusoor_levels.duckdb")
+
+    # Search
+    jusoor_searxng_url: str = "http://127.0.0.1:8888"
+    search_pause_seconds: float = 1.5
+    max_queries_per_lead: int = 4
+
+    # Fetching
+    user_agent: str = "JusoorEnricher/1.0 (+https://github.com/yousef-A-hannora/Jusoor)"
+    request_timeout: int = 15
+    site_delay_seconds: float = 2.0
+    max_response_bytes: int = 1_500_000
+    max_pages_per_site: int = 3
+    use_stealthy_social: bool = False  # Opt-in Scrapling StealthyFetcher for social fallback
+
+    # Social circuit breaker
+    social_enabled: bool = True
+    social_circuit_threshold: int = 3
+    social_cooldown_seconds: float = 300.0
+
+    # LLM (OpenAI-compatible: OpenRouter or Groq)
+    openrouter_api_key: SecretStr = SecretStr("")
+    groq_api_key: SecretStr = SecretStr("")
+    enricher_base_url: str = ""
+    enricher_model: str = "openrouter/free"
+
+    # Worker
+    worker_concurrency: int = 2
+    worker_poll_seconds: float = 2.0
+    max_attempts: int = 3
+    output_dir: str = str(ROOT / "data" / "enricher")
+
+    def llm_credentials(self) -> tuple[str, str | None, str]:
+        """Return (api_key, base_url, model) preferring explicit Groq if OpenRouter is unset."""
+        or_key = self.openrouter_api_key.get_secret_value().strip()
+        if or_key:
+            base = self.enricher_base_url.strip() or "https://openrouter.ai/api/v1"
+            return or_key, base, self.enricher_model
+        gq_key = self.groq_api_key.get_secret_value().strip()
+        if gq_key:
+            base = self.enricher_base_url.strip() or "https://api.groq.com/openai/v1"
+            model = self.enricher_model if self.enricher_model != "openrouter/free" else "qwen/qwen3.8-27b"
+            return gq_key, base, model
+        return "", None, self.enricher_model
+
+
+@lru_cache
+def get_enricher_settings() -> EnricherSettings:
+    return EnricherSettings()
