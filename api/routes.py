@@ -1,7 +1,15 @@
 import logging
+import os
 import time
+from pathlib import Path
 
-import duckdb
+try:
+    import duckdb
+    _DUCKDB_IO_ERRORS: tuple[type[BaseException], ...] = (duckdb.IOException, FileNotFoundError, OSError)
+except ImportError:
+    duckdb = None  # type: ignore[assignment]
+    _DUCKDB_IO_ERRORS = (FileNotFoundError, OSError)
+
 from fastapi import APIRouter, HTTPException, Request
 
 from shared.schemas.input_schemas import CompanyInput
@@ -11,6 +19,17 @@ from shared.schemas.output_schemas import CompanyProfileDraft
 from agents.identifier.matcher import LeadMatcherAgent
 from agents.profiler.agent import CompanyProfilerAgent
 from agents.profiler.extractor import ProfileExtractor
+from agents.scorer import (
+    FeedbackStore,
+    GoldenCreditPolicy,
+    LeadOutcome,
+    LeadScoreRequest,
+    LiveSignalSearcher,
+    NeedScorerAgent,
+    PostgresFeedbackStore,
+    PostgresSignalProvider,
+    ScorerResponse,
+)
 
 from shared.utils import save_profile
 from shared.config import get_settings
@@ -102,7 +121,7 @@ def get_leads_stats():
     settings = get_settings()
     try:
         repo = _open_lead_repository(settings.leads_db_path)
-    except (duckdb.IOException, FileNotFoundError, OSError) as exc:
+    except _DUCKDB_IO_ERRORS as exc:
         raise HTTPException(
             status_code=503,
             detail=f"Leads database unavailable: {exc}",
@@ -118,7 +137,7 @@ async def match_leads(payload: LeadMatchRequest) -> LeadMatchResponse:
     settings = get_settings()
     try:
         repo = _open_lead_repository(settings.leads_db_path)
-    except (duckdb.IOException, FileNotFoundError, OSError) as exc:
+    except _DUCKDB_IO_ERRORS as exc:
         raise HTTPException(
             status_code=503,
             detail=f"Leads database unavailable: {exc}",
@@ -136,3 +155,69 @@ async def match_leads(payload: LeadMatchRequest) -> LeadMatchResponse:
         )
     finally:
         repo.close()
+
+
+def _resolve_pg_dsn(settings) -> str:
+    env_dsn = os.getenv("JUSOOR_PG_DSN", "").strip()
+    if env_dsn:
+        return env_dsn
+    if settings.leads_db_path.startswith("postgresql://"):
+        return settings.leads_db_path
+    return ""
+
+
+@route.post("/leads/score", response_model=ScorerResponse)
+async def score_leads(payload: LeadScoreRequest) -> ScorerResponse:
+    """Agent 5 (Need Scorer): rank leads with Glass-Box XAI explanations and Golden Credit caps."""
+    settings = get_settings()
+    pg_dsn = _resolve_pg_dsn(settings)
+    signal_provider = PostgresSignalProvider(dsn=pg_dsn) if pg_dsn else None
+    live_searcher = LiveSignalSearcher() if payload.enable_live_search else None
+    policy = GoldenCreditPolicy(
+        golden_only=payload.golden_only,
+        max_credits=payload.max_credits,
+        credit_cost_per_lead=payload.credit_cost_per_lead,
+    )
+    agent = NeedScorerAgent(
+        signal_provider=signal_provider,
+        live_searcher=live_searcher,
+        model=os.getenv("SCORER_MODEL") or settings.leads_model,
+        api_key=settings.openrouter_api_key.get_secret_value(),
+    )
+    try:
+        return await agent.score(
+            profile=payload.company_profile,
+            leads=payload.leads,
+            use_llm=payload.use_llm,
+            output_language=payload.output_language,
+            enable_live_search=payload.enable_live_search,
+            validate_urls=payload.validate_urls,
+            credit_policy=policy,
+        )
+    finally:
+        if signal_provider is not None:
+            signal_provider.close()
+
+
+@route.post("/leads/feedback")
+async def record_lead_feedback(outcome: LeadOutcome) -> dict[str, str]:
+    """Record a client outcome for Agent 5 weight calibration (Postgres first, JSONL fallback)."""
+    settings = get_settings()
+    pg_dsn = _resolve_pg_dsn(settings)
+    if pg_dsn:
+        with PostgresFeedbackStore(dsn=pg_dsn) as pg_store:
+            if pg_store.record(outcome):
+                return {
+                    "status": "recorded",
+                    "storage": "postgres",
+                    "company_id": outcome.company_id,
+                    "outcome": outcome.outcome,
+                }
+    fallback_path = Path(os.getenv("SCORER_FEEDBACK_PATH", "data/scorer_outcomes.jsonl"))
+    FeedbackStore(fallback_path).record(outcome)
+    return {
+        "status": "recorded",
+        "storage": "jsonl",
+        "company_id": outcome.company_id,
+        "outcome": outcome.outcome,
+    }

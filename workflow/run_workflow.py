@@ -34,6 +34,14 @@ from agents.identifier.matcher import LeadMatcherAgent
 from agents.profiler.agent import CompanyProfilerAgent
 from agents.profiler.offline import OfflineProfileExtractor, fold
 from agents.profiler.scraper import ScraplingWebsiteScraper
+from agents.scorer import (
+    GoldenCreditPolicy,
+    LiveSignalSearcher,
+    NeedScorerAgent,
+    PostgresSignalProvider,
+    render_html_report,
+    render_markdown_report,
+)
 from shared.config import get_settings
 from shared.db.collector_repository import CollectorLeadRepository
 from workflow.feedback import feed_collector
@@ -98,11 +106,59 @@ async def run_one(label, company_input, args, repo, log):
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "profile.json").write_text(profile.model_dump_json(indent=2), encoding="utf-8")
     (folder / "leads.json").write_text(response.model_dump_json(indent=2), encoding="utf-8")
+
+    scorer_summary = None
+    if not getattr(args, "no_score", False) and response.leads:
+        dsn = getattr(args, "dsn", "") or os.getenv("JUSOOR_PG_DSN", "")
+        signal_provider = PostgresSignalProvider(dsn=dsn) if dsn else None
+        live_search = bool(getattr(args, "live_search", False))
+        live_searcher = LiveSignalSearcher() if live_search else None
+        policy = GoldenCreditPolicy(
+            golden_only=bool(getattr(args, "golden_only", False)),
+            max_credits=getattr(args, "max_credits", None),
+        )
+        scorer = NeedScorerAgent(
+            signal_provider=signal_provider,
+            live_searcher=live_searcher,
+            api_key=None if use_llm else "",
+        )
+        try:
+            scored = await scorer.score(
+                profile,
+                response.leads,
+                use_llm=use_llm,
+                enable_live_search=live_search,
+                validate_urls=bool(getattr(args, "validate_urls", False)),
+                credit_policy=policy,
+            )
+        finally:
+            if signal_provider is not None:
+                signal_provider.close()
+
+        (folder / "scored_leads.json").write_text(scored.model_dump_json(indent=2), encoding="utf-8")
+        (folder / "scored_report.md").write_text(render_markdown_report(scored), encoding="utf-8")
+        (folder / "scored_report.html").write_text(render_html_report(scored), encoding="utf-8")
+        scorer_summary = {
+            "mode": scored.run.mode,
+            "summary": scored.run.summary,
+            "credits": scored.run.credits.model_dump(),
+            "telemetry": scored.run.telemetry.model_dump(),
+        }
+        log(
+            "  scorer: scored=" + str(scored.run.summary.get("scored", 0))
+            + " skipped=" + str(scored.run.summary.get("skipped", 0))
+            + " hot=" + str(scored.run.summary.get("hot", 0))
+            + " warm=" + str(scored.run.summary.get("warm", 0))
+            + " later=" + str(scored.run.summary.get("later", 0))
+            + " credits_used=" + str(scored.run.credits.used)
+        )
+
     summary = {"client": label, "status": "completed", "profiler": "LLM" if use_llm else "offline",
                "seconds": round(time.time() - started, 1), "company_name": profile.company_name,
                "primary_domain": profile.primary_domain, "business_model": profile.business_model,
                "country": profile.country, "leads": response.total_returned, "tiers": response.tier_breakdown,
-               "warnings": result.warnings, "competitors_left_out": competitors, "collector_feedback": feedback, "folder": str(folder)}
+               "warnings": result.warnings, "competitors_left_out": competitors, "collector_feedback": feedback,
+               "scorer": scorer_summary, "folder": str(folder)}
     (folder / "summary.md").write_text(summary_md(summary, profile, response), encoding="utf-8")
     return summary
 
@@ -115,6 +171,11 @@ async def main(argv=None):
     parser.add_argument("--leads", type=int, default=1000, help="leads per client (default 1000, max 1000)")
     parser.add_argument("--offline", action="store_true", help="offline profiler even when an LLM key is set")
     parser.add_argument("--no-feed-collector", action="store_true", help="do not queue new sites for the collector")
+    parser.add_argument("--no-score", action="store_true", help="skip Agent 5 (Need Scorer) after Agent 3")
+    parser.add_argument("--golden-only", action="store_true", help="score only golden/enriched leads (fast-track)")
+    parser.add_argument("--max-credits", type=int, default=None, help="maximum golden credits for Agent 5")
+    parser.add_argument("--live-search", action="store_true", help="allow Agent 5 to search SearXNG for timing signals")
+    parser.add_argument("--validate-urls", action="store_true", help="live-validate and repair/drop broken source URLs in Agent 5")
     parser.add_argument("--dsn", default=os.environ.get("JUSOOR_PG_DSN"), help="collector Postgres DSN")
     args = parser.parse_args(argv)
     if not (args.website or args.csv or args.text):
