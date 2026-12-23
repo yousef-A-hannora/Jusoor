@@ -5,48 +5,49 @@
 
 > You are on the `Enricher` branch. Work here on **agent 4 only**: `agents/enricher/`.
 
-**Job.** Fill the missing fields of each lead from the web, and only with values it can prove.
+**Job.** Runs independently in the background to enrich Silver and Bronze company records in the shared database from the web and public Facebook pages — only with values it can prove.
 
 **In scope**
 
-- Finds the official website with SearXNG and checks that it is the same company.
-- Fills website, description, industry, company phone, email and address, each with its URL and snippet.
-- Works within a time budget, returns unfinished leads as `partial`, and writes proven fields back to the database.
+- Pulls Silver/Bronze jobs directly from the PostgreSQL queue (`enrich.jobs`), decoupled from the client request workflow.
+- Finds official websites (SearXNG) and public Facebook pages (Scrapling `StealthyFetcher`) with forward/reverse progressive chaining.
+- Fills website, domain, description, industry, company phone, email, city and address, each with its URL and snippet.
+- Writes proven fields back using `COALESCE` (fill empty only), logs provenance to `analytics.company_sources`, routes disagreements to `enrich.conflicts`, and promotes records `bronze → silver → gold`.
 
 **Out of scope**
 
 - Choose or rank leads (agents 3 and 5).
+- Sit inline in the synchronous client workflow (it upgrades the database continuously instead).
 - Guess: an unclear match is returned as "ambiguous".
 - Use a paid search API or bypass a block.
 
 | Takes | Gives |
 |---|---|
-| `LeadMatchResponse` from agent 3 and a time budget | The same leads with the filled fields, evidence and status, for agent 5 |
+| Silver / Bronze records from `core.companies` (via `enrich.jobs`) or DuckDB read-only eval snapshots | Verified field updates, provenance rows, conflict logs, and promoted Gold/Silver records in `core.companies` |
 
 **Files of this agent**
 
 | File | What it is |
 |---|---|
-| [`agents/enricher/PLAN.md`](agents/enricher/PLAN.md) | the full spec: steps, tools, output, risks, build order. The only file today |
+| [`agents/enricher/PLAN.md`](agents/enricher/PLAN.md) | architecture, implementation layout, CLI quick reference, and benchmark results |
+| [`agents/enricher/`](agents/enricher) | v1 implementation (`pipeline.py`, `identity.py`, `extractor.py`, `tools/*`, `queue.py`, `worker.py`, `eval.py`, `enrich_sample.py`) |
 
 **Shared files it uses** (other agents depend on them: agree with the team before changing one)
 
 | File | Why |
 |---|---|
-| [`shared/schemas/lead_schemas.py`](shared/schemas/lead_schemas.py) | the input; add the enriched-lead schema in `shared/schemas/` and agree on it with agent 5's owner |
-| [`agents/collector/harness/collector/fetcher.py`](agents/collector/harness/collector/fetcher.py) | reuse: honest page fetching |
-| [`agents/collector/harness/collector/structured.py`](agents/collector/harness/collector/structured.py) | reuse: company data from a page |
-| [`agents/collector/harness/collector/clean.py`](agents/collector/harness/collector/clean.py) | reuse: phone, website and email cleaning |
+| [`shared/schemas/enrichment_schemas.py`](shared/schemas/enrichment_schemas.py) | Pydantic contracts for jobs, field evidence, results, and eval reports |
+| [`agents/collector/schema/collector_pg.sql`](agents/collector/schema/collector_pg.sql) | shared `core.companies` and `analytics.company_sources` schema |
 | [`agents/collector/deploy/searxng/settings.yml`](agents/collector/deploy/searxng/settings.yml) | the SearXNG engines |
-| [`agents/identifier/samples/output_example.json`](agents/identifier/samples/output_example.json) | an example of the input described in the plan |
 
-**Status.** Designed, no code yet. Put the new code in `agents/enricher/` and follow "Building it in steps" in the plan.
+**Status.** Built (v1) as an independent agent. Verified with Gold hold-out `eval` (`silver` and `bronze-hard`) and random Bronze sampling.
 
 **Check your work**
 
-```bash
-# none yet: add checks for this agent in tests/, then run the existing ones
-python -m tests.test_workflow
+```powershell
+py -m pytest tests/test_enricher.py -v
+py -m agents.enricher eval --mode silver --limit 10
+py -m agents.enricher eval --mode bronze-hard --limit 10
 ```
 
 **Merging to `main`.** Open a pull request with your agent's changes, and leave this section out: `main` keeps the
@@ -67,16 +68,19 @@ Five agents work in a chain. Each one does one job and hands a structured result
 
 ```mermaid
 flowchart LR
-    W["Open data, directories,<br/>company websites"] --> A1
-    A1["1 · Collector<br/>builds the company database"] --> DB[("Companies<br/>gold · silver · bronze")]
-    C["Client: website,<br/>CSV or text"] --> A2["2 · Profiler<br/>who is the client?"]
-    A2 -- CompanyProfile --> A3["3 · Identifier<br/>who could buy?"]
-    DB --> A3
-    A3 -- "leads + missing fields" --> A4["4 · Enricher<br/>fill the gaps"]
-    A4 -- "complete leads" --> A5["5 · Need scorer<br/>who needs it now?"]
-    A5 --> R["Ranked leads<br/>for the client"]
+    subgraph DataPlane["Data plane (runs 24/7)"]
+        W["Open data, directories,<br/>company websites"] --> A1["1 · Collector<br/>builds the company database"]
+        A1 --> DB[("Companies<br/>gold · silver · bronze")]
+        DB <-->|"enrich.jobs + COALESCE updates"| A4["4 · Enricher (independent)<br/>promotes bronze → silver → gold"]
+    end
+    subgraph ClientFlow["Client workflow (on-demand)"]
+        C["Client: website,<br/>CSV or text"] --> A2["2 · Profiler<br/>who is the client?"]
+        A2 -- CompanyProfile --> A3["3 · Identifier<br/>who could buy?"]
+        DB --> A3
+        A3 -- "leads" --> A5["5 · Need scorer<br/>who needs it now?"]
+        A5 --> R["Ranked leads<br/>for the client"]
+    end
     A3 -. "too few leads: new sites to crawl" .-> A1
-    A4 -. "proven fields go back" .-> DB
 ```
 
 | # | Agent | Question it answers | Status | Code |
@@ -84,7 +88,7 @@ flowchart LR
 | 1 | Collector | Which companies exist, and what do we know about them? | Built, runs 24/7 | [`agents/collector/`](agents/collector) |
 | 2 | Profiler | Who is the client, what does it sell, to whom? | Built | [`agents/profiler/`](agents/profiler) |
 | 3 | Identifier | Which companies could buy from the client? | Built | [`agents/identifier/`](agents/identifier) |
-| 4 | Enricher | What is missing about each lead, and can we prove it from the web? | Designed | [spec](agents/enricher/PLAN.md) |
+| 4 | Enricher | Independent 24/7 agent: fill gaps in Silver/Bronze records with proof | Built (v1) | [`agents/enricher/`](agents/enricher) · [plan](agents/enricher/PLAN.md) |
 | 5 | Need scorer | Which leads need the client's offering now, and why? | Designed | [spec](agents/scorer/PLAN.md) |
 
 Agents 1, 2 and 3 already run together as one workflow: [`workflow/run_workflow.py`](workflow/run_workflow.py).

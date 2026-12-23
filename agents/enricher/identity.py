@@ -1,13 +1,51 @@
 """Two-key identity matching, noise cleaning, and optional LLM judge (ported from notebook)."""
 
 import json
+import logging
 import re
 from difflib import SequenceMatcher
 from typing import Any
 
 from agents.enricher.tools.normalize import normalize_domain, normalize_phone
 
+log = logging.getLogger("jusoor.enricher.identity")
+
 NOISE_RE = re.compile(r"\b(ho|head office|hq|branch|co|company|ltd|llc|inc|corp|est|group|trading)\b", re.I)
+ARABIC_NORM_MAP = str.maketrans("أإآةى", "اااهي")
+ARABIC_PREFIX_RE = re.compile(r"^(?:لل|ال|وال|بال|كال)")
+
+
+def _norm_arabic(text: str) -> str:
+    return (text or "").translate(ARABIC_NORM_MAP)
+
+
+def significant_tokens(text: str) -> set[str]:
+    """Normalized word tokens (>= 3 chars), folding Arabic prefixes (`ال`, `لل`) and hamzas."""
+    norm = _norm_arabic(clean_company_name(text))
+    out: set[str] = set()
+    for raw in re.findall(r"[a-z0-9\u0600-\u06ff]+", norm):
+        tok = ARABIC_PREFIX_RE.sub("", raw) if len(raw) >= 5 else raw
+        if len(tok) >= 3:
+            out.add(tok)
+    return out
+
+
+def is_hit_relevant(company_name: str, title: str, snippet: str = "") -> bool:
+    """True when a search hit's title/snippet genuinely matches the company name (filters Poki/StackOverflow junk)."""
+    query_name = re.split(r"\s*[|–—]\s*", str(company_name or ""))[0].strip() or str(company_name or "")
+    clean_title = (title or "").split("|")[0].strip()
+    if score_name_similarity(query_name, clean_title) >= 55.0:
+        return True
+    name_toks = significant_tokens(query_name)
+    if not name_toks:
+        return False
+    blob_toks = significant_tokens(f"{clean_title} {snippet}")
+    overlap = name_toks & blob_toks
+    if len(name_toks) == 1:
+        return len(overlap) == 1
+    if len(name_toks) == 2:
+        return len(overlap) >= 2 or (len(overlap) == 1 and score_name_similarity(query_name, clean_title) >= 45.0)
+    return len(overlap) >= 2 and (len(overlap) / len(name_toks)) >= 0.5
 
 
 def clean_company_name(name: str) -> str:
@@ -83,6 +121,23 @@ def verify_identity(
         if tokens and any(t in text_low for t in tokens):
             evidence.append(f"industry terms match ({known_industry})")
 
+    # 6. Country key (helps sparse records that only have name + country, no city/phone)
+    known_country = str(known.get("country") or "").strip().upper()
+    if known_country and not known_city and not known_phone:
+        country_terms = {
+            "EG": (".eg", "+20", "egypt", "مصر"),
+            "SA": (".sa", "+966", "saudi", "السعودية", "المملكة"),
+            "AE": (".ae", "+971", "uae", "emirates", "dubai", "abu dhabi", "الإمارات", "دبي"),
+            "KW": (".kw", "+965", "kuwait", "الكويت"),
+        }.get(known_country, ())
+        cand_phone_raw = str(candidate_structured.get("phone") or "")
+        if country_terms and (
+            (cand_domain and cand_domain.endswith(country_terms[0]))
+            or (cand_phone_raw.startswith(country_terms[1]))
+            or any(t in text_low for t in country_terms[2:])
+        ):
+            evidence.append(f"country matches ({known_country})")
+
     keys = len(evidence)
     if keys >= 3:
         return True, 0.95, evidence
@@ -105,31 +160,42 @@ def llm_judge_candidate(
     api_key: str,
     base_url: str | None,
     model: str,
+    known_hints: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
-    """Optional bounded LLM tie-breaker (ported from user's Colab notebook `judge()`)."""
+    """Optional bounded LLM tie-breaker (uses all known record hints: phone, address, industry, website)."""
     if not api_key or not candidates:
         return None
     from openai import OpenAI
 
     client = OpenAI(api_key=api_key, base_url=base_url)
     location = f"{city}, {country}" if city else country
+    hint_lines = []
+    if known_hints:
+        for key in ("phone", "email", "address", "industry", "website", "domain"):
+            val = known_hints.get(key)
+            if val:
+                hint_lines.append(f"{key}: {val}")
+    hints_block = ("Known record hints: " + "; ".join(hint_lines) + "\n") if hint_lines else ""
     prompt = (
         "Which candidate is the official page of this company? "
+        "Spelling/transliteration variants (e.g. Essawy vs Esawy, Arabic vs English) are valid if location/phone/address/industry match. "
         'Reply as JSON: {"url": string or null, "confidence": "high"|"medium"|"low", "reason": string}. '
-        "Use null if unsure.\n"
+        "Use null if unsure or clearly a different city/country.\n"
         f"Company: {company_name} ({location})\n"
+        f"{hints_block}"
         f"Candidates: {json.dumps(candidates, ensure_ascii=False)}"
     )
-    resp = client.chat.completions.create(
-        model=model,
-        messages=[{"role": "user", "content": prompt}],
-        response_format={"type": "json_object"},
-        temperature=0.0,
-    )
-    content = resp.choices[0].message.content or "{}"
     try:
+        resp = client.chat.completions.create(
+            model=model,
+            messages=[{"role": "user", "content": prompt}],
+            response_format={"type": "json_object"},
+            temperature=0.0,
+        )
+        content = resp.choices[0].message.content or "{}"
         parsed = json.loads(content)
-    except ValueError:
+    except Exception as exc:
+        log.warning("llm_judge_candidate failed: %s: %s", type(exc).__name__, str(exc)[:200])
         return None
     valid_urls = {c.get("url") for c in candidates}
     if parsed.get("url") not in valid_urls:

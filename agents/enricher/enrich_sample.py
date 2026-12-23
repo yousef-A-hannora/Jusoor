@@ -1,0 +1,209 @@
+"""Sample random Bronze records from DuckDB (read-only), enrich them, and save a JSON report."""
+
+import argparse
+import json
+import random
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+import duckdb
+
+from agents.enricher.__main__ import build_pipeline
+from agents.enricher.config import get_enricher_settings
+from shared.schemas.enrichment_schemas import ENRICHABLE_FIELDS, EnrichmentJob
+
+COLUMNS = [
+    "company_id",
+    "company_key",
+    "company_name",
+    "country",
+    "city",
+    "industry",
+    "domain",
+    "website",
+    "email",
+    "phone",
+    "description",
+    "address",
+]
+
+
+def _load_seen_ids(path: Path) -> set[int]:
+    if not path.exists():
+        return set()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return {int(x) for x in data}
+    except Exception:
+        return set()
+
+
+def _save_seen_ids(path: Path, seen: set[int]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(sorted(seen)), encoding="utf-8")
+
+
+def sample_bronze_records(
+    duckdb_path: str | Path,
+    *,
+    limit: int = 10,
+    seed: int | None = None,
+    exclude_ids: set[int] | None = None,
+) -> tuple[int, list[dict[str, Any]]]:
+    """Read random Bronze records strictly with read_only=True, excluding already-seen IDs."""
+    chosen_seed = seed if seed is not None else random.randint(1, 1_000_000)
+    exclude_clause = ""
+    if exclude_ids:
+        id_list = ", ".join(str(int(i)) for i in sorted(exclude_ids))
+        exclude_clause = f"AND company_id NOT IN ({id_list})"
+    con = duckdb.connect(str(duckdb_path), read_only=True)
+    try:
+        rows = con.sql(
+            f"""
+            SELECT {", ".join(COLUMNS)}
+            FROM bronze.companies
+            WHERE company_name IS NOT NULL
+              AND length(trim(company_name)) >= 4
+              AND country IN ('EG', 'SA', 'AE', 'KW')
+              {exclude_clause}
+            USING SAMPLE {int(limit)} ROWS (reservoir, {int(chosen_seed)})
+            """
+        ).fetchall()
+    finally:
+        con.close()
+    return chosen_seed, [dict(zip(COLUMNS, row)) for row in rows]
+
+
+def enrich_random_bronze(
+    *,
+    duckdb_path: str | Path,
+    limit: int = 10,
+    seed: int | None = None,
+    out_path: str | Path = "data/enricher/bronze_random_sample.json",
+    seen_path: str | Path = "data/enricher/seen_bronze_ids.json",
+    reset_seen: bool = False,
+) -> dict[str, Any]:
+    sp = Path(seen_path)
+    seen_ids = set() if reset_seen else _load_seen_ids(sp)
+    # Only exclude previously seen IDs when picking a fresh random batch (no explicit --seed)
+    exclude = seen_ids if seed is None else None
+    chosen_seed, records = sample_bronze_records(duckdb_path, limit=limit, seed=seed, exclude_ids=exclude)
+    if seed is None:
+        seen_ids.update(int(r["company_id"]) for r in records)
+        _save_seen_ids(sp, seen_ids)
+    pipeline = build_pipeline(dry_run=True)
+
+    items: list[dict[str, Any]] = []
+    for idx, rec in enumerate(records, start=1):
+        known = {k: v for k, v in rec.items() if v is not None and k not in ("company_id", "company_key")}
+        missing = [f for f in ENRICHABLE_FIELDS if not known.get(f)]
+        job = EnrichmentJob(
+            company_id=int(rec["company_id"]),
+            company_key=str(rec["company_key"]),
+            company_name=str(rec["company_name"]),
+            country=str(rec["country"]),
+            city=rec.get("city"),
+            known=known,
+            missing_fields=missing,
+            tier="bronze",
+            dry_run=True,
+        )
+        res = pipeline.enrich(job)
+        promoted = res.new_level != res.previous_level
+
+        item = {
+            "company_id": job.company_id,
+            "company_name": job.company_name,
+            "country": job.country,
+            "city": job.city,
+            "before": known,
+            "missing_before": missing,
+            "status": res.status,
+            "level_change": f"{res.previous_level} -> {res.new_level}",
+            "promoted": promoted,
+            "identity_confidence": res.identity_confidence,
+            "seconds": res.seconds,
+            "queries_used": res.queries_used,
+            "pages_read": res.pages_read,
+            "enriched_fields": {
+                k: v.model_dump() for k, v in res.filled.items()
+            },
+            "still_missing": res.still_missing,
+            "notes": res.notes,
+        }
+        items.append(item)
+        print(
+            f"[{idx:2d}/{len(records)}] [{res.status:9s}] {job.company_name[:34]:34s} "
+            f"({job.country}/{str(job.city or '-')[:12]}) | {res.previous_level}->{res.new_level:6s} "
+            f"| filled={len(res.filled)}/{len(missing)} | {res.seconds:5.2f}s"
+        )
+
+    status_counts = dict(Counter(i["status"] for i in items))
+    total_missing = sum(len(i["missing_before"]) for i in items)
+    total_filled = sum(len(i["enriched_fields"]) for i in items)
+    report = {
+        "summary": {
+            "seed": chosen_seed,
+            "total": len(items),
+            "status_counts": status_counts,
+            "promoted": sum(1 for i in items if i["promoted"]),
+            "to_gold": sum(1 for i in items if i["level_change"].endswith("-> gold")),
+            "to_silver": sum(1 for i in items if i["level_change"].endswith("-> silver")),
+            "total_missing_before": total_missing,
+            "total_fields_filled": total_filled,
+            "fill_rate": round(total_filled / total_missing, 3) if total_missing else 0.0,
+        },
+        "items": items,
+    }
+
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    return report
+
+
+def main() -> None:
+    cfg = get_enricher_settings()
+    parser = argparse.ArgumentParser(
+        prog="python -m agents.enricher.enrich_sample",
+        description="Enrich random Bronze companies (dry-run) and write a JSON report.",
+    )
+    parser.add_argument("--duckdb", default=cfg.leads_db_path, help="Path to jusoor_levels.duckdb")
+    parser.add_argument("--limit", type=int, default=7, help="Number of random Bronze records")
+    parser.add_argument("--seed", type=int, default=None, help="Optional RNG seed for reproducibility")
+    parser.add_argument(
+        "--out",
+        default=str(Path(cfg.output_dir) / "bronze_random_sample.json"),
+        help="Output JSON file path",
+    )
+    parser.add_argument(
+        "--seen-file",
+        default=str(Path(cfg.output_dir) / "seen_bronze_ids.json"),
+        help="Tracks previously sampled company IDs so each run gets fresh records",
+    )
+    parser.add_argument(
+        "--reset-seen",
+        action="store_true",
+        help="Clear the seen IDs tracker before sampling",
+    )
+    args = parser.parse_args()
+
+    report = enrich_random_bronze(
+        duckdb_path=args.duckdb,
+        limit=args.limit,
+        seed=args.seed,
+        out_path=args.out,
+        seen_path=args.seen_file,
+        reset_seen=args.reset_seen,
+    )
+    s = report["summary"]
+    print(
+        f"\nSaved {s['total']} records (seed={s['seed']}) to {args.out}\n"
+        f"Filled: {s['total_fields_filled']}/{s['total_missing_before']} ({s['fill_rate']:.1%}) | "
+        f"Promoted: {s['promoted']}/{s['total']} (gold: {s['to_gold']}, silver: {s['to_silver']})"
+    )
+
+
+if __name__ == "__main__":
+    main()

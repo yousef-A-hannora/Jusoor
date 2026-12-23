@@ -55,7 +55,7 @@ class EnricherSettings(BaseSettings):
         gq_key = self.groq_api_key.get_secret_value().strip()
         if gq_key:
             base = self.enricher_base_url.strip() or "https://api.groq.com/openai/v1"
-            model = self.enricher_model if self.enricher_model != "openrouter/free" else "qwen/qwen3.8-27b"
+            model = self.enricher_model if self.enricher_model != "openrouter/free" else "ENRICHER_MODEL=qwen/qwen3.8-27b"
             return gq_key, base, model
         return "", None, self.enricher_model
 

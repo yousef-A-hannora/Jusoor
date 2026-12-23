@@ -220,6 +220,11 @@ class PoliteFetcher:
         if resp.status_code != 200:
             return FetchedPage(url=url, final_url=resp.url, status=resp.status_code, error=f"http_{resp.status_code}")
 
+        # Fix mojibake when servers serve UTF-8 without a charset header (e.g. Arabic sites)
+        content_type = (resp.headers.get("Content-Type") or "").lower()
+        if "charset=" not in content_type:
+            resp.encoding = "utf-8"
+
         raw_html = resp.text[: self.max_bytes]
         meta, structured, links = extract_structured(raw_html, resp.url, country=country)
         text = _extract_text(raw_html)

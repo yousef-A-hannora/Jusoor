@@ -1,8 +1,67 @@
-# Agent 4: Lead Enricher (vision)
+# Agent 4: Lead Enricher (v1 implemented — independent background agent)
 
 ```
-1 Data collector -> 2 Business profiler -> 3 Initial lead suggester -> [4 Lead enricher] -> 5 Need scorer -> customer
+Data plane (24/7 background):
+  1 Data collector -> DB (gold / silver / bronze) <-> [4 Lead enricher (independent)]
+
+Client workflow (on-demand):
+  Client -> 2 Business profiler -> 3 Initial lead suggester -> 5 Need scorer -> customer
+                                       ▲
+                                       └── reads enriched DB
 ```
+
+> **Architecture change:** Agent 4 (Enricher) is an **independent, continuously running agent** decoupled from the synchronous client workflow. It pulls Silver/Bronze records directly from the database queue (`enrich.jobs`), enriches and verifies them from the web & public Facebook pages, and promotes them (`bronze → silver → gold`) inside `core.companies` with full provenance.
+
+> **Status:** v1 implemented in [`agents/enricher/`](.) with deterministic pipeline, SearXNG search, polite HTTP + structured extraction, Scrapling (`StealthyFetcher`) Facebook fallback, bounded LLM extraction (Groq / OpenRouter), PostgreSQL queue (`enrich.*`), Gold hold-out `eval`, and random Bronze sampler. Unit tests: `py -m pytest tests/test_enricher.py -v` (8/8 passing).
+
+## Implementation Layout
+
+| Module | Role |
+|---|---|
+| `agents/enricher/__main__.py` | CLI: `eval-snapshot`, `eval`, `init`, `seed`, `run-once`, `run`, `stats` |
+| `agents/enricher/config.py` | Settings from `.env` (PG DSN, DuckDB path, SearXNG URL, Groq/OpenRouter, pacing, circuit breaker) |
+| `agents/enricher/pipeline.py` | Deterministic state machine with directory filtering and forward/reverse progressive chaining |
+| `agents/enricher/identity.py` | Two-key identity check (`name`, `city`, `phone`, `domain`, `industry`, sparse `country` key) + LLM `judge()` |
+| `agents/enricher/extractor.py` | Compact deduplicated prompt (`<= 2400` chars) + verbatim substring & Arabic-digit (`٠-٩`) verification |
+| `agents/enricher/tools/search.py` | SearXNG EN/AR search wrapper with SQLite query cache, pacing, and circuit break |
+| `agents/enricher/tools/fetcher.py` | Polite HTTP fetcher (`robots.txt`, per-domain delay) + JSON-LD / OpenGraph / `tel:` / `mailto:` parser |
+| `agents/enricher/tools/social.py` | Isolated Facebook lookup (`site:facebook.com` domain/phone/folded queries, fast-path, `StealthyFetcher`, `CircuitBreaker`) |
+| `agents/enricher/tools/normalize.py` | E.164 phone, domain/email cleaning, regex contact pre-extractor, `compute_data_level` |
+| `agents/enricher/tools/writer.py` | `DryRunWriter`, `JsonlWriter`, and `PostgresWriter` (`COALESCE` fill-empty-only, provenance, `enrich.conflicts`) |
+| `agents/enricher/queue.py` & `worker.py` | Continuous 24/7 PostgreSQL queue (`FOR UPDATE SKIP LOCKED`) with leases, retries, and graceful shutdown |
+| `agents/enricher/eval.py` | Stratified Gold hold-out benchmark (`silver`, `bronze-website`, `bronze-hard`) with cached LLM-as-judge |
+| `agents/enricher/enrich_sample.py` | Random Bronze dry-run sampler outputting a before/after JSON report |
+
+## CLI Quick Reference
+
+```powershell
+# Freeze stratified Gold benchmark snapshot from DuckDB (read-only)
+py -m agents.enricher eval-snapshot --size 100 --seed 42
+
+# Dry-run Gold hold-out evaluation (with cached LLM-as-judge for description)
+py -m agents.enricher eval --mode silver --limit 10
+py -m agents.enricher eval --mode bronze-hard --limit 10
+
+# Dry-run 10 random Bronze records to JSON
+py -m agents.enricher.enrich_sample --limit 10 --out data/enricher/bronze_random_sample.json
+
+# Continuous PostgreSQL mode (requires JUSOOR_PG_DSN in .env)
+py -m agents.enricher init
+py -m agents.enricher seed --tier silver --limit 100
+py -m agents.enricher run-once --limit 5
+py -m agents.enricher run
+```
+
+## Measured v1 Benchmark Results (`qwen/qwen3.8-27b` + SearXNG + Scrapling FB)
+
+| Eval Run | Fill Rate | Match Rate | Tier Promotion | Median Latency | Notes |
+|---|---|---|---|---|---|
+| `silver` (`n=10`, no SearXNG/FB) | 40.0% | 40.0% | 40.0% | 2.07s | Structured + LLM on known websites only |
+| `silver` (`n=10`, with SearXNG + FB) | **100.0%** | **90.0%** | **100.0%** | 9.00s | FB recovered 4/4 missed records accurately |
+| `bronze-hard` (`n=10`, after directory filter + token opts) | **90.6%** | 45.3% *(desc 70%, email 80%)* | **90.0%** | 9.90s | **0** Groq `429` retries (down from 8); strict `industry` compares OSM tags vs prose |
+| Real random `bronze` (`n=10`, seed `633580`, **no LLM** — RPD cap) | 23.1% | — | 10.0% (1→gold) | 6.4s | Pure deterministic structured extraction |
+
+---
 
 ## In one sentence
 

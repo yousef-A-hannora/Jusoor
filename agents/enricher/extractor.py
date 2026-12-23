@@ -1,10 +1,13 @@
 """Bounded LLM field extractor with verbatim snippet verification (ported from notebook)."""
 
 import json
+import logging
 from typing import Any
 
 from agents.enricher.tools.normalize import normalize_field, squash_for_match
 from shared.schemas.enrichment_schemas import FieldEvidence
+
+log = logging.getLogger("jusoor.enricher.extractor")
 
 VERBATIM_FIELDS = {"phone", "email", "website"}
 ALLOWED_COUNTRIES = ("EG", "SA", "AE", "KW", "BH", "QA", "OM", "JO", "MENA")
@@ -54,7 +57,8 @@ def verify_extracted_fields(
             continue
 
         # Snippet grounding check when snippet is supplied
-        if snippet and len(snippet) >= 10:
+        # (Relaxed for `industry` since it is an inferred category rather than a verbatim quote.)
+        if field != "industry" and snippet and len(snippet) >= 10:
             if squash_for_match(snippet)[:30] not in squashed_text:
                 continue
 
@@ -71,6 +75,26 @@ def verify_extracted_fields(
         )
 
     return verified
+
+
+def compact_source_text(text: str, *, max_chars: int = 2400) -> str:
+    """Deduplicate lines and drop short nav/noise tokens to cut LLM input tokens."""
+    seen: set[str] = set()
+    kept: list[str] = []
+    total = 0
+    for raw_line in (text or "").splitlines():
+        line = " ".join(raw_line.split()).strip()
+        if len(line) < 6:
+            continue
+        key = line.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        kept.append(line)
+        total += len(line) + 1
+        if total >= max_chars:
+            break
+    return "\n".join(kept)[:max_chars]
 
 
 class LLMFieldExtractor:
@@ -100,15 +124,18 @@ class LLMFieldExtractor:
 
         from openai import OpenAI
 
+        compact = compact_source_text(source_text, max_chars=2400)
+        if not compact:
+            return {}
+
         client = OpenAI(api_key=self.api_key, base_url=self.base_url)
         prompt = (
-            f"Extract ONLY the requested facts about the company '{company_name}' ({country}) "
-            "from the text below. Use ONLY facts explicitly stated in the text; never invent values.\n"
-            f"Requested fields: {missing_fields}\n"
-            "Return JSON where each key is a field name mapped to either null or an object:\n"
-            '{"value": string, "snippet": "exact short quote from text", "confidence": 0.0-1.0}.\n'
-            "Copy phone, email, and website verbatim. For description, write 2 concise factual sentences.\n"
-            f"TEXT:\n{source_text[:5000]}"
+            f"Extract ONLY the requested facts about '{company_name}' ({country}) from TEXT. "
+            "Never invent values.\n"
+            f"Fields: {missing_fields}\n"
+            'JSON format: {field: null or {"value": str, "snippet": "exact quote <=120 chars", "confidence": 0.0-1.0}}.\n'
+            "Copy phone, email, website verbatim. For description: 2 concise factual sentences.\n"
+            f"TEXT:\n{compact}"
         )
         try:
             resp = client.chat.completions.create(
@@ -118,7 +145,8 @@ class LLMFieldExtractor:
                 temperature=0.0,
             )
             payload = json.loads(resp.choices[0].message.content or "{}")
-        except Exception:
+        except Exception as exc:
+            log.warning("LLMFieldExtractor failed for %s: %s: %s", company_name, type(exc).__name__, str(exc)[:200])
             return {}
 
         return verify_extracted_fields(

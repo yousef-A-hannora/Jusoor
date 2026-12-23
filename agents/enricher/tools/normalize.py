@@ -177,3 +177,53 @@ def compute_data_level(rec: dict) -> DataLevel:
     if has_contact and has_industry:
         return "silver"
     return "bronze"
+
+
+URL_IN_TEXT_RE = re.compile(r"https?://[^\s<>\"')]+", re.I)
+PHONE_CANDIDATE_RE = re.compile(r"(?:\+|00)?[0-9٠-٩][0-9٠-٩\s\-().]{6,18}[0-9٠-٩]")
+SOCIAL_SKIP_DOMAINS = (
+    "facebook.com", "fb.com", "fb.me", "instagram.com", "linkedin.com",
+    "twitter.com", "x.com", "youtube.com", "tiktok.com", "wa.me", "whatsapp.com",
+)
+
+
+def extract_contacts_from_text(text: str, *, country: str | None = None) -> dict[str, str]:
+    """Deterministic regex pre-extractor for phone, email, and non-social website (saves LLM tokens)."""
+    out: dict[str, str] = {}
+    if not text:
+        return out
+
+    for raw_email in EMAIL_IN_TEXT.findall(text):
+        cleaned = normalize_email(raw_email)
+        if cleaned:
+            out["email"] = cleaned
+            break
+
+    for match in PHONE_CANDIDATE_RE.finditer(text):
+        raw_phone = match.group(0).strip()
+        prefix_ctx = text[max(0, match.start() - 18) : match.start()].lower()
+        has_dial_prefix = raw_phone.startswith(("+", "00", "0", "٠"))
+        has_phone_label = bool(
+            re.search(r"(tel|phone|call|mobile|whatsapp|هاتف|جوال|تليفون|اتصل|واتساب)[:\s]*$", prefix_ctx)
+        )
+        # Skip bare registration/LEI IDs like "REGISTERED AS: 12401448"
+        if not has_dial_prefix and not has_phone_label:
+            continue
+        cleaned = normalize_phone(raw_phone, country=country)
+        if cleaned:
+            out["phone"] = cleaned
+            break
+
+    for raw_url in URL_IN_TEXT_RE.findall(text):
+        dom = normalize_domain(raw_url)
+        if not dom:
+            continue
+        if any(dom == s or dom.endswith("." + s) for s in SOCIAL_SKIP_DOMAINS):
+            continue
+        site = normalize_website(raw_url)
+        if site:
+            out["website"] = site
+            out["domain"] = dom
+            break
+
+    return out

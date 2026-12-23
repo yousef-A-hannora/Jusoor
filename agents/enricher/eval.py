@@ -1,8 +1,10 @@
 """Gold hold-out benchmark: mask real Gold companies, run dry-run enricher, score recovery."""
 
+import hashlib
 import json
 import random
 import re
+import sqlite3
 import statistics
 from collections import Counter
 from pathlib import Path
@@ -131,25 +133,35 @@ def llm_judge_description(
     api_key: str,
     base_url: str | None,
     model: str,
+    cache_path: str | Path = "data/enricher/judge_cache.sqlite",
 ) -> tuple[bool, float, str] | None:
-    """Semantic LLM-as-judge for description equivalence (allows paraphrases & richer facts)."""
+    """Semantic LLM-as-judge for description equivalence, cached in SQLite to save tokens on reruns."""
     if not api_key or not truth.strip() or not pred.strip():
         return None
-    from openai import OpenAI
 
-    client = OpenAI(api_key=api_key, base_url=base_url)
-    prompt = (
-        "Compare a predicted company description against the reference (Gold) description.\n"
-        "A prediction MATCHES if it describes the same core business, products, or services "
-        "(paraphrases, spelling variants like jewellery/jewelry, or additional factual details are valid).\n"
-        "A prediction does NOT match if it describes a different business, contradicts the reference, "
-        "or is pure marketing fluff with no substantive description of what the company does.\n"
-        'Reply as JSON only: {"match": true|false, "score": 0.0-1.0, "reason": "short 1-sentence reason"}.\n'
-        f"Company: {company_name}\n"
-        f"Gold reference: {truth}\n"
-        f"Predicted: {pred}"
-    )
+    key_raw = f"{company_name.strip().lower()}|{truth.strip()}|{pred.strip()}"
+    cache_key = hashlib.sha256(key_raw.encode("utf-8")).hexdigest()
+    cp = Path(cache_path)
+    cp.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(cp))
     try:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS judge_cache (k TEXT PRIMARY KEY, match INTEGER, score REAL, reason TEXT)"
+        )
+        row = conn.execute("SELECT match, score, reason FROM judge_cache WHERE k = ?", (cache_key,)).fetchone()
+        if row is not None:
+            return bool(row[0]), float(row[1]), str(row[2])
+
+        from openai import OpenAI
+
+        client = OpenAI(api_key=api_key, base_url=base_url)
+        prompt = (
+            "Compare predicted vs Gold company description. MATCH if same core business/products "
+            "(paraphrases, spelling variants, extra facts OK). NO MATCH if different business, "
+            "contradiction, or pure directory fluff.\n"
+            'JSON only: {"match": true|false, "score": 0.0-1.0, "reason": "1 short sentence"}.\n'
+            f"Company: {company_name}\nGold: {truth}\nPredicted: {pred}"
+        )
         resp = client.chat.completions.create(
             model=model,
             messages=[{"role": "user", "content": prompt}],
@@ -157,12 +169,19 @@ def llm_judge_description(
             temperature=0.0,
         )
         data = json.loads(resp.choices[0].message.content or "{}")
-        score = float(data.get("score", 0.0))
+        score = max(0.0, min(1.0, round(float(data.get("score", 0.0)), 3)))
         is_match = bool(data.get("match", score >= 0.6))
         reason = str(data.get("reason") or "").strip()
-        return is_match, max(0.0, min(1.0, round(score, 3))), reason
+        conn.execute(
+            "INSERT OR REPLACE INTO judge_cache (k, match, score, reason) VALUES (?, ?, ?, ?)",
+            (cache_key, int(is_match), score, reason),
+        )
+        conn.commit()
+        return is_match, score, reason
     except Exception:
         return None
+    finally:
+        conn.close()
 
 
 def score_item(

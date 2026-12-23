@@ -36,8 +36,15 @@ def build_pipeline(*, dry_run: bool = False) -> EnrichmentPipeline:
     api_key, base_url, model = cfg.llm_credentials()
     judge_fn = (
         (
-            lambda name, country, city, cands: llm_judge_candidate(
-                name, country, city, cands, api_key=api_key, base_url=base_url, model=model
+            lambda name, country, city, cands, known=None: llm_judge_candidate(
+                name,
+                country,
+                city,
+                cands,
+                api_key=api_key,
+                base_url=base_url,
+                model=model,
+                known_hints=known,
             )
         )
         if api_key
