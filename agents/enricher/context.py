@@ -1,36 +1,19 @@
 """Per-job observations. A search hint can guide discovery without becoming a fact."""
 from dataclasses import dataclass, field
-import re
 from urllib.parse import urlsplit
 
-from agents.enricher.identity import clean_company_name
-from agents.enricher.pipeline import _is_official_candidate, _merge_evidence, _phone_contradicts_country
+from agents.enricher.pipeline import (
+    _is_official_candidate as candidate_site,
+    _merge_evidence,
+    _phone_contradicts_country,
+    brand_domain,
+    source_group,
+)
 from agents.enricher.tools.normalize import (
     FREE_EMAIL_DOMAINS, extract_contacts_from_text, normalize_domain, normalize_field, phone_candidates,
 )
 from agents.enricher.tools.social import SocialCandidate
 from shared.schemas.enrichment_schemas import ENRICHABLE_FIELDS, EnrichmentJob, FieldConflict, FieldEvidence
-
-# Additional listing hosts observed in the masked audit. Keep them as evidence.
-LISTINGS = {"arablocal.com", "mapcarta.com", "findhealthclinics.org", "therapr.com",
-            "citysearch.ae", "directmap.info", "wiktionary.org"}
-
-
-def source_group(url: str) -> str:
-    """Group subdomains conservatively, including common regional second-level suffixes."""
-    host = normalize_domain(url)
-    if not host:
-        return ""
-    parts = host.split(".")
-    depth = 3 if len(parts[-1]) == 2 and parts[-2] in {"com", "org", "net", "co", "edu", "gov"} else 2
-    return ".".join(parts[-depth:])
-
-
-def candidate_site(url: str) -> bool:
-    host = normalize_domain(url)
-    return bool(host and _is_official_candidate(url) and not any(
-        host == d or host.endswith("." + d) for d in LISTINGS
-    ))
 
 
 @dataclass
@@ -113,15 +96,8 @@ class CompanyContext:
             )
         ):
             return "email domain"
-        brand = source_group(host).split(".")[0].replace("-", "")
-        for name in (self.job.company_name, self.alias):
-            if name:
-                compact = re.sub(r"[^a-z0-9]", "", clean_company_name(name))
-                if len(brand) >= 4 and len(compact) >= 4 and (
-                    compact == brand or compact.startswith(brand) and len(brand) >= 0.6 * len(compact)
-                    or brand.startswith(compact) and brand[len(compact):] in {"eg", "ae", "kw", "sa", "uae", "ksa"}
-                ):
-                    return "brand domain"
+        if brand_domain(host, self.job.company_name, self.alias):
+            return "brand domain"
         return None
 
     def resolve_contact(self, key: str):

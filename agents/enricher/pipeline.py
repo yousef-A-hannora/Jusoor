@@ -5,7 +5,7 @@ import time
 from typing import Any
 
 from agents.enricher.extractor import LLMFieldExtractor
-from agents.enricher.identity import is_hit_relevant, score_name_similarity, verify_identity
+from agents.enricher.identity import clean_company_name, is_hit_relevant, score_name_similarity, verify_identity
 from agents.enricher.tools.fetcher import FetchedPage, PoliteFetcher
 from agents.enricher.tools.normalize import (
     PHONE_RULES,
@@ -27,6 +27,10 @@ from shared.schemas.enrichment_schemas import (
 )
 
 DIRECTORY_HOSTS = {
+    "tripadvisor.com", "tripadvisor.com.eg", "tripadvisor.com.au", "foursquare.com",
+    "haraj.com.sa", "dubaipicks.top",
+    "yalqa.com", "washokujob.com", "arablocal.com", "mapcarta.com", "findhealthclinics.org",
+    "therapr.com", "citysearch.ae", "directmap.info", "wiktionary.org",
     "yello.ae", "yello.sa", "yello.eg", "yello.kw", "yellowpages.com.eg", "yellowpages.ae",
     "yellowpages.com.sa", "yellowpages.com", "zavis.ai", "kompass.com", "europages.co.uk",
     "europages.com", "dnb.com", "zoominfo.com", "rocketreach.co", "crunchbase.com",
@@ -108,6 +112,29 @@ def _phone_contradicts_country(phone: str | None, country: str | None) -> bool:
     return not digits.startswith(expected_code)
 
 
+def source_group(url: str) -> str:
+    """Group subdomains conservatively, including common regional second-level suffixes."""
+    host = normalize_domain(url)
+    if not host:
+        return ""
+    parts = host.split(".")
+    depth = 3 if len(parts[-1]) == 2 and parts[-2] in {"com", "org", "net", "co", "edu", "gov"} else 2
+    return ".".join(parts[-depth:])
+
+
+def brand_domain(host: str, company_name: str, alias: str | None = None) -> bool:
+    brand = source_group(host).split(".")[0].replace("-", "")
+    for name in (company_name, alias):
+        if name:
+            compact = re.sub(r"[^a-z0-9]", "", clean_company_name(name))
+            if len(brand) >= 4 and len(compact) >= 4 and (
+                compact == brand or compact.startswith(brand) and len(brand) >= 0.6 * len(compact)
+                or brand.startswith(compact) and brand[len(compact):] in {"eg", "ae", "kw", "sa", "uae", "ksa"}
+            ):
+                return True
+    return False
+
+
 def _is_official_candidate(url: str) -> bool:
     domain = normalize_domain(url)
     if not domain:
@@ -123,6 +150,38 @@ def _is_official_candidate(url: str) -> bool:
 def _site_country_conflict(page: FetchedPage, country: str) -> bool:
     phone = normalize_phone(page.structured.get("phone"), country=country)
     return _phone_contradicts_country(phone, country)
+
+
+def _corroborated_contacts(
+    hits: list[SearchHit], query_name: str, country: str, contact_fields: set[str],
+    unconfirmed_contacts: dict[tuple[str, str], set[str]],
+) -> dict[str, FieldEvidence]:
+    """Require two distinct source groups and abstain on ties."""
+    confirmed = {}
+    votes = {}
+    for hit in hits:
+        group = source_group(hit.url)
+        if not group or not is_hit_relevant(query_name, hit.title, hit.snippet):
+            continue
+        for field, value in extract_contacts_from_text(hit.snippet, country=country).items():
+            if field not in contact_fields or (field == "phone" and _phone_contradicts_country(value, country)):
+                continue
+            votes.setdefault((field, value), {})[group] = hit.url
+    for field in sorted(contact_fields):
+        choices = []
+        for (key, value), hosts in votes.items():
+            if key != field:
+                continue
+            support = hosts.keys() | unconfirmed_contacts.get((key, value), set())
+            if len(support) >= 2:
+                choices.append((len(support), value, next(iter(hosts.values()))))
+        choices.sort(reverse=True)
+        if choices and (len(choices) == 1 or choices[0][0] > choices[1][0]):
+            _, value, url = choices[0]
+            confirmed[field] = FieldEvidence(
+                value=value, source_url=url, snippet=value, confidence=0.8, method="search_snippets",
+            )
+    return confirmed
 
 
 def _merge_evidence(
@@ -219,9 +278,9 @@ class EnrichmentPipeline:
 
         # 2. Search SearXNG if we have no website or still need discovery
         country_label = COUNTRY_NAMES.get(job.country.upper(), job.country)
+        query_name = re.split(r"\s*[|–—]\s*", job.company_name)[0].strip() or job.company_name
+        city_part = f' "{job.city}"' if job.city else ""
         if not candidate_urls and remaining():
-            query_name = re.split(r"\s*[|–—]\s*", job.company_name)[0].strip() or job.company_name
-            city_part = f' "{job.city}"' if job.city else ""
             search_queries = [
                 f'"{query_name}"{city_part} {country_label}',
                 f"{query_name} {job.city or country_label}",
@@ -280,6 +339,9 @@ class EnrichmentPipeline:
                         if _is_official_candidate(hit.url) and hit.url not in candidate_urls:
                             candidate_urls.append(hit.url)
 
+            # Prefer a brand-owned domain before spending the two site visits.
+            candidate_urls.sort(key=lambda url: not brand_domain(url, query_name, alias))
+
         # Parse snippets once. Prefer verified site contacts when sources disagree.
         snippet_contacts = []
         for hit in evidence_hits[:5]:
@@ -292,10 +354,19 @@ class EnrichmentPipeline:
             })
 
         # 3. Fetch official website candidates & run deterministic structured extraction
-        for site_url in candidate_urls[:2]:
+        unconfirmed_contacts = {}
+        blocked_domains = set()
+        attempts = 0
+        for site_url in candidate_urls:
+            if attempts >= 2:
+                break
+            if normalize_domain(site_url) in blocked_domains:
+                continue
+            attempts += 1
             page = self.fetcher.fetch(site_url, country=job.country)
             if page.blocked or page.error or not page.text:
                 if page.blocked:
+                    blocked_domains.add(normalize_domain(site_url))
                     notes.append(f"site_blocked: {site_url}")
                 continue
 
@@ -316,6 +387,20 @@ class EnrichmentPipeline:
                 if bad_dom:
                     rejected_domains.add(bad_dom)
                 notes.append(f"website_mismatch: {page.final_url}")
+                continue
+            if not known_website and not (
+                brand_domain(page.final_url, query_name, alias)
+                or any(signal.startswith(("structured name", "phone matches")) for signal in ev)
+            ):
+                notes.append(f"ownership_unconfirmed: {page.final_url}")
+                if accepted:
+                    contacts = extract_contacts_from_text(page.text, country=job.country)
+                    for field in ("phone", "email"):
+                        raw = page.structured.get(field) or contacts.get(field)
+                        if raw:
+                            value = normalize_field(field, raw, country=job.country)
+                            if value:
+                                unconfirmed_contacts.setdefault((field, value), set()).add(source_group(page.final_url))
                 continue
             if not accepted:
                 if conf > identity_confidence:
@@ -388,6 +473,21 @@ class EnrichmentPipeline:
                         )
                 _merge_evidence(filled, conflicts, known, sub_items, notes)
             break
+
+        # Search for missing contacts independently of website ownership.
+        contact_fields = {"phone", "email"}.intersection(remaining())
+        if (contact_fields and not any(known.get(k) or k in filled for k in ("phone", "email"))
+                and not any(snippet_contacts) and len(queries_used) < self.max_queries_per_lead
+                and not any(note.startswith("search_unavailable") for note in notes)):
+            query = f'"{query_name}"{city_part} {country_label} (phone OR WhatsApp OR هاتف OR واتساب)'
+            queries_used.append(query)
+            response = self.search_tool.search(query)
+            if response.unavailable:
+                notes.append(f"search_unavailable: {response.error}")
+            else:
+                snippet_contacts.append(_corroborated_contacts(
+                    response.hits, query_name, job.country, contact_fields, unconfirmed_contacts,
+                ))
 
         for contacts in snippet_contacts:
             before = len(filled)

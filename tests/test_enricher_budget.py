@@ -42,6 +42,28 @@ def test_search_budget_includes_social(limit):
     assert len(result.queries_used) == pipeline.search_tool.search.call_count == limit
 
 
+@pytest.mark.parametrize("other_host,expected", [("local.foursquare.com", False), ("yalqa.com", True)])
+def test_targeted_contact_search_requires_distinct_sources(other_host, expected):
+    pipeline = make_pipeline([], limit=3)
+    pipeline.social_tool.enabled = False
+
+    def search(query):
+        hits = []
+        if "WhatsApp" in query:
+            assert "واتساب" in query
+            hits = [
+                SearchHit(url=f"https://{host}/nile", title="Nile Pack", snippet="Tel: +201001234567")
+                for host in ("foursquare.com", other_host)
+            ]
+        return SearchResponse(query=query, hits=hits)
+
+    pipeline.search_tool.search.side_effect = search
+    result = pipeline.enrich(job())
+    assert len(result.queries_used) == 3
+    assert ("phone" in result.filled) == expected
+    assert "website" not in result.filled
+
+
 def test_snippet_resolves_contact_before_social():
     url = "https://wanderlog.com/place/123456789"
     pipeline = make_pipeline([SearchHit(url=url, title="Nile Pack", snippet="Tel: +201001234567")])

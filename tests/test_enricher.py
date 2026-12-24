@@ -188,6 +188,35 @@ class _FakeFetcher:
         )
 
 
+def test_listing_ownership_and_industry_grading():
+    from agents.enricher.pipeline import _is_official_candidate
+    from shared.schemas.enrichment_schemas import FieldEvidence
+
+    assert not _is_official_candidate("https://www.yalqa.com/p/nile-pack")
+    assert not _is_official_candidate("https://washokujob.com/restaurants/egypt")
+
+    truth = dict(company_id=1, company_name="Nile Pack", country="EG",
+                 city="Cairo", industry="manufacturing > packaging", website="https://nilepack.eg")
+    job, masked = mask_record(truth, "bronze-hard")
+    search = _FakeSearch()
+    fetcher = _FakeFetcher()
+    fetcher.fetch = lambda url, **kwargs: FetchedPage(
+        url=url, final_url="https://unrelated.eg/p/nile", status=200, text="Nile Pack in Cairo"
+    )
+    pipe = EnrichmentPipeline(search_tool=search, fetcher=fetcher,
+                              social_tool=FacebookLookupTool(search, fetcher, enabled=False),
+                              extractor=LLMFieldExtractor(api_key="", base_url=None, model="test"))
+    result = pipe.enrich(job)
+    assert "website" not in result.filled
+    assert any(note.startswith("ownership_unconfirmed") for note in result.notes)
+    result.filled["industry"] = FieldEvidence(value="Carton production", source_url="https://nilepack.eg", method="llm")
+    item = score_item(truth, masked, "bronze-hard", result,
+                      industry_judge=lambda *args: (True, 0.9, "Packaging subtype"))
+    assert item.field_scores["industry"]["match"]
+    assert item.field_scores["industry"]["judge_method"] == "llm_judge"
+    assert not score_item(truth, masked, "bronze-hard", result).field_scores["industry"]["match"]
+
+
 def test_pipeline_and_gold_mask_eval() -> None:
     truth = {
         "company_id": 1,

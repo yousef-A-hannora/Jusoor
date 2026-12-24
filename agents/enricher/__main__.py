@@ -3,6 +3,7 @@
 import argparse
 import json
 import logging
+from functools import partial
 from pathlib import Path
 
 from agents.enricher.config import get_enricher_settings
@@ -117,18 +118,15 @@ def main() -> None:
     elif args.cmd == "eval":
         pipeline = build_pipeline(dry_run=True)
         api_key, base_url, model = cfg.llm_credentials()
-        judge = (
-            (lambda name, truth, pred: llm_judge_description(name, truth, pred, api_key=api_key, base_url=base_url, model=model))
-            if api_key
-            else None
-        )
+        judge = partial(llm_judge_description, api_key=api_key, base_url=base_url, model=model)
         report = run_eval(
             args.snapshot,
             pipeline,
             mode=args.mode,
             limit=args.limit,
             out_dir=args.out_dir,
-            description_judge=judge,
+            description_judge=judge if api_key else None,
+            industry_judge=partial(judge, field="industry") if api_key else None,
         )
         print(render_markdown_report(report))
     elif args.cmd == "init":

@@ -99,7 +99,7 @@ flowchart TD
    - **C — Facebook candidates:** kept even when the script differs (Arabic name, Latin page title), so the LLM judge can match transliterations such as `طبلة و ارجيلة` and `Tabla.Argileh`.
 4. **Follow bilingual aliases.** If a snippet pairs a Latin name with the Arabic one (for example `Tabla w Argileh طبلة وارجيلة`), run one more query with the Latin alias.
 5. **Fetch and verify the official site.** Read structured data and up to two unique about/contact pages with the default page budget. If JSON-LD and `tel:` provide no phone, the fetcher also checks `wa.me/<number>` and `api.whatsapp.com/send?phone=<number>` links for an international number. A known website needs a content signal such as the name, city, phone or industry in addition to its domain. Unexpected scripts in company content can flag an expired or repurposed domain.
-6. **Merge snippet contacts.** Parse up to five relevant snippets separately. Keep verified site contacts first and reject phone-country conflicts before deciding whether to search Facebook.
+6. **Merge snippet contacts.** Parse up to five relevant snippets separately. Keep verified site contacts first. When no contact is available from those sources, the worker can spend one remaining query on Arabic and English phone and WhatsApp terms. This extra search requires agreement across two source groups and withholds tied values. A page that passed identity checks but lacked ownership evidence can corroborate a contact without becoming the official website.
 7. **Facebook fallback.** General, alias and social queries share one limit per lead, including cache hits. Reuse strong candidates and judge ambiguous matches at most once. Skip social lookup for optional gaps alone. With a contact already available, use existing evidence for classification when a site has at least 200 characters or two snippets have at least 80 characters each.
 8. **Reverse chaining.** The default Facebook HTTP fetch reads structured contacts and links labeled “Website” or “Official website,” including their Arabic equivalents. It unwraps Facebook link redirects when reading those links. Check the country and identity of a new site discovered through Facebook before using its structured data.
 9. **Consolidated extraction.** Share 3,600 characters across numbered sources. Request missing non-site fields at most once per company. Verify each quote against the cited source and require literal contact evidence.
@@ -340,7 +340,7 @@ The cost estimate uses the [SovereignEG Qwen4-35B-A3B price list](https://sovere
 - `website`, `domain`: same normalized domain
 - `phone`: same E.164 number
 - `email`: same address, case-insensitive
-- `industry`: exact or substring match (strict; Gold often stores tags such as `shop=wholesale`, so correct prose answers can score as misses)
+- `industry` uses a case-insensitive exact match first. For different labels, the configured model checks taxonomy tags, translations and more specific subtypes. Without a verdict the evaluator uses exact matching. Each score records the grading method.
 - `description`: LLM judge for meaning, with results cached in SQLite; falls back to word overlap when no key is set
 
 Reports go to `data/enricher/eval/eval_<mode>.json` and `.md`.
