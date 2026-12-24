@@ -157,3 +157,30 @@ def test_second_pass_only_sends_new_social_text_for_missing_description():
     prompt = pipe.extractor.session.request.call_args.args[1]
     assert "['description']" in prompt and "plant 0" not in prompt
     assert result.filled["description"].source_url == "https://facebook.com/nilepack"
+
+
+def test_secondary_phone_needs_independent_support():
+    _, job = setup_case()
+    c = CompanyContext(job)
+    c.observe("https://nilepack.eg", "Fax: +201001234560 Phone: +201001234561 Mobile: +201001234562", "structured")
+    assert c.filled["phone"].value == "+201001234561"
+    assert len(c.observations["phone"]) == 2
+    c.observe("https://shop.nilepack.eg", "Mobile: +201001234562", "search_snippets")
+    assert c.filled["phone"].value == "+201001234561"
+    c.observe("https://directory.eg", "Mobile: +201001234562", "search_snippets")
+    assert c.filled["phone"].value == "+201001234562"
+
+
+def test_website_search_after_promotion_stays_bounded():
+    pipe, job = setup_case()
+    job.known.update(phone="+201001234561", description="Packaging manufacturer in Cairo")
+    pipe.search_tool.search.return_value = SearchResponse(query="web", hits=[
+        SearchHit("https://mapcarta.com/nile", "Nile Pack", "Nile Pack website https://nilepack.eg")
+    ])
+    pipe.fetcher.fetch.return_value = FetchedPage(
+        url="https://nilepack.eg", final_url="https://nilepack.eg", status=200,
+        text="Nile Pack in Cairo", structured={"company_name": "Nile Pack"})
+    result = pipe.enrich(job)
+    assert result.filled["domain"].value == "nilepack.eg"
+    assert len(result.queries_used) == 1
+    assert result.action_trace[0]["reason"] == "official website"

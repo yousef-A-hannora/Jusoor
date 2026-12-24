@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 from agents.enricher.identity import clean_company_name
 from agents.enricher.pipeline import _is_official_candidate, _merge_evidence, _phone_contradicts_country
 from agents.enricher.tools.normalize import (
-    FREE_EMAIL_DOMAINS, extract_contacts_from_text, normalize_domain, normalize_field,
+    FREE_EMAIL_DOMAINS, extract_contacts_from_text, normalize_domain, normalize_field, phone_candidates,
 )
 from agents.enricher.tools.social import SocialCandidate
 from shared.schemas.enrichment_schemas import ENRICHABLE_FIELDS, EnrichmentJob, FieldConflict, FieldEvidence
@@ -132,13 +132,17 @@ class CompanyContext:
             group = source_group(ev.source_url)
             if group:
                 hosts = votes.setdefault(ev.value, {})
-                if group not in hosts or rank[ev.method] > rank[hosts[group].method]:
+                if group not in hosts or (rank[ev.method], ev.confidence) > (
+                    rank[hosts[group].method], hosts[group].confidence
+                ):
                     hosts[group] = ev
         choices = []
         for hosts in votes.values():
             best = max(hosts.values(), key=lambda e: rank[e.method])
-            if len(hosts) >= 2 or best.method != "search_snippets":
-                choices.append(((rank[best.method], len(hosts)), best))
+            if len(hosts) >= 2 or (best.method != "search_snippets" and best.confidence > 0.72):
+                # A corroborated official/social number beats a lone line on a page.
+                supported = key == "phone" and len(hosts) >= 2 and best.method != "search_snippets"
+                choices.append(((supported, rank[best.method], len(hosts)), best))
         choices.sort(key=lambda pair: pair[0], reverse=True)
         if not choices:
             return
@@ -159,15 +163,23 @@ class CompanyContext:
             self.sources.append((url, text, method))
         raw = extract_contacts_from_text(text, country=self.job.country)
         raw.update({k: v for k, v in (structured or {}).items() if v})
-        for k, value in raw.items():
+        items = list(raw.items())
+        primary = None
+        if "phone" in self.wanted:
+            # Secondary numbers need an independent source before they can win.
+            primary = normalize_field("phone", raw.get("phone"), country=self.job.country)
+            numbers = dict.fromkeys(phone_candidates(text, self.job.country))
+            items.extend(("phone", n) for n in list(numbers)[:5] if n != primary)
+        for k, value in items:
             if k not in ENRICHABLE_FIELDS or k in ("website", "domain"):
                 continue
             val = normalize_field(k, value, country=self.job.country, company_name=self.job.company_name)
             if not val or (k == "phone" and _phone_contradicts_country(val, self.job.country)):
                 continue
+            secondary = k == "phone" and k in self.wanted and val != primary
             trusted = method != "search_snippets"
             evidence = FieldEvidence(value=val, source_url=url, snippet=str(value)[:180],
-                                     method=method, confidence=0.88 if trusted else 0.72)
+                                     method=method, confidence=0.72 if secondary or not trusted else 0.88)
             observations = self.observations.setdefault(k, [])
             if evidence not in observations:
                 observations.append(evidence)
@@ -175,6 +187,8 @@ class CompanyContext:
                 self.resolve_contact(k)
             elif k in self.wanted and trusted:
                 self.accept({k: evidence})
+        if method == "search_snippets" and raw.get("website"):
+            self.offer_site(raw["website"])
         if method == "social" and raw.get("website"):
             self.social_site = normalize_domain(raw["website"])
             self.offer_site(raw["website"])

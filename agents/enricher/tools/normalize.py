@@ -187,6 +187,24 @@ SOCIAL_SKIP_DOMAINS = (
 )
 
 
+def phone_candidates(text: str, country: str | None = None):
+    """Yield normalized voice contacts in source order, excluding fax labels."""
+    for match in PHONE_CANDIDATE_RE.finditer(text):
+        raw_phone = match.group(0).strip()
+        prefix_ctx = text[max(0, match.start() - 18) : match.start()].lower()
+        if re.search(r"(?:fax|فاكس)[:.\s-]*$", prefix_ctx):
+            continue
+        has_dial_prefix = raw_phone.startswith(("+", "00", "0", "٠"))
+        has_phone_label = bool(
+            re.search(r"(tel|phone|call|mobile|whatsapp|هاتف|جوال|تليفون|اتصل|واتساب)[:\s]*$", prefix_ctx)
+        )
+        # Skip bare registration/LEI IDs like "REGISTERED AS: 12401448"
+        if not has_dial_prefix and not has_phone_label:
+            continue
+        cleaned = normalize_phone(raw_phone, country=country)
+        if cleaned:
+            yield cleaned
+
 def extract_contacts_from_text(text: str, *, country: str | None = None) -> dict[str, str]:
     """Deterministic regex pre-extractor for phone, email, and non-social website (saves LLM tokens)."""
     out: dict[str, str] = {}
@@ -199,20 +217,9 @@ def extract_contacts_from_text(text: str, *, country: str | None = None) -> dict
             out["email"] = cleaned
             break
 
-    for match in PHONE_CANDIDATE_RE.finditer(text):
-        raw_phone = match.group(0).strip()
-        prefix_ctx = text[max(0, match.start() - 18) : match.start()].lower()
-        has_dial_prefix = raw_phone.startswith(("+", "00", "0", "٠"))
-        has_phone_label = bool(
-            re.search(r"(tel|phone|call|mobile|whatsapp|هاتف|جوال|تليفون|اتصل|واتساب)[:\s]*$", prefix_ctx)
-        )
-        # Skip bare registration/LEI IDs like "REGISTERED AS: 12401448"
-        if not has_dial_prefix and not has_phone_label:
-            continue
-        cleaned = normalize_phone(raw_phone, country=country)
-        if cleaned:
-            out["phone"] = cleaned
-            break
+    phone = next(phone_candidates(text, country), None)
+    if phone:
+        out["phone"] = phone
 
     for raw_url in URL_IN_TEXT_RE.findall(text):
         dom = normalize_domain(raw_url)

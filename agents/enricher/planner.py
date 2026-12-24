@@ -43,6 +43,17 @@ def next_action(c: CompanyContext, query_limit: int, page_limit: int, llm: bool)
             return Action("extract", "", "new page evidence for promotion")
     if can_extract and (rich or len(c.sources) >= 3 and need_contact or contact and len(c.sources) >= 2):
         return Action("extract", "", "use current evidence before further discovery")
+    # Spend at most one spare query before stopping at promotion.
+    if (contact and missing & {"website", "domain"} and not c.accepted_site
+            and page_limit and c.site_attempts < 2 and budget > 0
+            and not missing & {"industry", "description"}
+            and not any(step["reason"] == "official website" for step in c.trace)):
+        if domain:
+            query = f'site:{domain} "{name}"'
+        else:
+            query = f'"{c.alias or name}" {country} official website contact -site:facebook.com'
+        if query not in c.queries:
+            return Action("search", query, "official website")
     if contact and not (missing & {"industry", "description"}) and c.wanted and (
         "phone" in c.wanted or "email" in c.wanted
     ):
