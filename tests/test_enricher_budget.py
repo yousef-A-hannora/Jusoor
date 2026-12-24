@@ -42,6 +42,46 @@ def test_search_budget_includes_social(limit):
     assert len(result.queries_used) == pipeline.search_tool.search.call_count == limit
 
 
+@pytest.mark.parametrize("limit,expected_calls", [(4, 4), (12, 6)])
+def test_expand_until_phone_is_corroborated(limit, expected_calls):
+    pipeline = make_pipeline([], limit)
+    pipeline.social_tool.enabled = False
+    record = job()
+    record.missing_fields = ["phone"]
+
+    def search(query):
+        hits = [SearchHit("https://mapcarta.com/nile", "Nile Pack", "Cairo packaging")]
+        if '"WhatsApp"' in query:
+            hits.append(SearchHit("https://yalqa.com/nile", "Nile Pack", "Tel: +201001234567"))
+        if "telephone contact" in query:
+            hits.append(SearchHit("https://foursquare.com/nile", "Nile Pack", "Tel: +201001234567"))
+        return SearchResponse(query=query, hits=hits)
+
+    pipeline.search_tool.search.side_effect = search
+    result = pipeline.enrich(record)
+    assert len(set(result.queries_used)) == len(result.queries_used) == expected_calls
+    assert ("phone" in result.filled) == (limit > 4)
+
+
+def test_repeated_evidence_ends_expansion():
+    pipeline = make_pipeline([SearchHit("https://mapcarta.com/nile", "Nile Pack", "Cairo packaging")], 12)
+    pipeline.social_tool.enabled = False
+    record = job()
+    record.missing_fields = ["phone"]
+    result = pipeline.enrich(record)
+    assert len(result.queries_used) == 5
+    assert "phone" not in result.filled
+
+
+def test_complete_record_needs_no_expansion():
+    pipeline = make_pipeline([SearchHit("https://mapcarta.com/nile", "Nile Pack", "Tel: +201001234567")], 12)
+    record = job()
+    record.missing_fields = ["phone"]
+    result = pipeline.enrich(record)
+    assert not result.still_missing
+    assert len(result.queries_used) == 2
+
+
 @pytest.mark.parametrize("other_host,expected", [("local.foursquare.com", False), ("yalqa.com", True)])
 def test_targeted_contact_search_requires_distinct_sources(other_host, expected):
     pipeline = make_pipeline([], limit=3)

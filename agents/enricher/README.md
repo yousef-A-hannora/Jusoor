@@ -198,7 +198,7 @@ Settings are read from the repository `.env` file (`agents/enricher/config.py`).
 | `LEADS_DB_PATH` | `data/jusoor_levels.duckdb` | DuckDB snapshot used by `eval-snapshot` and `enrich_sample` |
 | `JUSOOR_SEARXNG_URL` | `http://127.0.0.1:8888` | SearXNG endpoint |
 | `SEARCH_PAUSE_SECONDS` | `1.5` | Minimum gap between search queries |
-| `MAX_QUERIES_PER_LEAD` | `4` | Shared query budget including Facebook and aliases |
+| `MAX_QUERIES_PER_LEAD` | `12` | Maximum searches per company across all stages, including aliases, Facebook and cache hits. Set to zero to disable search. |
 | `ENRICHER_CACHE_TTL_SECONDS` | `86400` | Lifetime of extraction and Facebook judge results. Set to zero to bypass this cache. |
 | `REQUEST_TIMEOUT` | `15` | HTTP timeout in seconds |
 | `MAX_RESPONSE_BYTES` | `1500000` | Maximum website response size in bytes |
@@ -221,6 +221,12 @@ Settings are read from the repository `.env` file (`agents/enricher/config.py`).
 
 > [!TIP]
 The sample report includes per-record and aggregate `llm_usage` counts for judge and extraction requests, prompt and completion tokens, missing usage, errors and quota skips. A 429 pauses both stages for the numeric Retry-After interval or five minutes by default. Dry runs keep deterministic results with an `llm_rate_limited` note. The worker defers unfinished non-Gold jobs and unstarted jobs in its batch without consuming another attempt. The cooldown applies to a single pipeline process. The separate Gold description evaluator has its own client.
+
+### Adaptive search budget
+
+The default pipeline chooses follow-up searches from the fields still missing. If the initial website candidates fail, it can search for the official site and check up to two new brand-matching links. Facebook gets up to two searches so other fields can use the remaining allowance.
+
+After social lookup, records with evidence can use a known domain or phone to narrow a search, try Arabic and English contact terms, or seek more context for classification and location. Follow-ups stop when the relevant fields are complete, the query options run out, two consecutive follow-ups yield no useful leads, or the configured ceiling is reached. The same contact corroboration rules apply throughout. An explicit `MAX_QUERIES_PER_LEAD=4` still caps the run at four.
 
 ### Queue worker concurrency
 

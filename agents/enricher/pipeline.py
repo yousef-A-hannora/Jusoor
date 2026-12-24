@@ -155,6 +155,34 @@ def _site_country_conflict(page: FetchedPage, country: str) -> bool:
     return _phone_contradicts_country(phone, country)
 
 
+def _follow_up_queries(
+    gaps: set[str], facts: dict[str, Any], query_name: str, alias: str | None,
+    country_label: str, city_part: str, excluded_domains: set[str], needs_context: bool,
+) -> list[str]:
+    """Prefer searches anchored to a known phone or site, then vary language and intent."""
+    domain = normalize_domain(facts.get("domain") or facts.get("website"))
+    name = alias or query_name
+    queries = []
+    if gaps & {"phone", "email"} and domain and domain not in excluded_domains:
+        queries.append(f'site:{domain} (contact OR "اتصل بنا")')
+    if "phone" in gaps:
+        queries.extend([
+            f'"{name}" {country_label} "WhatsApp"',
+            f'"{query_name}"{city_part} (تليفون OR جوال OR رقم)',
+            f'"{name}" {country_label} telephone contact',
+        ])
+    if "email" in gaps:
+        if facts.get("phone"):
+            queries.insert(0, f'"{facts["phone"]}" "{name}" email')
+        queries.append(f'"{name}" {country_label} "email" -site:facebook.com')
+    if needs_context:
+        if gaps & {"industry", "description"}:
+            queries.append(f'"{name}" {country_label} (services OR products OR خدمات)')
+        if gaps & {"city", "address"}:
+            queries.append(f'"{name}" {country_label} (address OR عنوان)')
+    return queries
+
+
 def _rank_contacts(
     hits: list[SearchHit], targeted_hits: list[SearchHit], country: str, city: str | None,
     fields: set[str], unconfirmed: dict[tuple[str, str], set[str]],
@@ -249,7 +277,7 @@ class EnrichmentPipeline:
         extractor: LLMFieldExtractor,
         writer: ResultWriter | None = None,
         max_pages_per_site: int = 3,
-        max_queries_per_lead: int = 4,
+        max_queries_per_lead: int = 12,
     ):
         self.search_tool = search_tool
         self.fetcher = fetcher
@@ -302,6 +330,13 @@ class EnrichmentPipeline:
         country_label = COUNTRY_NAMES.get(job.country.upper(), job.country)
         query_name = re.split(r"\s*[|–—]\s*", job.company_name)[0].strip() or job.company_name
         city_part = f' "{job.city}"' if job.city else ""
+        alias = None
+
+        def search_available():
+            return len(queries_used) < self.max_queries_per_lead and not any(
+                note.startswith("search_unavailable") for note in notes
+            )
+
         if not candidate_urls and remaining():
             search_queries = [
                 f'"{query_name}"{city_part} {country_label}',
@@ -339,11 +374,13 @@ class EnrichmentPipeline:
 
             # Fix #3: chain a bilingual alias (e.g. Arabic -> Latin "Tabla w Argileh") if found in snippets
             alias = _extract_bilingual_alias(job.company_name, evidence_hits)
-            if len(queries_used) < self.max_queries_per_lead and alias and alias.lower() not in query_name.lower():
+            if search_available() and alias and alias.lower() not in query_name.lower():
                 q_alias = f"{alias} {country_label}"
                 queries_used.append(q_alias)
                 resp_a = self.search_tool.search(q_alias)
-                if not resp_a.unavailable:
+                if resp_a.unavailable:
+                    notes.append(f"search_unavailable: {resp_a.error}")
+                else:
                     for hit in resp_a.hits:
                         if "facebook.com/" in hit.url.lower() and not SKIP_FB_PATHS.search(hit.url):
                             if hit.url not in seen_fb_urls:
@@ -371,13 +408,34 @@ class EnrichmentPipeline:
         # 3. Fetch official website candidates & run deterministic structured extraction
         unconfirmed_contacts = {}
         blocked_domains = set()
-        attempts = 0
-        for site_url in candidate_urls:
-            if attempts >= 2:
-                break
+        def site_candidates():
+            # Reaching the fallback means neither initial candidate was accepted.
+            yield from candidate_urls[:2]
+            if known_website or not search_available() or not {"website", "domain"}.intersection(remaining()):
+                return
+            if not evidence_hits and not candidate_urls:
+                return
+            query = f'"{alias or query_name}" {country_label} ("official website" OR "الموقع الرسمي")'
+            queries_used.append(query)
+            response = self.search_tool.search(query)
+            if response.unavailable:
+                notes.append(f"search_unavailable: {response.error}")
+                return
+            fresh = []
+            for hit in response.hits:
+                if not is_hit_relevant(alias or query_name, hit.title, hit.snippet):
+                    continue
+                if hit.snippet and hit.url not in seen_evidence_urls:
+                    evidence_hits.append(hit)
+                    seen_evidence_urls.add(hit.url)
+                if (_is_official_candidate(hit.url) and hit.url not in candidate_urls[:2]
+                        and hit.url not in fresh and brand_domain(hit.url, query_name, alias)):
+                    fresh.append(hit.url)
+            yield from fresh[:2]
+
+        for site_url in site_candidates():
             if normalize_domain(site_url) in blocked_domains:
                 continue
-            attempts += 1
             page = self.fetcher.fetch(site_url, country=job.country)
             if page.blocked or page.error or not page.text:
                 if page.blocked:
@@ -505,8 +563,7 @@ class EnrichmentPipeline:
             terms = "(phone OR WhatsApp OR هاتف OR واتساب)"
         elif "email" in contact_fields and "email" not in contacts:
             terms = "(email OR contact OR بريد)"
-        if (terms and len(queries_used) < self.max_queries_per_lead
-                and not any(note.startswith("search_unavailable") for note in notes)):
+        if terms and search_available():
             query = f'"{query_name}"{city_part} {country_label} {terms}'
             queries_used.append(query)
             response = self.search_tool.search(query)
@@ -533,7 +590,8 @@ class EnrichmentPipeline:
         needs_social = (
             not has_contact and bool(missing & {"phone", "email"})
         ) or (bool(missing & {"industry", "description"}) and not (has_contact and has_context))
-        budget = self.max_queries_per_lead - len(queries_used)
+        # Reserve headroom for field-specific searches after social discovery.
+        budget = min(2, self.max_queries_per_lead - len(queries_used)) if search_available() else 0
         if needs_social and (budget > 0 or discovered_fb_cands):
             enriched_context = {**known, **{k: v.value for k, v in filled.items()}}
             # Never chain an expired/hijacked domain into `site:facebook.com "<domain>"`
@@ -624,6 +682,57 @@ class EnrichmentPipeline:
                                             method="structured",
                                         )
                                 _merge_evidence(filled, conflicts, known, site_items, notes)
+
+        # Expand only for unresolved fields with evidence to build on. Two
+        # consecutive searches without new relevant evidence end discovery.
+        seen = {(hit.url, hit.snippet) for hit in evidence_hits + targeted_hits}
+        stalled = 0
+        while search_available() and stalled < 2 and (seen or pages_read or known_website):
+            gaps = set(remaining())
+            facts = {**known, **{key: item.value for key, item in filled.items()}}
+            queries = _follow_up_queries(
+                gaps, facts, query_name, alias, country_label, city_part,
+                rejected_domains | blocked_domains, self.extractor.available and not has_context,
+            )
+            query = next((q for q in queries if q not in queries_used), None)
+            if not query:
+                break
+            queries_used.append(query)
+            response = self.search_tool.search(query)
+            if response.unavailable:
+                notes.append(f"search_unavailable: {response.error}")
+                break
+            fresh = []
+            for hit in response.hits:
+                if not hit.snippet or (hit.url, hit.snippet) in seen:
+                    continue
+                if not is_hit_relevant(alias or query_name, hit.title, hit.snippet):
+                    continue
+                seen.add((hit.url, hit.snippet))
+                fresh.append(hit)
+            if not fresh:
+                stalled += 1
+                continue
+            targeted_hits.extend(fresh)
+            updated, unresolved = resolve_contacts()
+            for key in contact_fields & gaps:
+                if key in updated:
+                    _merge_evidence(filled, conflicts, known, {key: updated[key]}, notes)
+                    tied.discard(key)
+                elif key in unresolved:
+                    tied.add(key)
+            gained = gaps.difference(remaining())
+            if gained:
+                identity_accepted = True
+                identity_confidence = max(identity_confidence, 0.72)
+            if not has_context and self.extractor.available:
+                best = max(fresh, key=lambda hit: len(hit.snippet))
+                if len(best.snippet.strip()) >= 80:
+                    sources.insert(0, (best.url, best.snippet, "search_snippets"))
+                    has_context = True
+            stalled = 0 if gained or any(
+                extract_contacts_from_text(hit.snippet, country=job.country).keys() & gaps for hit in fresh
+            ) else stalled + 1
 
         # Contacts and URLs require literal evidence. Avoid an LLM call for
         # contact-only gaps when no matching text can be present.
