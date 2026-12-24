@@ -390,3 +390,63 @@ def test_two_bucket_evidence_pool_and_relevance() -> None:
     assert res.filled["phone"].source_url == "https://maps.yango.com/ar-sa/org/58948935590/"
     assert "website" not in res.filled
     assert "domain" not in res.filled
+
+@pytest.mark.parametrize("country,phone", [
+    ("AE", "+201001234567"), ("SA", "+14155550100"),
+    ("SA", "+97317000000"), ("AE", "+94761234567"),
+])
+@pytest.mark.parametrize("method", ["structured", "social", "search_snippets", "llm"])
+def test_foreign_phone_never_blocks_later_evidence(country, phone, method):
+    from agents.enricher.pipeline import _merge_evidence
+    from shared.schemas.enrichment_schemas import FieldEvidence
+
+    filled, notes = {}, []
+    known = {"country": country}
+    def submit(value):
+        evidence = FieldEvidence(value=value, source_url="https://example.org", method=method)
+        _merge_evidence(filled, [], known, {"phone": evidence}, notes)
+
+    submit(phone)
+    assert not filled and notes[0].startswith("phone_country_mismatch")
+    local = "+971501234567" if country == "AE" else "+966501234567"
+    submit(local)
+    assert filled["phone"].value == local
+
+
+def test_city_and_industry_do_not_identify_a_company():
+    accepted, _, evidence = verify_identity(
+        dict(company_name="Nile Pack", city="Cairo", industry="Packaging", country="EG"),
+        "https://other.eg", "Other Manufacturing provides packaging in Cairo.",
+        dict(company_name="Other Manufacturing", city="Cairo"),
+    )
+    assert len(evidence) == 2 and not accepted
+
+
+@pytest.mark.parametrize("redirect", [
+    "https://www.wanderlog.com/place/123",
+    "https://emiratesbz.com/sharjah/182696",
+    "https://nilepack.eg",
+])
+def test_directory_redirect_or_foreign_site_cannot_promote(redirect):
+    class RedirectFetcher(_FakeFetcher):
+        def fetch(self, url, **kwargs):
+            page = super().fetch(url, **kwargs)
+            page.final_url = redirect
+            if redirect.endswith(".eg"):
+                page.structured["phone"] = "+97317000000"
+            return page
+
+    search, fetcher = _FakeSearch(), RedirectFetcher()
+    pipeline = EnrichmentPipeline(
+        search_tool=search, fetcher=fetcher,
+        social_tool=FacebookLookupTool(search, fetcher, enabled=False),
+        extractor=LLMFieldExtractor(api_key="", base_url=None, model="test"),
+    )
+    from shared.schemas.enrichment_schemas import EnrichmentJob
+    result = pipeline.enrich(EnrichmentJob(
+        company_id=1, company_name="Nile Pack Industries", country="EG",
+        city="10th of Ramadan", known={"industry": "packaging"},
+        missing_fields=["website", "domain", "phone", "email"], dry_run=True,
+    ))
+    assert not result.filled and result.new_level == "bronze"
+    assert any(n.startswith(("unofficial_site:", "site_country_mismatch:")) for n in result.notes)

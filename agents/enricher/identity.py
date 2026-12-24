@@ -98,6 +98,8 @@ def verify_identity(
     elif known_name and clean_company_name(known_name) and clean_company_name(known_name) in clean_company_name(candidate_text[:1200]):
         evidence.append("company name appears on page")
 
+    has_identifier = bool(evidence)  # domain or name
+
     # 3. City key
     known_city = str(known.get("city") or "").strip()
     cand_city = candidate_structured.get("city") or ""
@@ -113,6 +115,7 @@ def verify_identity(
         digits = known_phone.lstrip("+")
         if (cand_phone and cand_phone == known_phone) or digits[-8:] in re.sub(r"\D", "", candidate_text):
             evidence.append("phone matches")
+            has_identifier = True
 
     # 5. Industry key
     known_industry = str(known.get("industry") or "").strip().lower()
@@ -139,6 +142,9 @@ def verify_identity(
             evidence.append(f"country matches ({known_country})")
 
     keys = len(evidence)
+    # Location and industry alone also describe competitors in the same city.
+    if not has_identifier:
+        return False, 0.4 if keys else 0.0, evidence
     if keys >= 3:
         return True, 0.95, evidence
     if keys == 2:

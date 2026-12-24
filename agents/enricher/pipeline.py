@@ -6,13 +6,14 @@ from typing import Any
 
 from agents.enricher.extractor import LLMFieldExtractor
 from agents.enricher.identity import is_hit_relevant, score_name_similarity, verify_identity
-from agents.enricher.tools.fetcher import PoliteFetcher
+from agents.enricher.tools.fetcher import FetchedPage, PoliteFetcher
 from agents.enricher.tools.normalize import (
     PHONE_RULES,
     compute_data_level,
     extract_contacts_from_text,
     normalize_domain,
     normalize_field,
+    normalize_phone,
 )
 from agents.enricher.tools.search import SKIP_OFFICIAL_HOSTS, SearchHit, SearxngSearchTool
 from agents.enricher.tools.social import SKIP_FB_PATHS, FacebookLookupTool, SocialCandidate
@@ -38,6 +39,10 @@ DIRECTORY_HOSTS = {
     "poki.com", "crazygames.com", "stackoverflow.com", "prixo.ai", "maps.yango.com",
     "masjid4all.com", "yandex.com", "daleli.sa", "lei-lookup.com", "cybo.com",
     "tripadvisor.in", "daleeeel.com", "kuwaitlocal.com", "enfsolar.com",
+    "wanderlog.com", "dlilae.com", "drgalen.org", "arabsouqna.com", "arabay.online",
+    "carwashesnearme.ae", "top-rated.online", "findglocal.com", "haiuae.com",
+    "dubaicompanieslist.com", "fresha.com", "g.page", "kuwait.tl", "atliqsa.com",
+    "emiratesbz.com", "wheree.com", "jooble.org", "pricena.com",
 }
 DIRECTORY_PATH_RE = re.compile(
     r"/(directory|listings?|companies|business-directory|yellowpages|hospitals|lei|maps/org|record|advertisements)/",
@@ -115,13 +120,25 @@ def _is_official_candidate(url: str) -> bool:
     return True
 
 
+def _site_country_conflict(page: FetchedPage, country: str) -> bool:
+    phone = normalize_phone(page.structured.get("phone"), country=country)
+    return _phone_contradicts_country(phone, country)
+
+
 def _merge_evidence(
     target: dict[str, FieldEvidence],
     conflicts: list[FieldConflict],
     known: dict[str, Any],
     new_items: dict[str, FieldEvidence],
+    notes: list[str],
 ) -> None:
     for field, evidence in new_items.items():
+        if field == "phone" and _phone_contradicts_country(evidence.value, known.get("country")):
+            notes.append(f"phone_country_mismatch: {evidence.source_url}")
+            continue
+        if field in ("website", "domain") and not _is_official_candidate(evidence.value):
+            notes.append(f"unofficial_site: {evidence.source_url}")
+            continue
         existing = known.get(field)
         if existing:
             if str(existing).strip().lower() != evidence.value.strip().lower():
@@ -193,8 +210,10 @@ class EnrichmentPipeline:
         seen_evidence_urls: set[str] = set()
         seen_fb_urls: set[str] = set()
         known_website = known.get("website") or (f"https://{known['domain']}" if known.get("domain") else None)
-        if known_website:
+        if known_website and _is_official_candidate(str(known_website)):
             candidate_urls.append(str(known_website))
+        else:
+            known_website = None
 
         # 2. Search SearXNG if we have no website or still need discovery
         country_label = COUNTRY_NAMES.get(job.country.upper(), job.country)
@@ -267,6 +286,12 @@ class EnrichmentPipeline:
                     notes.append(f"site_blocked: {site_url}")
                 continue
 
+            if not _is_official_candidate(page.final_url):
+                notes.append(f"unofficial_site: {page.final_url}")
+                continue
+            if _site_country_conflict(page, job.country) and not known_website:
+                notes.append(f"site_country_mismatch: {page.final_url}")
+                continue
             accepted, conf, ev = verify_identity(known, page.final_url, page.text, page.structured)
             structured_blob = f"{page.structured.get('company_name', '')} {page.structured.get('description', '')}"
             non_domain_signals = [e for e in ev if not e.startswith("domain matches")]
@@ -279,7 +304,7 @@ class EnrichmentPipeline:
                     rejected_domains.add(bad_dom)
                 notes.append(f"website_mismatch: {page.final_url}")
                 continue
-            if not accepted and not known_website:
+            if not accepted:
                 if conf > identity_confidence:
                     identity_confidence = conf
                     identity_evidence = ev
@@ -312,7 +337,7 @@ class EnrichmentPipeline:
                         confidence=0.88,
                         method="structured",
                     )
-            _merge_evidence(filled, conflicts, known, discovered)
+            _merge_evidence(filled, conflicts, known, discovered, notes)
 
             # Follow up to max_pages_per_site - 1 unique about/contact pages if fields remain
             seen_urls = {p.rstrip("/").lower() for p in pages_read}
@@ -325,6 +350,9 @@ class EnrichmentPipeline:
                 seen_urls.add(norm_sub)
                 sub = self.fetcher.fetch(sub_url, country=job.country)
                 if sub.blocked or sub.error or not sub.text:
+                    continue
+                if normalize_domain(sub.final_url) != norm_dom:
+                    notes.append(f"contact_redirect: {sub.final_url}")
                     continue
                 norm_final = sub.final_url.split("#")[0].rstrip("/").lower()
                 if norm_final in seen_urls and norm_final != norm_sub:
@@ -345,7 +373,7 @@ class EnrichmentPipeline:
                             confidence=0.88,
                             method="structured",
                         )
-                _merge_evidence(filled, conflicts, known, sub_items)
+                _merge_evidence(filled, conflicts, known, sub_items, notes)
             break
 
         # 4. Bounded LLM extraction on official site text for remaining gaps
@@ -360,7 +388,7 @@ class EnrichmentPipeline:
                 combined_url,
                 method="llm",
             )
-            _merge_evidence(filled, conflicts, known, extracted)
+            _merge_evidence(filled, conflicts, known, extracted, notes)
 
         # 5. Isolated Facebook fallback (circuit-breaker protected) if fields are still missing
         # Progressively chain EVERYTHING discovered so far (website, domain, phone, city, address) into FB lookup!
@@ -411,7 +439,7 @@ class EnrichmentPipeline:
                                 method="social",
                             )
                     if social_pre:
-                        _merge_evidence(filled, conflicts, known, social_pre)
+                        _merge_evidence(filled, conflicts, known, social_pre, notes)
                     if remaining() and self.extractor.available:
                         social_extracted = self.extractor.extract(
                             job.company_name,
@@ -421,7 +449,7 @@ class EnrichmentPipeline:
                             social_res.url,
                             method="social",
                         )
-                        _merge_evidence(filled, conflicts, known, social_extracted)
+                        _merge_evidence(filled, conflicts, known, social_extracted, notes)
 
                     # Reverse chaining: if Facebook discovered a brand-new official website and fields remain,
                     # fetch that website once to pick up structured contacts/description.
@@ -435,21 +463,31 @@ class EnrichmentPipeline:
                     ):
                         site_page = self.fetcher.fetch(fb_site, country=job.country)
                         if not site_page.blocked and not site_page.error and site_page.text:
-                            pages_read.append(site_page.final_url)
-                            site_items: dict[str, FieldEvidence] = {}
-                            for field, raw_val in site_page.structured.items():
-                                if field not in wanted:
-                                    continue
-                                norm_val = normalize_field(field, raw_val, country=job.country, company_name=job.company_name)
-                                if norm_val:
-                                    site_items[field] = FieldEvidence(
-                                        value=norm_val,
-                                        source_url=site_page.final_url,
-                                        snippet=raw_val[:200],
-                                        confidence=0.88,
-                                        method="structured",
-                                    )
-                            _merge_evidence(filled, conflicts, known, site_items)
+                            if (
+                                _site_country_conflict(site_page, job.country)
+                                or not _is_official_candidate(site_page.final_url)
+                                or not verify_identity(known, site_page.final_url, site_page.text, site_page.structured)[0]
+                            ):
+                                notes.append(f"website_mismatch: {site_page.final_url}")
+                                filled.pop("website", None)
+                                if "domain" in filled and filled["domain"].value == normalize_domain(fb_site):
+                                    filled.pop("domain")
+                            else:
+                                pages_read.append(site_page.final_url)
+                                site_items: dict[str, FieldEvidence] = {}
+                                for field, raw_val in site_page.structured.items():
+                                    if field not in wanted:
+                                        continue
+                                    norm_val = normalize_field(field, raw_val, country=job.country, company_name=job.company_name)
+                                    if norm_val:
+                                        site_items[field] = FieldEvidence(
+                                            value=norm_val,
+                                            source_url=site_page.final_url,
+                                            snippet=raw_val[:200],
+                                            confidence=0.88,
+                                            method="structured",
+                                        )
+                                _merge_evidence(filled, conflicts, known, site_items, notes)
 
         # 5.5. Bucket B Evidence Pool: extract non-website fields from relevant directory/map/social snippets
         # (Zero extra browser launches; strictly NEVER fills `website` or `domain` from directories!)
@@ -480,7 +518,7 @@ class EnrichmentPipeline:
                         method="search_snippets",
                     )
             if snippet_pre:
-                _merge_evidence(filled, conflicts, known, snippet_pre)
+                _merge_evidence(filled, conflicts, known, snippet_pre, notes)
                 identity_accepted = True
                 identity_confidence = max(identity_confidence, 0.72)
 
@@ -496,7 +534,7 @@ class EnrichmentPipeline:
                     method="search_snippets",
                 )
                 if snippet_extracted:
-                    _merge_evidence(filled, conflicts, known, snippet_extracted)
+                    _merge_evidence(filled, conflicts, known, snippet_extracted, notes)
                     identity_accepted = True
                     identity_confidence = max(identity_confidence, 0.72)
 
