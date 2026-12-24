@@ -9,6 +9,9 @@ from agents.enricher.identity import clean_company_name, is_hit_relevant, score_
 from agents.enricher.tools.fetcher import FetchedPage, PoliteFetcher
 from agents.enricher.tools.normalize import (
     PHONE_RULES,
+    phone_candidates,
+    EMAIL_IN_TEXT,
+    normalize_email,
     compute_data_level,
     extract_contacts_from_text,
     normalize_domain,
@@ -152,36 +155,55 @@ def _site_country_conflict(page: FetchedPage, country: str) -> bool:
     return _phone_contradicts_country(phone, country)
 
 
-def _corroborated_contacts(
-    hits: list[SearchHit], query_name: str, country: str, contact_fields: set[str],
-    unconfirmed_contacts: dict[tuple[str, str], set[str]],
-) -> dict[str, FieldEvidence]:
-    """Require two distinct source groups and abstain on ties."""
-    confirmed = {}
+def _rank_contacts(
+    hits: list[SearchHit], targeted_hits: list[SearchHit], country: str, city: str | None,
+    fields: set[str], unconfirmed: dict[tuple[str, str], set[str]],
+) -> tuple[dict[str, FieldEvidence], set[str]]:
+    """Deduplicate votes by source group. Extra contact queries need corroboration."""
+    government = {"AE": "gov.ae", "EG": "gov.eg", "KW": "gov.kw", "SA": "gov.sa"}.get(country)
     votes = {}
-    for hit in hits:
+    for index, hit in enumerate(hits + targeted_hits):
         group = source_group(hit.url)
-        if not group or not is_hit_relevant(query_name, hit.title, hit.snippet):
+        if not group:
             continue
-        for field, value in extract_contacts_from_text(hit.snippet, country=country).items():
-            if field not in contact_fields or (field == "phone" and _phone_contradicts_country(value, country)):
-                continue
-            votes.setdefault((field, value), {})[group] = hit.url
-    for field in sorted(contact_fields):
+        host = normalize_domain(hit.url)
+        official = bool(government and host.endswith("." + government))
+        local = bool(city and city.casefold() in (hit.title + " " + hit.snippet).casefold())
+        values = {
+            "phone": phone_candidates(hit.snippet, country),
+            "email": (normalize_email(v) for v in EMAIL_IN_TEXT.findall(hit.snippet)),
+        }
+        for field in fields:
+            for value in values[field]:
+                if not value or (field == "phone" and _phone_contradicts_country(value, country)):
+                    continue
+                hosts = votes.setdefault((field, value), {})
+                rank = (official, index < len(hits), local)
+                if group not in hosts or rank > hosts[group][0]:
+                    hosts[group] = (rank, hit)
+    confirmed = {}
+    tied = set()
+    for field in fields:
         choices = []
         for (key, value), hosts in votes.items():
             if key != field:
                 continue
-            support = hosts.keys() | unconfirmed_contacts.get((key, value), set())
-            if len(support) >= 2:
-                choices.append((len(support), value, next(iter(hosts.values()))))
-        choices.sort(reverse=True)
-        if choices and (len(choices) == 1 or choices[0][0] > choices[1][0]):
-            _, value, url = choices[0]
-            confirmed[field] = FieldEvidence(
-                value=value, source_url=url, snippet=value, confidence=0.8, method="search_snippets",
-            )
-    return confirmed
+            (official, primary, local), hit = max(hosts.values(), key=lambda pair: pair[0])
+            support = len(hosts.keys() | unconfirmed.get((key, value), set()))
+            if support < 2 and not official and not primary:
+                continue
+            choices.append(((official, support, local), value, hit))
+        choices.sort(key=lambda choice: choice[0], reverse=True)
+        if not choices:
+            continue
+        if len(choices) > 1 and choices[0][0] == choices[1][0]:
+            tied.add(field)
+            continue
+        _, value, hit = choices[0]
+        confirmed[field] = FieldEvidence(
+            value=value, source_url=hit.url, snippet=hit.snippet[:300], confidence=0.8, method="search_snippets",
+        )
+    return confirmed, tied
 
 
 def _merge_evidence(
@@ -342,16 +364,9 @@ class EnrichmentPipeline:
             # Prefer a brand-owned domain before spending the two site visits.
             candidate_urls.sort(key=lambda url: not brand_domain(url, query_name, alias))
 
-        # Parse snippets once. Prefer verified site contacts when sources disagree.
-        snippet_contacts = []
+        # Limit model input independently of deterministic contact discovery.
         for hit in evidence_hits[:5]:
             sources.append((hit.url, f"{hit.title}\n{hit.snippet}", "search_snippets"))
-            contacts = extract_contacts_from_text(hit.snippet, country=job.country)
-            snippet_contacts.append({
-                field: FieldEvidence(value=value, source_url=hit.url, snippet=value,
-                                     confidence=0.8, method="search_snippets")
-                for field, value in contacts.items() if field in ("phone", "email") and field in wanted
-            })
 
         # 3. Fetch official website candidates & run deterministic structured extraction
         unconfirmed_contacts = {}
@@ -476,25 +491,35 @@ class EnrichmentPipeline:
 
         # Search for missing contacts independently of website ownership.
         contact_fields = {"phone", "email"}.intersection(remaining())
-        if (contact_fields and not any(known.get(k) or k in filled for k in ("phone", "email"))
-                and not any(snippet_contacts) and len(queries_used) < self.max_queries_per_lead
+        targeted_hits = []
+
+        def resolve_contacts():
+            return _rank_contacts(
+                evidence_hits, targeted_hits, job.country, job.city, contact_fields, unconfirmed_contacts,
+            )
+
+        contacts, tied = resolve_contacts()
+        has_contact = any(known.get(k) or k in filled or k in contacts for k in ("phone", "email"))
+        terms = ""
+        if contact_fields and not has_contact:
+            terms = "(phone OR WhatsApp OR هاتف OR واتساب)"
+        elif "email" in contact_fields and "email" not in contacts:
+            terms = "(email OR contact OR بريد)"
+        if (terms and len(queries_used) < self.max_queries_per_lead
                 and not any(note.startswith("search_unavailable") for note in notes)):
-            query = f'"{query_name}"{city_part} {country_label} (phone OR WhatsApp OR هاتف OR واتساب)'
+            query = f'"{query_name}"{city_part} {country_label} {terms}'
             queries_used.append(query)
             response = self.search_tool.search(query)
             if response.unavailable:
                 notes.append(f"search_unavailable: {response.error}")
             else:
-                snippet_contacts.append(_corroborated_contacts(
-                    response.hits, query_name, job.country, contact_fields, unconfirmed_contacts,
-                ))
+                targeted_hits = [hit for hit in response.hits if is_hit_relevant(query_name, hit.title, hit.snippet)]
+                contacts, tied = resolve_contacts()
 
-        for contacts in snippet_contacts:
-            before = len(filled)
+        if contacts:
             _merge_evidence(filled, conflicts, known, contacts, notes)
-            if len(filled) > before:
-                identity_accepted = True
-                identity_confidence = max(identity_confidence, 0.72)
+            identity_accepted = True
+            identity_confidence = max(identity_confidence, 0.72)
 
         # Only spend social queries on unresolved promotion requirements.
         missing = set(remaining())
@@ -516,11 +541,24 @@ class EnrichmentPipeline:
                 enriched_context.pop("domain", None)
                 enriched_context.pop("website", None)
             effective_city = enriched_context.get("city") or job.city
+            social_hits = []
             social_res, social_queries = self.social_tool.lookup(
                 job.company_name, country=job.country, city=effective_city,
-                known=enriched_context, extra_candidates=discovered_fb_cands, max_queries=budget,
+                known=enriched_context, extra_candidates=discovered_fb_cands, max_queries=budget, search_hits=social_hits,
             )
             queries_used.extend(social_queries)
+            if social_hits:
+                # A social query may also return useful map or registry results.
+                social_evidence = [hit for hit in social_hits if is_hit_relevant(query_name, hit.title, hit.snippet)
+                                   and "facebook.com/" not in hit.url.lower()]
+                evidence_hits.extend(social_evidence)
+                for key in contacts:
+                    filled.pop(key, None)
+                contacts, tied = resolve_contacts()
+                _merge_evidence(filled, conflicts, known, contacts, notes)
+                if contacts:
+                    identity_accepted = True
+                    identity_confidence = max(identity_confidence, 0.72)
             if social_res.skipped_reason:
                 notes.append(f"social_skipped: {social_res.skipped_reason}")
             elif social_res.url and social_res.text:
@@ -589,7 +627,10 @@ class EnrichmentPipeline:
 
         # Contacts and URLs require literal evidence. Avoid an LLM call for
         # contact-only gaps when no matching text can be present.
-        fields = [k for k in remaining() if k not in ("website", "domain")]
+        for key in sorted(tied):
+            if key not in filled:
+                notes.append(f"contact_conflict: {key}")
+        fields = [k for k in remaining() if k not in ("website", "domain") and k not in tied]
         if "email" in fields and not any("@" in text for _, text, _ in sources):
             fields.remove("email")
         if "phone" in fields and not any(sum(c.isdigit() for c in text) >= 8 for _, text, _ in sources):

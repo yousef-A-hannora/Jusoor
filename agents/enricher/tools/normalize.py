@@ -103,13 +103,19 @@ def normalize_phone(phone: str | None, country: str | None = None) -> str | None
     if not digits:
         return None
 
+    # International listings sometimes retain the domestic trunk prefix.
+    cc = (country or "").upper()
+    if cc in {"AE", "EG", "SA", "JO"}:
+        code, lengths = PHONE_RULES[cc]
+        if digits.startswith(code + "0") and len(digits) - len(code) - 1 in lengths:
+            return "+" + code + digits[len(code) + 1:]
+
     # Check if already starts with a known country code
     for code, lengths in PHONE_RULES.values():
         if digits.startswith(code) and (len(digits) - len(code)) in lengths:
             return "+" + digits
 
     # Apply local country hint when missing international prefix
-    cc = (country or "").upper()
     if not explicit and cc in PHONE_RULES:
         code, lengths = PHONE_RULES[cc]
         local = digits.lstrip("0")
@@ -144,6 +150,8 @@ def normalize_description(desc: str | None, company_name: str | None = None) -> 
     if company_name and text.lower() == company_name.strip().lower():
         return None
     if BOILERPLATE_DESC.search(text):
+        return None
+    if re.search(r"write a review|ask questions the .+? community|phone number,? email,? address", text, re.I):
         return None
     if EMAIL_IN_TEXT.search(text):
         return None
@@ -199,9 +207,13 @@ def phone_candidates(text: str, country: str | None = None):
             re.search(r"(tel|phone|call|mobile|whatsapp|هاتف|جوال|تليفون|اتصل|واتساب)[:\s]*$", prefix_ctx)
         )
         # Skip bare registration/LEI IDs like "REGISTERED AS: 12401448"
-        if not has_dial_prefix and not has_phone_label:
+        code, lengths = PHONE_RULES.get((country or "").upper(), ("", set()))
+        formatted = code and re.match(rf"^{code}[ .-]+", normalize_digits(raw_phone))
+        if not has_dial_prefix and not has_phone_label and not formatted:
             continue
         cleaned = normalize_phone(raw_phone, country=country)
+        if formatted and cleaned and len(cleaned) - len(code) - 1 not in lengths:
+            continue
         if cleaned:
             yield cleaned
 

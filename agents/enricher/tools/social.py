@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 
 from agents.enricher.identity import score_name_similarity
 from agents.enricher.tools.fetcher import PoliteFetcher
-from agents.enricher.tools.search import SearxngSearchTool
+from agents.enricher.tools.search import SearchHit, SearxngSearchTool
 
 SKIP_FB_PATHS = re.compile(r"/(posts|groups|events|videos|photos|reel|watch|marketplace)([/?]|$)", re.I)
 
@@ -137,6 +137,7 @@ class FacebookLookupTool:
         *,
         known: dict | None = None,
         max_queries: int | None = None,
+        search_hits: list[SearchHit] | None = None,
     ) -> tuple[list[SocialCandidate], list[str]]:
         """Search Facebook using ALL known record fields (name, city, phone, spelling-folded variant)."""
         found: dict[str, SocialCandidate] = {}
@@ -182,6 +183,8 @@ class FacebookLookupTool:
             resp = self.search_tool.search(q)
             if resp.unavailable:
                 break
+            if search_hits is not None:
+                search_hits.extend(resp.hits)
             for hit in resp.hits:
                 url = hit.url
                 if "facebook.com/" not in url.lower() or SKIP_FB_PATHS.search(url):
@@ -256,6 +259,7 @@ class FacebookLookupTool:
         max_queries: int | None = None,
         url_override: str | None = None,
         extra_candidates: list[SocialCandidate] | None = None,
+        search_hits: list[SearchHit] | None = None,
     ) -> tuple[SocialLookupResult, list[str]]:
         if not self.enabled:
             return SocialLookupResult(skipped_reason="social_disabled"), []
@@ -275,7 +279,9 @@ class FacebookLookupTool:
                 # Reuse strong Facebook page already discovered in general search (0 extra queries!)
                 cands = sorted(seeded, key=lambda c: c.score, reverse=True)[:3]
             else:
-                found_cands, queries_used = self.find_candidates(company_name, city=city, known=known, max_queries=max_queries)
+                found_cands, queries_used = self.find_candidates(
+                    company_name, city=city, known=known, max_queries=max_queries, search_hits=search_hits,
+                )
                 merged_map: dict[str, SocialCandidate] = {c.url: c for c in found_cands}
                 for sc in seeded:
                     prev = merged_map.get(sc.url)

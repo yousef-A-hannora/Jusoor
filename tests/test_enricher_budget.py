@@ -64,6 +64,44 @@ def test_targeted_contact_search_requires_distinct_sources(other_host, expected)
     assert "website" not in result.filled
 
 
+@pytest.mark.parametrize("number", ["971-050-1234567", "00971 050 1234567", "+971 (0)50 1234567"])
+def test_registry_contact_beyond_prompt_limit(number):
+    hits = [SearchHit(f"https://wanderlog.com/{i}", "Nile Pack", "Tel: +971501111111") for i in range(6)]
+    hits.append(SearchHit("https://services.dha.gov.ae/directory/nile", "Nile Pack", number))
+    record = job()
+    record.country = "AE"
+    record.city = "Dubai"
+    result = make_pipeline(hits).enrich(record)
+    assert result.filled["phone"].value == "+971501234567"
+    assert result.filled["phone"].source_url == hits[-1].url
+
+
+def test_map_contact_from_social_search():
+    pipeline = make_pipeline([])
+    def search(query):
+        hits = []
+        if "facebook" in query:
+            hits.append(SearchHit("https://mapcarta.com/nile", "Nile Pack", "Cairo +201001234567"))
+        return SearchResponse(query=query, hits=hits)
+
+    pipeline.search_tool.search.side_effect = search
+    result = pipeline.enrich(job())
+    assert result.filled["phone"].value == "+201001234567"
+    assert "website" not in result.filled
+    assert len(result.queries_used) == 4
+
+
+def test_contact_vote_tie_and_repeated_host():
+    hits = [
+        SearchHit("https://mapcarta.com/a", "Nile Pack", "Tel: +201001234567"),
+        SearchHit("https://ar.mapcarta.com/b", "Nile Pack", "Tel: +201001234567"),
+        SearchHit("https://yalqa.com/nile", "Nile Pack", "Tel: +201001234568"),
+    ]
+    result = make_pipeline(hits).enrich(job())
+    assert "phone" not in result.filled
+    assert "contact_conflict: phone" in result.notes
+
+
 def test_snippet_resolves_contact_before_social():
     url = "https://wanderlog.com/place/123456789"
     pipeline = make_pipeline([SearchHit(url=url, title="Nile Pack", snippet="Tel: +201001234567")])
