@@ -182,7 +182,7 @@ docker compose -f deploy\docker-compose.yml --env-file deploy\.env up -d searxng
 cd ..\..
 
 # 3. Settings: add your keys to .env (never commit it)
-#    GROQ_API_KEY=...   or   OPENROUTER_API_KEY=...
+#    SOVEREIGNEG_API_KEY=...   or   GROQ_API_KEY=...   or   OPENROUTER_API_KEY=...
 
 # 4. Try it on 7 random Bronze records (read-only, nothing is written to the database)
 py -m agents.enricher.enrich_sample
@@ -208,8 +208,10 @@ Settings are read from the repository `.env` file (`agents/enricher/config.py`).
 | `SOCIAL_ENABLED` | `true` | Turn the Facebook step on or off |
 | `SOCIAL_CIRCUIT_THRESHOLD` | `3` | Failures before Facebook lookups pause |
 | `SOCIAL_COOLDOWN_SECONDS` | `300` | Pause length after the circuit opens |
-| `OPENROUTER_API_KEY` | empty | Used first if set |
-| `GROQ_API_KEY` | empty | Used if OpenRouter is not set |
+| `SOVEREIGNEG_API_KEY` | empty | First priority for extraction, Facebook judging and evaluation. Set in local `.env` and restart the worker. |
+| `SOVEREIGNEG_MODEL` | `SovereignEG/Qwen4-35B-A3B` | Uses the [SovereignEG endpoint](https://sovereigneg.com/docs/langchain) independently of `ENRICHER_BASE_URL` and `ENRICHER_MODEL`. |
+| `OPENROUTER_API_KEY` | empty | Second priority |
+| `GROQ_API_KEY` | empty | Third priority |
 | `ENRICHER_BASE_URL` | provider default | Override the API base URL |
 | `ENRICHER_MODEL` | `openrouter/free` | Model name. With only a Groq key and the default value, `qwen/qwen3.8-27b` is used. |
 | `WORKER_CONCURRENCY` | `2` | Jobs claimed per batch |

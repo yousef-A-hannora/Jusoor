@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from agents.enricher.eval import mask_record, score_item, snapshot_gold_duckdb, summarize_eval
+from agents.enricher.config import EnricherSettings
 from agents.enricher.extractor import LLMFieldExtractor, verify_extracted_fields
 from agents.enricher.identity import clean_company_name, is_hit_relevant, score_name_similarity, verify_identity
 from agents.enricher.pipeline import EnrichmentPipeline
@@ -18,6 +19,22 @@ from agents.enricher.tools.normalize import (
 from agents.enricher.tools.search import SearchHit, SearchResponse
 from agents.enricher.tools.social import CircuitBreaker, FacebookLookupTool
 from shared.schemas.enrichment_schemas import EnrichmentJob
+
+
+def test_sovereigneg_provider_isolation(monkeypatch):
+    monkeypatch.setenv("SOVEREIGNEG_API_KEY", " test-sovereign-key ")
+    monkeypatch.delenv("SOVEREIGNEG_MODEL", raising=False)
+    settings = dict(_env_file=None, openrouter_api_key="router", groq_api_key="groq",
+                    enricher_base_url="https://other.invalid", enricher_model="other")
+    cfg = EnricherSettings(**settings)
+    assert cfg.llm_credentials() == (
+        "test-sovereign-key", "https://backend.sovereigneg.com/v1", "SovereignEG/Qwen4-35B-A3B"
+    )
+    assert "test-sovereign-key" not in repr(cfg)
+    monkeypatch.setenv("SOVEREIGNEG_MODEL", "custom")
+    assert EnricherSettings(**settings).llm_credentials()[2] == "custom"
+    monkeypatch.setenv("SOVEREIGNEG_API_KEY", " ")
+    assert EnricherSettings(**settings).llm_credentials() == ("router", "https://other.invalid", "other")
 
 
 def test_normalize_helpers() -> None:

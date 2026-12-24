@@ -34,7 +34,9 @@ class EnricherSettings(BaseSettings):
     social_circuit_threshold: int = 3
     social_cooldown_seconds: float = 300.0
 
-    # LLM (OpenAI-compatible: OpenRouter or Groq)
+    # LLM (OpenAI-compatible)
+    sovereigneg_api_key: SecretStr = SecretStr("")
+    sovereigneg_model: str = "SovereignEG/Qwen4-35B-A3B"
     openrouter_api_key: SecretStr = SecretStr("")
     groq_api_key: SecretStr = SecretStr("")
     enricher_base_url: str = ""
@@ -47,7 +49,10 @@ class EnricherSettings(BaseSettings):
     output_dir: str = str(ROOT / "data" / "enricher")
 
     def llm_credentials(self) -> tuple[str, str | None, str]:
-        """Return (api_key, base_url, model) preferring explicit Groq if OpenRouter is unset."""
+        """Prefer SovereignEG, then OpenRouter, then Groq."""
+        sovereign_key = self.sovereigneg_api_key.get_secret_value().strip()
+        if sovereign_key:
+            return sovereign_key, "https://backend.sovereigneg.com/v1", self.sovereigneg_model.strip()
         or_key = self.openrouter_api_key.get_secret_value().strip()
         if or_key:
             base = self.enricher_base_url.strip() or "https://openrouter.ai/api/v1"
