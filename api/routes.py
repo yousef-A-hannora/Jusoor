@@ -16,18 +16,22 @@ from shared.utils import save_profile
 from shared.config import get_settings
 from shared.db.duckdb_repository import DuckDBLeadRepository
 from shared.db.lead_repository import LeadRepository
+from shared.db.postgres_gold_repository import PostgresGoldRepository
+from shared.embeddings.sovereign_embedder import SovereignEmbedder
 
 
-def _open_lead_repository(db_path: str):
-    if db_path.startswith("postgresql://"):          # the collector's live database, as in the workflow
-        from shared.db.collector_repository import CollectorLeadRepository
+def _open_lead_repository(settings):
+    dsn = settings.postgres_dsn.strip() or (
+        settings.leads_db_path if settings.leads_db_path.startswith("postgresql://") else ""
+    )
+    if dsn:
         try:
-            return CollectorLeadRepository(db_path)
-        except Exception as exc:                     # never show the DSN: it holds the password
-            raise HTTPException(status_code=503, detail="Collector database unavailable") from exc
-    if db_path.endswith(".duckdb"):
-        return DuckDBLeadRepository(db_path=db_path)
-    return LeadRepository(db_path=db_path)
+            return PostgresGoldRepository(dsn=dsn, read_only=True)
+        except Exception as exc:  # never expose DSN credentials in error details
+            raise HTTPException(status_code=503, detail="PostgreSQL gold database unavailable") from exc
+    if settings.leads_db_path.endswith(".duckdb"):
+        return DuckDBLeadRepository(db_path=settings.leads_db_path)
+    return LeadRepository(db_path=settings.leads_db_path)
 
 route = APIRouter()
 logger = logging.getLogger("jusoor.api")
@@ -101,7 +105,7 @@ async def get_user_query(request: Request, company_input: CompanyInput) -> Compa
 def get_leads_stats():
     settings = get_settings()
     try:
-        repo = _open_lead_repository(settings.leads_db_path)
+        repo = _open_lead_repository(settings)
     except (duckdb.IOException, FileNotFoundError, OSError) as exc:
         raise HTTPException(
             status_code=503,
@@ -117,17 +121,31 @@ def get_leads_stats():
 async def match_leads(payload: LeadMatchRequest) -> LeadMatchResponse:
     settings = get_settings()
     try:
-        repo = _open_lead_repository(settings.leads_db_path)
+        repo = _open_lead_repository(settings)
     except (duckdb.IOException, FileNotFoundError, OSError) as exc:
         raise HTTPException(
             status_code=503,
             detail=f"Leads database unavailable: {exc}",
         ) from exc
     try:
+        embedder = SovereignEmbedder(
+            api_key=settings.sovereigneg_api_key.get_secret_value(),
+            base_url=settings.sovereigneg_base_url,
+            model=settings.embedding_model,
+        )
+        leads_base_url = settings.leads_base_url or "https://openrouter.ai/api/v1"
+        leads_api_key = (
+            settings.sovereigneg_api_key.get_secret_value()
+            if "sovereigneg.com" in leads_base_url.lower()
+            and settings.sovereigneg_api_key.get_secret_value()
+            else settings.openrouter_api_key.get_secret_value()
+        )
         agent = LeadMatcherAgent(
             repository=repo,
             model=settings.leads_model,
-            api_key=settings.openrouter_api_key.get_secret_value(),
+            api_key=leads_api_key,
+            base_url=leads_base_url,
+            embedder=embedder,
         )
         return await agent.match(
             profile=payload.company_profile,

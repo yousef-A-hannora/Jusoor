@@ -106,17 +106,13 @@ service_provider, software, contractor, trader, other), `offerings` with evidenc
 
 ### 3. Identifier: finds companies that could buy
 
-**Role.** Matches the profile against the company database and returns a short list of leads across all three levels,
-with the reason for each and the fields agent 4 must fill.
+**Role.** Matches the profile against `gold.companies` in PostgreSQL using vector RAG (`SovereignEG/embeddinggemma-300m` + `pgvector`) and returns matching leads directly to the Need scorer, while the Enricher runs in the background on `silver` and `bronze` companies and promotes them into `gold.companies`.
 
 **How it works**
-- Expands the profile into 5 to 8 downstream buyer industries and English + Arabic keywords (LLM, or the profile's own
-  segments offline). A glass maker, for example, sells to mirror shops, food and beverage, automotive, furniture and
-  construction.
-- Searches gold, silver and bronze, ranking by keyword hits, home country first, then the target countries, then contact
-  completeness.
-- Scores each candidate for product fit and location; with an LLM it also gives competitors and consumer shops a fit of 0.
-- Fills a 50% gold / 25% silver / 25% bronze quota, borrowing from other levels when one runs short.
+- Expands the profile into 5 to 8 downstream buyer industries and English + Arabic keywords (LLM, or the profile's own segments offline).
+- Embeds the search query with `SovereignEG/embeddinggemma-300m` (`768` dims) and runs hybrid RAG retrieval (`pgvector` cosine similarity + SQL keyword/location fallback) exclusively on `gold.companies` (`POSTGRES_DSN`).
+- Scores candidates for semantic/product fit and location; with an LLM it filters out competitors and consumer shops, and outputs deduplicated, category-diverse `golden` leads with explanations and `source_urls`.
+- Index or incrementally update `gold.companies` embeddings with `python -m shared.db.index_gold_vectors`.
 
 **Output.** `LeadMatchResponse`: leads with company data, `source_urls`, `explanation`, and `fields_for_agent3` (the
 missing fields for enrichment).

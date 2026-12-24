@@ -14,6 +14,7 @@ from agents.identifier.prompts import (
     CATEGORY_EXPANSION_PROMPT,
 )
 from shared.db.duckdb_repository import COUNTRY_NAME_TO_CODE, normalize_country_codes
+from shared.embeddings.sovereign_embedder import SovereignEmbedder, build_search_query
 from shared.schemas.lead_schemas import (
     LeadMatchResponse,
     LeadRecord,
@@ -65,10 +66,7 @@ def _country_region(country: str | None) -> str | None:
 
 
 def _compute_tier_quotas(total: int) -> dict[LeadTier, int]:
-    golden = round(total * 0.50)
-    bronze = round(total * 0.25)
-    silver = total - golden - bronze
-    return {"golden": golden, "bronze": bronze, "silver": silver}
+    return {"golden": total}
 
 
 def _detect_fields_for_agent3(lead: LeadRecord) -> list[str]:
@@ -97,21 +95,35 @@ class _ScoredLead:
 
 
 class LeadMatcherAgent:
-    """Agent 2: Matches a CompanyProfile to 50% Golden / 25% Bronze / 25% Silver leads."""
+    """Agent 2: Retrieves matching leads from `gold.companies` via PostgreSQL + RAG embeddings."""
 
-    TIER_ORDER: tuple[LeadTier, ...] = ("golden", "bronze", "silver")
+    TIER_ORDER: tuple[LeadTier, ...] = ("golden",)
 
     def __init__(
         self,
         repository: Any,
         model: str | None = None,
         api_key: str | None = None,
-        batch_size: int = 20,
+        batch_size: int = 10,
+        embedder: SovereignEmbedder | None = None,
+        base_url: str | None = None,
     ):
         self.repository = repository
         self.model = model or os.getenv("LEADS_MODEL") or os.getenv("PROFILE_MODEL", "openrouter/free")
-        self.api_key = api_key if api_key is not None else os.getenv("OPENROUTER_API_KEY", "")
+        self.base_url = (
+            base_url
+            or os.getenv("LEADS_BASE_URL")
+            or os.getenv("OPENROUTER_BASE_URL")
+            or "https://openrouter.ai/api/v1"
+        )
+        if api_key is not None:
+            self.api_key = api_key
+        elif "sovereigneg.com" in self.base_url.lower():
+            self.api_key = os.getenv("SOVEREIGNEG_API_KEY") or os.getenv("OPENROUTER_API_KEY", "")
+        else:
+            self.api_key = os.getenv("OPENROUTER_API_KEY", "")
         self.batch_size = batch_size
+        self.embedder = embedder
         self._client: AsyncOpenAI | None = None
 
     def _get_client(self) -> AsyncOpenAI | None:
@@ -120,10 +132,15 @@ class LeadMatcherAgent:
         if self._client is None:
             self._client = AsyncOpenAI(
                 api_key=self.api_key,
-                base_url=os.getenv("OPENROUTER_BASE_URL") or "https://openrouter.ai/api/v1",
+                base_url=self.base_url,
                 timeout=30.0,
             )
         return self._client
+
+    def _extra_body_kwargs(self) -> dict[str, Any]:
+        if "openrouter" in self.base_url.lower():
+            return {"extra_body": {"reasoning": {"enabled": False}}}
+        return {}
 
     async def match(
         self,
@@ -131,17 +148,38 @@ class LeadMatcherAgent:
         total_leads: int = 1000,
         use_llm: bool = True,
     ) -> LeadMatchResponse:
-        target_categories, keywords, priority_keywords, target_countries = (
+        target_categories, keywords, priority_keywords, target_countries, rag_query = (
             await self._expand_profile(profile, use_llm=use_llm)
         )
         quotas = _compute_tier_quotas(total_leads)
         self_name_norm = profile.company_name.strip().lower()
 
         shortlists_by_tier: dict[LeadTier, list[_ScoredLead]] = {}
+        query_embedding: list[float] | None = None
+        if self.embedder is not None and self.embedder.is_configured():
+            search_query = rag_query or build_search_query(profile, target_categories, priority_keywords)
+            try:
+                query_embedding = await self.embedder.embed_query(search_query)
+            except Exception as exc:
+                logger.warning("Query embedding failed, falling back to SQL keyword search: %s", exc)
+
         for tier in self.TIER_ORDER:
-            shortlist_limit = max(quotas[tier] * 2, quotas[tier] + 10)
-            if hasattr(self.repository, "search_candidates"):
-                candidates = await asyncio.to_thread(
+            shortlist_limit = max(quotas[tier] + 10, int(quotas[tier] * 1.5))
+            if hasattr(self.repository, "search_gold_rag"):
+                rag_hits = await asyncio.to_thread(
+                    self.repository.search_gold_rag,
+                    query_embedding=query_embedding,
+                    keywords=keywords | _tokenize(" ".join(target_categories)),
+                    countries=target_countries,
+                    home_country=profile.country or "",
+                    exclude_company_name=profile.company_name,
+                    limit=max(shortlist_limit * 2, 60),
+                    priority_keywords=priority_keywords,
+                    business_model=profile.business_model,
+                )
+                candidates_with_sim = rag_hits
+            elif hasattr(self.repository, "search_candidates"):
+                raw_candidates = await asyncio.to_thread(
                     self.repository.search_candidates,
                     tier=tier,
                     keywords=keywords | _tokenize(" ".join(target_categories)),
@@ -152,13 +190,15 @@ class LeadMatcherAgent:
                     priority_keywords=priority_keywords,
                     business_model=profile.business_model,
                 )
+                candidates_with_sim = [(c, 0.0) for c in raw_candidates]
             else:
-                candidates = await asyncio.to_thread(self.repository.get_by_tier, tier)
+                raw_candidates = await asyncio.to_thread(self.repository.get_by_tier, tier)
+                candidates_with_sim = [(c, 0.0) for c in raw_candidates]
 
             # Enforce self-exclusion across all repository implementations.
-            candidates = [
-                lead
-                for lead in candidates
+            candidates_with_sim = [
+                (lead, sim)
+                for lead, sim in candidates_with_sim
                 if lead.company_name.strip().lower() != self_name_norm
             ]
 
@@ -169,15 +209,16 @@ class LeadMatcherAgent:
                     target_categories=target_categories,
                     keywords=keywords,
                     target_countries=target_countries,
+                    semantic_sim=sim,
                 )
-                for lead in candidates
+                for lead, sim in candidates_with_sim
             ]
             pre_scored.sort(key=lambda item: item.overall_score, reverse=True)
             shortlists_by_tier[tier] = pre_scored[:shortlist_limit]
 
         scored_by_tier: dict[LeadTier, list[_ScoredLead]] = {}
         if use_llm and self._get_client() is not None:
-            shared_semaphore = asyncio.Semaphore(1)
+            shared_semaphore = asyncio.Semaphore(4)
             refined_lists = await asyncio.gather(
                 *(
                     self._llm_refine_matches(
@@ -208,7 +249,7 @@ class LeadMatcherAgent:
 
     async def _expand_profile(
         self, profile: CompanyProfile, use_llm: bool
-    ) -> tuple[list[str], set[str], list[str], set[str]]:
+    ) -> tuple[list[str], set[str], list[str], set[str], str]:
         base_categories: list[str] = []
         for item in [
             *profile.target_buyer_segments,
@@ -240,6 +281,7 @@ class LeadMatcherAgent:
             keywords |= _tokenize(text)
 
         llm_priority_keywords: list[str] = []
+        rag_query = ""
         client = self._get_client() if use_llm else None
         if client is not None:
             for attempt in range(2):
@@ -252,7 +294,7 @@ class LeadMatcherAgent:
                         ],
                         temperature=0.2,
                         max_tokens=1200,
-                        extra_body={"reasoning": {"enabled": False}},
+                        **self._extra_body_kwargs(),
                     )
                     content = resp.choices[0].message.content or ""
                     parsed = self._parse_json(content)
@@ -281,6 +323,8 @@ class LeadMatcherAgent:
                     for ctry in parsed.get("target_countries", []):
                         if isinstance(ctry, str) and ctry.strip():
                             target_countries.add(ctry.strip().lower())
+                    if isinstance(parsed.get("rag_query"), str) and parsed["rag_query"].strip():
+                        rag_query = parsed["rag_query"].strip()
                     break
                 except Exception as exc:
                     if attempt == 0:
@@ -300,7 +344,7 @@ class LeadMatcherAgent:
                 if tok not in priority_keywords:
                     priority_keywords.append(tok)
 
-        return base_categories, keywords, priority_keywords, target_countries
+        return base_categories, keywords, priority_keywords, target_countries, rag_query
 
     def _deterministic_score(
         self,
@@ -309,6 +353,7 @@ class LeadMatcherAgent:
         target_categories: list[str],
         keywords: set[str],
         target_countries: set[str],
+        semantic_sim: float = 0.0,
     ) -> _ScoredLead:
         lead_text = " ".join(
             [
@@ -341,7 +386,11 @@ class LeadMatcherAgent:
             + min(kw_overlap, 5) * 0.06
             + min(len(matched_signals), 2) * 0.08
         )
-        fit_score = round(min(1.0, raw_fit), 3)
+        kw_fit_score = round(min(1.0, raw_fit), 3)
+        if semantic_sim > 0.0:
+            fit_score = round(max(kw_fit_score, 0.55 * semantic_sim + 0.45 * kw_fit_score), 3)
+        else:
+            fit_score = kw_fit_score
 
         # Location & country score (handles both full names like 'Egypt' and ISO codes like 'EG')
         lead_country_raw = lead.country.strip().lower()
@@ -441,21 +490,18 @@ class LeadMatcherAgent:
             for i in range(0, len(candidates), self.batch_size)
         ]
         if semaphore is None:
-            semaphore = asyncio.Semaphore(1)
+            semaphore = asyncio.Semaphore(4)
 
         async def _score_batch(batch: list[_ScoredLead]) -> list[dict[str, Any]]:
             batch_payload = [
                 {
                     "id": item.matched.id,
-                    "tier": item.matched.tier,
                     "company_name": item.matched.company_name,
                     "category": item.matched.category,
-                    "subcategories": item.matched.subcategories,
                     "country": item.matched.country,
                     "location": item.matched.location,
-                    "description": item.matched.description,
-                    "buying_signals": item.matched.buying_signals,
-                    "missing_fields": item.matched.fields_for_agent3,
+                    "description": (item.matched.description or "")[:300] or None,
+                    "buying_signals": item.matched.buying_signals[:2],
                 }
                 for item in batch
             ]
@@ -474,8 +520,9 @@ class LeadMatcherAgent:
                                 },
                             ],
                             temperature=0.2,
-                            max_tokens=2000,
-                            extra_body={"reasoning": {"enabled": False}},
+                            max_tokens=1600,
+                            response_format={"type": "json_object"},
+                            **self._extra_body_kwargs(),
                         )
                         parsed = self._parse_json(resp.choices[0].message.content or "")
                         if isinstance(parsed, dict) and isinstance(parsed.get("results"), list):
@@ -509,7 +556,10 @@ class LeadMatcherAgent:
                 updated.append(item)
                 continue
 
-            fit_score = self._clamp_score(llm_row.get("fit_score"), item.fit_score)
+            if llm_row.get("is_competitor") is True:
+                fit_score = 0.0
+            else:
+                fit_score = self._clamp_score(llm_row.get("fit_score"), item.fit_score)
             loc_score = self._clamp_score(llm_row.get("location_score"), item.location_score)
             overall = round(0.68 * fit_score + 0.32 * loc_score, 3)
             explanation = str(llm_row.get("explanation") or item.matched.explanation).strip()
@@ -542,7 +592,7 @@ class LeadMatcherAgent:
         selected: list[_ScoredLead] = []
         selected_ids: set[str] = set()
         selected_names: set[str] = set()
-        breakdown = {"golden": 0, "bronze": 0, "silver": 0}
+        breakdown = {"golden": 0}
 
         def _add(item: _ScoredLead) -> bool:
             norm_name = item.matched.company_name.strip().lower()
@@ -554,13 +604,13 @@ class LeadMatcherAgent:
             breakdown[item.matched.tier] += 1
             return True
 
-        # Pass 1: fill each tier up to its exact 50/25/25 quota using only positive-fit leads.
+        # Pass 1: fill each tier up to its quota using only genuinely relevant leads (fit_score >= 0.25).
         for tier in self.TIER_ORDER:
             quota = quotas[tier]
             positive_candidates = [
                 c
                 for c in scored_by_tier[tier]
-                if c.fit_score > 0.0
+                if c.fit_score >= 0.25
                 and c.matched.id not in selected_ids
                 and c.matched.company_name.strip().lower() not in selected_names
             ]
@@ -570,22 +620,14 @@ class LeadMatcherAgent:
             for item in picked:
                 _add(item)
 
-        # Pass 2a: backfill remaining slots from positive-fit leads across tiers.
+        # Pass 2: backfill any remaining slots from relevant leads across tiers (never return fit_score < 0.25 noise).
         if len(selected) < total_leads:
             for tier in self.TIER_ORDER:
                 for item in scored_by_tier[tier]:
                     if len(selected) >= total_leads:
                         break
-                    if item.fit_score > 0.0:
+                    if item.fit_score >= 0.25:
                         _add(item)
-
-        # Pass 2b: last-resort backfill with zero-fit leads only if positive-fit pool is exhausted.
-        if len(selected) < total_leads:
-            for tier in self.TIER_ORDER:
-                for item in scored_by_tier[tier]:
-                    if len(selected) >= total_leads:
-                        break
-                    _add(item)
 
         # Interleave final selection round-robin across categories so top results show variety.
         selected = self._pick_diverse_for_tier(

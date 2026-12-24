@@ -19,9 +19,15 @@ class Settings(BaseSettings):
     profiler_output_dir: str = "output"
     openrouter_api_key: SecretStr = SecretStr("")
     profile_model: str = "openrouter/free" 
-    leads_model: str = "openrouter/free"
+    leads_model: str = "gpt-4o-mini"
+    leads_base_url: str = "https://backend.sovereigneg.com/v1"
     leads_db_path: str = "data/jusoor_levels.duckdb"
-    scrapling_internal_requests: int = 3
+    postgres_dsn: str = ""
+    sovereigneg_api_key: SecretStr = SecretStr("")
+    sovereigneg_base_url: str = "https://backend.sovereigneg.com/v1"
+    embedding_model: str = "SovereignEG/embeddinggemma-300m"
+    embedding_dims: int = 768
+    scrapling_internal_requests: int = 1
     max_pages: int = 12
     timeout: int = 20
     max_response_bytes: int = 2_000_000

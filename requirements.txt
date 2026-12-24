@@ -7,4 +7,6 @@ fastapi
 uvicorn
 duckdb
 psycopg[binary]
+pgvector
+psycopg[binary]
 pyyaml
