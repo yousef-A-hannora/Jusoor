@@ -3,7 +3,7 @@
 The Enricher fills missing fields on Silver and Bronze company records using public web sources, and only writes values it can trace back to a source page. It runs on its own schedule, separate from the client workflow, and promotes records up the data tiers (`bronze → silver → gold`) as it fills their gaps.
 
 > [!NOTE]
-> This agent is a **deterministic pipeline that uses specialized tools**, not a free-form autonomous agent. Code sets the order of steps, the rate limits, the safety rules and the database writes. The LLM is called only for bounded tasks: picking between candidate pages, extracting prose fields from text it has already fetched, and grading evaluations.
+> Code controls discovery, rate limits, evidence checks and database writes. The LLM handles candidate selection, extraction from collected evidence and evaluation grading. The queue worker, Bronze sampler and `eval` use the fixed-order pipeline. The [Gold benchmark](#adaptive-workflow-pilot) also supports an opt-in adaptive planner.
 
 ---
 
@@ -50,7 +50,7 @@ flowchart LR
 | Field | Sources it tries |
 |---|---|
 | `website`, `domain` | Official site found by search, or a link on the company's Facebook page. **Never** a directory or listing site. |
-| `phone`, `email` | Official site structured data (`tel:`, `mailto:`, JSON-LD), Facebook page, search result snippets |
+| `phone`, `email` | Official site structured data (`tel:`, `mailto:`, JSON-LD, WhatsApp links), Facebook page, search result snippets |
 | `description`, `industry` | Official site metadata, then LLM extraction from fetched text, Facebook page, or snippets |
 | `city`, `address` | Official site structured data, Facebook page, map and directory snippets |
 
@@ -64,7 +64,7 @@ flowchart LR
 
 ## How it works
 
-Each company goes through the same ordered steps. Every step adds what it finds to a shared context, so later steps search with more information than the original record had.
+The default pipeline follows the steps below. Each step passes its findings on to later steps.
 
 ```mermaid
 flowchart TD
@@ -98,10 +98,10 @@ flowchart TD
    - **B — evidence snippets:** directories, maps and listings that mention the company. Used for phone, address and description, but **never** written as `website` or `domain`.
    - **C — Facebook candidates:** kept even when the script differs (Arabic name, Latin page title), so the LLM judge can match transliterations such as `طبلة و ارجيلة` and `Tabla.Argileh`.
 4. **Follow bilingual aliases.** If a snippet pairs a Latin name with the Arabic one (for example `Tabla w Argileh طبلة وارجيلة`), run one more query with the Latin alias.
-5. **Fetch and verify the official site.** Read structured data (JSON-LD, OpenGraph, `tel:`, `mailto:`) and up to two unique about/contact pages. A known website must show at least one content signal (name, city, phone or industry); a domain match alone is not enough. Pages in unexpected scripts (Vietnamese, Cyrillic, CJK, Hangul, Thai) are treated as expired or repurposed domains.
+5. **Fetch and verify the official site.** Read structured data and up to two unique about/contact pages with the default page budget. If JSON-LD and `tel:` provide no phone, the fetcher also checks `wa.me/<number>` and `api.whatsapp.com/send?phone=<number>` links for an international number. A known website needs a content signal such as the name, city, phone or industry in addition to its domain. Unexpected scripts in company content can flag an expired or repurposed domain.
 6. **Merge snippet contacts.** Parse up to five relevant snippets separately. Keep verified site contacts first and reject phone-country conflicts before deciding whether to search Facebook.
 7. **Facebook fallback.** General, alias and social queries share one limit per lead, including cache hits. Reuse strong candidates and judge ambiguous matches at most once. Skip social lookup for optional gaps alone. With a contact already available, use existing evidence for classification when a site has at least 200 characters or two snippets have at least 80 characters each.
-8. **Reverse chaining.** Check the country and identity of a new site discovered through Facebook before using its structured data.
+8. **Reverse chaining.** The default Facebook HTTP fetch reads structured contacts and links labeled “Website” or “Official website,” including their Arabic equivalents. It unwraps Facebook link redirects when reading those links. Check the country and identity of a new site discovered through Facebook before using its structured data.
 9. **Consolidated extraction.** Share 3,600 characters across numbered sources. Request missing non-site fields at most once per company. Verify each quote against the cited source and require literal contact evidence.
 10. **Finish.** Compute the new tier and status (`enriched`, `partial`, `ambiguous`, `not_found`) and hand the result to the writer.
 
@@ -158,7 +158,7 @@ An accepted Facebook page or a successful snippet extraction raises the score to
 
 | Method | Score |
 |---|---|
-| `structured` (JSON-LD, `tel:`, `mailto:`) | 0.88 |
+| `structured` (JSON-LD, `tel:`, `mailto:`, WhatsApp links) | 0.88 |
 | `social` (regex on Facebook text) | 0.82 |
 | `search_snippets` (regex on snippets) | 0.80 |
 | `search` (website/domain) | same as `identity_confidence` |
@@ -166,17 +166,16 @@ An accepted Facebook page or a successful snippet extraction raises the score to
 
 ## Quick start
 
-**Requirements:** Python (see `pyproject.toml`), Docker for SearXNG, and an OpenAI-compatible API key (Groq or OpenRouter) for the LLM steps.
+Use Python 3.14 or newer and a SearXNG endpoint. The Docker Compose example below starts the collector's local SearXNG service. A SovereignEG, OpenRouter or Groq key enables the LLM steps.
 
 ```powershell
-# 1. Dependencies (from the repository root)
-pip install -r requirements.txt
-pip install "scrapling[fetchers]" rapidfuzz pydantic-settings
-scrapling install                      # browser binaries for StealthyFetcher
+# 1. Dependencies (from the repository root, in an activated virtual environment)
+python -m pip install -r requirements.txt requests
 
 # 2. SearXNG (from agents/collector)
 cd agents\collector
-Copy-Item deploy\.env.example deploy\.env   # set POSTGRES_PASSWORD and SEARXNG_SECRET
+if (-not (Test-Path deploy\.env)) { Copy-Item deploy\.env.example deploy\.env }
+# Set POSTGRES_PASSWORD and SEARXNG_SECRET in deploy\.env
 docker compose -f deploy\docker-compose.yml --env-file deploy\.env up -d searxng
 cd ..\..
 
@@ -184,10 +183,10 @@ cd ..\..
 #    SOVEREIGNEG_API_KEY=...   or   GROQ_API_KEY=...   or   OPENROUTER_API_KEY=...
 
 # 4. Try it on 7 random Bronze records (read-only, nothing is written to the database)
-py -m agents.enricher.enrich_sample
+python -m agents.enricher.enrich_sample
 ```
 
-The sample command needs the DuckDB snapshot at `data/jusoor_levels.duckdb`. It opens the file read-only.
+The sample command opens `data/jusoor_levels.duckdb` read-only and writes `data/enricher/bronze_random_sample.json` by default. Use `--duckdb` to select a different snapshot and `--out` to select a different report path. For the optional Facebook browser fetcher, run `scrapling install` and set `USE_STEALTHY_SOCIAL=true`.
 
 ## Configuration
 
@@ -202,6 +201,7 @@ Settings are read from the repository `.env` file (`agents/enricher/config.py`).
 | `MAX_QUERIES_PER_LEAD` | `4` | Shared query budget including Facebook and aliases |
 | `ENRICHER_CACHE_TTL_SECONDS` | `86400` | Lifetime of extraction and Facebook judge results. Set to zero to bypass this cache. |
 | `REQUEST_TIMEOUT` | `15` | HTTP timeout in seconds |
+| `MAX_RESPONSE_BYTES` | `1500000` | Maximum website response size in bytes |
 | `SITE_DELAY_SECONDS` | `2.0` | Minimum gap between requests to the same site |
 | `MAX_PAGES_PER_SITE` | `3` | Home page plus about/contact pages |
 | `USE_STEALTHY_SOCIAL` | `false` | Use Scrapling `StealthyFetcher` for Facebook pages |
@@ -213,7 +213,7 @@ Settings are read from the repository `.env` file (`agents/enricher/config.py`).
 | `OPENROUTER_API_KEY` | empty | Second priority |
 | `GROQ_API_KEY` | empty | Third priority |
 | `ENRICHER_BASE_URL` | provider default | Override the API base URL |
-| `ENRICHER_MODEL` | `openrouter/free` | Model name. With only a Groq key and the default value, `qwen/qwen3.8-27b` is used. |
+| `ENRICHER_MODEL` | `openrouter/free` | Model name for OpenRouter or Groq. When using Groq, set this explicitly to a Groq model ID. |
 | `WORKER_CONCURRENCY` | `2` | Maximum active company jobs per queue worker process. Set to 1 for sequential execution. |
 | `WORKER_POLL_SECONDS` | `2.0` | Wait time when the queue is empty |
 | `MAX_ATTEMPTS` | `3` | Retries before a job is marked `failed` |
@@ -226,20 +226,22 @@ The sample report includes per-record and aggregate `llm_usage` counts for judge
 
 Both `run` and `run-once` use the configured thread limit. Each claim is limited to free slots. The continuous worker refills available slots and accepts `--batch-size` to cap each claim. For `run-once`, `--limit` caps the total number of jobs claimed across the run. A shutdown signal stops new claims and lets current jobs finish.
 
-Different sites can load concurrently. Within one process, same-domain page fetches, Facebook page access, search pacing and provider calls each have their own shared controls. Only one provider request runs at a time. Website sessions and token counters are isolated per thread. Separate processes have independent limits. The sampling and Gold evaluation commands remain sequential.
+Different sites can load concurrently. Within one process, same-domain page fetches, Facebook page access, search pacing and provider calls each have their own shared controls. Only one provider request runs at a time. Website sessions and token counters are isolated per thread. Separate processes have independent limits. The sampler and `eval` run sequentially. `gold_benchmark` enriches records concurrently and grades them sequentially.
 
 ## Commands
 
 | Command | What it does | Writes to DB |
 |---|---|---|
 | `py -m agents.enricher.enrich_sample` | Enrich 7 random Bronze records not sampled before (use `--limit N` to change), save a JSON report | No |
-| `py -m agents.enricher.enrich_sample --seed 42` | Reproduce a specific batch | No |
-| `py -m agents.enricher.enrich_sample --reset-seen` | Clear the sampled-records history | No |
+| `py -m agents.enricher.enrich_sample --seed 42` | Sample by seed with the seen-ID filter disabled | No |
+| `py -m agents.enricher.enrich_sample --reset-seen` | Start a fresh random sample and replace the sampled-records history | No |
 | `py -m agents.enricher eval-snapshot --size 100` | Freeze a Gold sample balanced across EG, SA, AE and KW | No |
 | `py -m agents.enricher eval --mode silver --limit 10` | Hold-out evaluation (see [Evaluation](#evaluation)) | No |
+| `py -m agents.enricher.gold_benchmark --out data/enricher/gold_run` | Run resumable masked Gold enrichment and grading. Add `--adaptive` for the pilot. | No |
+| `py -m agents.enricher.gold_report data/enricher/gold_run` | Generate a summary and audit CSV from local checkpoints | No |
 | `py -m agents.enricher init` | Create the `enrich.*` tables | Schema only |
 | `py -m agents.enricher seed --tier silver --limit 100` | Queue Silver or Bronze records | Queue only |
-| `py -m agents.enricher run-once --limit 5` | Process one batch from the queue | Yes |
+| `py -m agents.enricher run-once --limit 5` | Claim up to five jobs across the run | Yes |
 | `py -m agents.enricher run` | Run continuously; stops cleanly on Ctrl+C | Yes |
 | `py -m agents.enricher stats` | Queue counts and open conflicts | No |
 
@@ -277,8 +279,8 @@ Different sites can load concurrently. Within one process, same-domain page fetc
 
 `PostgresWriter` (`tools/writer.py`) applies three rules in one transaction:
 
-1. **Fill empty fields only.** Each column is updated with `COALESCE(existing, new)`, so an existing value is never replaced.
-2. **Record the source.** A row is added to `analytics.company_sources` with `source = 'agent4_enrichment'`.
+1. **Fill SQL `NULL` fields.** Each column is updated with `COALESCE(existing, new)`, which preserves every non-NULL value, including empty strings.
+2. **Record the source.** The writer inserts the first filled field's URL in `analytics.company_sources` with `source = 'agent4_enrichment'`. Repeated inserts for the same run and company are deduplicated.
 3. **Keep disagreements for review.** When a found value differs from an existing one, it goes to `enrich.conflicts` instead of the company row.
 
 `data_level` is recalculated in the same `UPDATE`, so a record moves between the `gold`, `silver` and `bronze` views as soon as the transaction commits.
@@ -290,31 +292,34 @@ Different sites can load concurrently. Within one process, same-domain page fetc
 
 ### Adaptive workflow pilot
 
-The original pipeline remains the default. To run the adaptive pilot on the first ten frozen Gold records and score its checkpoints, use
+The adaptive planner picks one action at a time and reassesses the company's missing fields and collected evidence after each action. To run it on the first ten frozen Gold records, use a fresh output directory.
 
 ```powershell
-py -m agents.enricher.gold_benchmark --adaptive --limit 10 --out data/enricher/adaptive_v2_gold_10
-py -m agents.enricher.gold_report data/enricher/adaptive_v2_gold_10
+py -m agents.enricher.gold_benchmark --adaptive --limit 10 --out data/enricher/adaptive_gold_run
+py -m agents.enricher.gold_report data/enricher/adaptive_gold_run
 ```
 
-Each company has a separate context. A single snippet can guide the next action. To fill a contact from snippets, the same value must appear in at least two source groups. Subdomains typically count once, using a heuristic for regional suffixes. Different sites may still syndicate data. A verified site outranks a social page, which outranks snippet evidence. The planner withholds equally supported conflicting values and records the conflict.
+Each company has a separate context. A single snippet can guide discovery. To fill a snippet-only contact, the same value must appear in at least two source groups. Subdomains typically count once, using a heuristic for regional suffixes. Different sites may still syndicate data. The planner generally prefers a verified site, then an accepted Facebook page, then corroborated snippets. Corroboration can put a phone from a site or social page ahead of a competing number seen on a single page. Secondary numbers on a page need corroboration, and equally supported conflicts are recorded and withheld.
 
 The planner ranks website candidates by known domain, social link, independently observed email domain and brand match. It checks identity after redirects. These checks can miss legitimate domains with unrelated brand names. It reuses strong Facebook candidates and avoids broadening a query when useful evidence already exists.
 
-The first semantic extraction may guide discovery. One additional extraction is allowed when a contact is available, industry or description is still missing, and a newly collected site or social page has at least 100 characters of fresh evidence. The second call receives only new pages and missing promotion fields. Aliases, general queries, reverse contact searches and Facebook share the query allowance.
+With no accepted contact, the planner can search for phone or WhatsApp evidence in Arabic or English. It can also issue a targeted official-site search and use the last query allowance for Facebook contact discovery. Aliases, general queries, reverse contact searches and Facebook share the query allowance.
 
-Each numeric checkpoint includes an `action_trace` with decisions, targets, fields added and evidence URLs. Checkpoint directories contain contact data. Reusing a directory skips completed records, even after code changes. Use a fresh directory for each revision.
+The first LLM extraction requests missing city, address, industry and description fields. When a contact is available and industry or description is still missing, the planner allows one follow-up using newly collected site or social pages with at least 100 characters of fresh evidence.
+
+Each numeric checkpoint includes an `action_trace` with the action, reason, target, fields added and URLs behind the discovery hints.
 
 ### Masked Gold cost benchmark
 
 The following commands run Bronze-hard enrichment on the frozen sample, grade industry and description separately from enrichment, then produce `summary.json` and a per-company `audit.csv`. The first command uses live services and may incur charges. The second reads local results only.
 
 ```powershell
-py -m agents.enricher.gold_benchmark --out data/enricher/gold_benchmark_100
-py -m agents.enricher.gold_report data/enricher/gold_benchmark_100
+py -m agents.enricher eval-snapshot --size 100
+py -m agents.enricher.gold_benchmark --out data/enricher/gold_run
+py -m agents.enricher.gold_report data/enricher/gold_run
 ```
 
-Use a fresh output directory for an independent measurement. Each directory contains a copy of the reference data, its own search cache and resumable per-company checkpoints. Treat it as sensitive contact data. Exact reruns in the same directory skip completed checkpoints. The benchmark disables evidence caching, strips company keys and source URLs, retains city and address, and requests only fields present in the reference. It runs the configured worker count with one shared provider session.
+Both benchmark modes require `SOVEREIGNEG_API_KEY` and `SOVEREIGNEG_MODEL=SovereignEG/Qwen4-35B-A3B` (the default model). Use `--snapshot` for a different frozen sample. Use a fresh output directory to measure a new revision, since a matching manifest lets the benchmark skip existing checkpoints even after code changes. Each directory contains reference data, its own search cache and per-company checkpoints. Treat it as sensitive contact data. The benchmark disables evidence caching, strips company keys and source URLs, retains city and address, and requests only fields present in the reference. It runs the configured worker count with one shared provider session.
 
 A verified Silver promotion requires a normalized phone or email match and a matching industry. Gold also requires a matching description. The same model grades industry and description for semantic equivalence after enrichment. This measures agreement with the snapshot. Alternative contacts may be valid. Field precision uses graded predictions as the denominator. Recall uses all masked values. Rows failing the original Gold criteria are excluded from accuracy and promotion counts, while their tokens remain in the cost numerator.
 
@@ -343,7 +348,11 @@ Reports go to `data/enricher/eval/eval_<mode>.json` and `.md`.
 ## Measured results
 
 > [!WARNING]
-> These numbers come from small samples (10 records each) during development. Treat them as indications, not benchmarks. Run `eval` on a larger snapshot before relying on them.
+> These are historical development runs. The hold-out and random Bronze samples are small. The masked Gold cost benchmark measures agreement with the frozen snapshot under the verification rules above.
+
+**Masked Gold cost benchmark**
+
+The saved 100-record run had 99 eligible references. The enricher promoted 79 of those records, and 19 met the verified Gold criteria. That gives a verified yield of 19.2% across eligible records and a promotion precision of 24.1% across predicted promotions.
 
 **Gold hold-out evaluation**
 
@@ -366,7 +375,7 @@ Earlier runs on the same seed reached a higher fill rate (65%), but manual revie
 
 ## Known limitations
 
-- **Small evaluation samples.** All results above come from 10-record runs.
+- **Adaptive pilot gaps.** The adaptive tests for rejecting all fields from a geographically conflicting source and saving a verified Facebook profile as a website fallback are currently failing.
 - **Directory list is maintained by hand.** New aggregators appear in results and need to be added to `DIRECTORY_HOSTS`.
 - **Sparse records stay hard.** Records with only a generic name and a country (for example `Mail Garden`, AE) often end as `ambiguous`.
 - **LLM JSON mode can fail.** Some providers return `400 Failed to validate JSON`. The result includes an `llm_error` note and the failed step is skipped.
@@ -381,11 +390,16 @@ agents/enricher/
 ├── __main__.py         CLI: eval-snapshot, eval, init, seed, run-once, run, stats
 ├── config.py           Settings from .env
 ├── pipeline.py         Step order, buckets, directory filter, chaining, safeguards
+├── adaptive.py         Opt-in pipeline used by the masked Gold pilot
+├── planner.py          Adaptive action selection and follow-up extraction gate
+├── context.py          Adaptive observations, contact corroboration and conflicts
 ├── identity.py         Relevance filter, two-key identity check, LLM judge
 ├── extractor.py        Compact prompts, LLM extraction, verbatim checks
 ├── queue.py            PostgreSQL enrich.jobs queue (FOR UPDATE SKIP LOCKED)
 ├── worker.py           Continuous loop with retries and clean shutdown
 ├── eval.py             Gold hold-out benchmark and LLM description judge
+├── gold_benchmark.py   Resumable masked Gold enrichment and grading
+├── gold_report.py      Offline summary and per-company audit
 ├── enrich_sample.py    Random Bronze sampler with JSON report
 ├── PLAN.md             Original design and build notes
 └── tools/
@@ -406,7 +420,7 @@ The enricher stores verified field responses and selected candidate IDs in `evid
 Search and website fetching use separate HTTP connection pools. The connection reuse test runs a temporary loopback server and requires local network access.
 
 ```powershell
-py -m pytest tests/test_enricher.py tests/test_enricher_profile.py tests/test_enricher_budget.py tests/test_enricher_worker.py -v --durations=10
+py -m pytest tests/test_enricher.py tests/test_enricher_profile.py tests/test_enricher_budget.py tests/test_enricher_worker.py tests/test_enricher_adaptive.py tests/test_enricher_gold_report.py -v --durations=10
 ```
 
 The suite runs offline with fake search, fetch and social tools. It covers normalization, identity checks, structured extraction and verbatim gates, the circuit breaker, the Facebook fast path and judge, progressive chaining, the evidence pool, and masked Gold scoring. One test reads the DuckDB snapshot if it is present and skips otherwise.
