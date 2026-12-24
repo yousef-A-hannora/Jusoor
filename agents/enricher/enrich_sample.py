@@ -1,8 +1,12 @@
 """Sample random Bronze records from DuckDB (read-only), enrich them, and save a JSON report."""
 
 import argparse
+import functools
 import json
+import math
 import random
+import statistics
+import time
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -75,6 +79,52 @@ def sample_bronze_records(
     return chosen_seed, [dict(zip(COLUMNS, row)) for row in rows]
 
 
+def _wrap_timer(obj: Any, attr: str, stage: str, bucket: dict[str, dict[str, float]]) -> None:
+    """Track exclusive time for synchronous stages, including calls that raise."""
+    orig = getattr(obj, attr, None)
+    if orig is None or not callable(orig):
+        return
+
+    @functools.wraps(orig)
+    def timed(*args: Any, **kwargs: Any) -> Any:
+        before = sum(entry["seconds"] for entry in bucket.values())
+        t0 = time.monotonic()
+        try:
+            return orig(*args, **kwargs)
+        finally:
+            dt = time.monotonic() - t0
+            # Facebook lookup can call the instrumented fetcher internally.
+            nested = sum(entry["seconds"] for entry in bucket.values()) - before
+            entry = bucket.setdefault(stage, {"seconds": 0.0, "calls": 0})
+            entry["seconds"] += max(0.0, dt - nested)
+            entry["calls"] += 1
+
+    setattr(obj, attr, timed)
+
+
+def _format_timing(bucket: dict[str, dict[str, float]], total_seconds: float) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    accounted = 0.0
+    for stage, data in sorted(bucket.items(), key=lambda kv: kv[1]["seconds"], reverse=True):
+        secs = round(data["seconds"], 3)
+        accounted += data["seconds"]
+        out[stage] = {
+            "seconds": secs,
+            "calls": int(data["calls"]),
+            "mean_ms": round(1000 * data["seconds"] / data["calls"], 2) if data["calls"] else 0.0,
+            "pct": round((data["seconds"] / total_seconds) * 100.0, 1) if total_seconds > 0 else 0.0,
+        }
+    other = max(0.0, total_seconds - accounted)
+    if other >= 0.005:
+        out["other"] = {
+            "seconds": round(other, 3),
+            "calls": 0,
+            "mean_ms": None,
+            "pct": round((other / total_seconds) * 100.0, 1) if total_seconds > 0 else 0.0,
+        }
+    return out
+
+
 def enrich_random_bronze(
     *,
     duckdb_path: str | Path,
@@ -84,15 +134,26 @@ def enrich_random_bronze(
     seen_path: str | Path = "data/enricher/seen_bronze_ids.json",
     reset_seen: bool = False,
 ) -> dict[str, Any]:
+    run_t0 = time.monotonic()
     sp = Path(seen_path)
     seen_ids = set() if reset_seen else _load_seen_ids(sp)
     # Only exclude previously seen IDs when picking a fresh random batch (no explicit --seed)
     exclude = seen_ids if seed is None else None
+    sample_t0 = time.monotonic()
     chosen_seed, records = sample_bronze_records(duckdb_path, limit=limit, seed=seed, exclude_ids=exclude)
+    sampling_seconds = round(time.monotonic() - sample_t0, 3)
     if seed is None:
         seen_ids.update(int(r["company_id"]) for r in records)
         _save_seen_ids(sp, seen_ids)
+
     pipeline = build_pipeline(dry_run=True)
+    record_bucket: dict[str, dict[str, float]] = {}
+    run_bucket: dict[str, dict[str, float]] = {}
+    _wrap_timer(pipeline.search_tool, "search", "search", record_bucket)
+    _wrap_timer(pipeline.fetcher, "fetch", "fetch", record_bucket)
+    _wrap_timer(pipeline.social_tool, "fetch_page_text", "facebook_fetch", record_bucket)
+    _wrap_timer(pipeline.social_tool, "judge_fn", "llm_judge", record_bucket)
+    _wrap_timer(pipeline.extractor, "extract", "llm_extract", record_bucket)
 
     items: list[dict[str, Any]] = []
     for idx, rec in enumerate(records, start=1):
@@ -109,7 +170,13 @@ def enrich_random_bronze(
             tier="bronze",
             dry_run=True,
         )
+        record_bucket.clear()
         res = pipeline.enrich(job)
+        for stage, data in record_bucket.items():
+            agg = run_bucket.setdefault(stage, {"seconds": 0.0, "calls": 0})
+            agg["seconds"] += data["seconds"]
+            agg["calls"] += data["calls"]
+        item_timings = _format_timing(record_bucket, res.seconds)
         promoted = res.new_level != res.previous_level
 
         item = {
@@ -124,6 +191,7 @@ def enrich_random_bronze(
             "promoted": promoted,
             "identity_confidence": res.identity_confidence,
             "seconds": res.seconds,
+            "timings": item_timings,
             "queries_used": res.queries_used,
             "pages_read": res.pages_read,
             "enriched_fields": {
@@ -139,6 +207,28 @@ def enrich_random_bronze(
             f"| filled={len(res.filled)}/{len(missing)} | {res.seconds:5.2f}s"
         )
 
+    total_wall = round(time.monotonic() - run_t0, 3)
+    secs_list = sorted(i["seconds"] for i in items)
+    enrich_seconds = round(sum(secs_list), 3)
+    # Nearest-rank percentile retains the slowest observation in small samples.
+    p95_idx = math.ceil(0.95 * len(secs_list)) - 1
+    timing_summary = {
+        "total_wall_seconds": total_wall,
+        "sampling_seconds": sampling_seconds,
+        "enrich_seconds": enrich_seconds,
+        "min_seconds": round(secs_list[0], 3) if secs_list else 0.0,
+        "median_seconds": round(statistics.median(secs_list), 3) if secs_list else 0.0,
+        "mean_seconds": round(statistics.mean(secs_list), 3) if secs_list else 0.0,
+        "p95_seconds": round(secs_list[p95_idx], 3) if secs_list else 0.0,
+        "max_seconds": round(secs_list[-1], 3) if secs_list else 0.0,
+        "est_records_per_hour": round((len(items) / enrich_seconds) * 3600, 1) if enrich_seconds > 0 else 0.0,
+        "by_stage": _format_timing(run_bucket, enrich_seconds),
+        "slowest_records": [
+            {"company_id": i["company_id"], "company_name": i["company_name"], "seconds": i["seconds"]}
+            for i in sorted(items, key=lambda x: x["seconds"], reverse=True)[:3]
+        ],
+    }
+
     status_counts = dict(Counter(i["status"] for i in items))
     total_missing = sum(len(i["missing_before"]) for i in items)
     total_filled = sum(len(i["enriched_fields"]) for i in items)
@@ -153,6 +243,7 @@ def enrich_random_bronze(
             "total_missing_before": total_missing,
             "total_fields_filled": total_filled,
             "fill_rate": round(total_filled / total_missing, 3) if total_missing else 0.0,
+            "timing": timing_summary,
         },
         "items": items,
     }
@@ -198,11 +289,24 @@ def main() -> None:
         reset_seen=args.reset_seen,
     )
     s = report["summary"]
+    t = s["timing"]
     print(
         f"\nSaved {s['total']} records (seed={s['seed']}) to {args.out}\n"
         f"Filled: {s['total_fields_filled']}/{s['total_missing_before']} ({s['fill_rate']:.1%}) | "
-        f"Promoted: {s['promoted']}/{s['total']} (gold: {s['to_gold']}, silver: {s['to_silver']})"
+        f"Promoted: {s['promoted']}/{s['total']} (gold: {s['to_gold']}, silver: {s['to_silver']})\n"
+        f"\nTiming Profile:\n"
+        f"  Wall: {t['total_wall_seconds']:.2f}s (sampling: {t['sampling_seconds']:.2f}s, enrich: {t['enrich_seconds']:.2f}s)\n"
+        f"  Per record: min={t['min_seconds']:.2f}s | p50={t['median_seconds']:.2f}s | "
+        f"mean={t['mean_seconds']:.2f}s | p95={t['p95_seconds']:.2f}s | max={t['max_seconds']:.2f}s\n"
+        f"  Est. throughput (1 worker): {t['est_records_per_hour']:.0f} records/hr\n"
+        f"  By stage:"
     )
+    for stage, st in t["by_stage"].items():
+        print(f"    - {stage:15s}: {st['seconds']:6.2f}s ({st['pct']:5.1f}%) | calls={st['calls']}")
+    if t["slowest_records"]:
+        print("  Slowest records:")
+        for sr in t["slowest_records"]:
+            print(f"    - [{sr['company_id']}] {sr['company_name'][:36]:36s} {sr['seconds']:5.2f}s")
 
 
 if __name__ == "__main__":

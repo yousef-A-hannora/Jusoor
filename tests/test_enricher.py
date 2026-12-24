@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from agents.enricher.eval import mask_record, score_item, snapshot_gold_duckdb, summarize_eval
 from agents.enricher.extractor import LLMFieldExtractor, verify_extracted_fields
 from agents.enricher.identity import clean_company_name, is_hit_relevant, score_name_similarity, verify_identity
@@ -183,7 +185,9 @@ def test_pipeline_and_gold_mask_eval() -> None:
         "email": "sales@nilepack.eg",
         "description": "Manufactures corrugated cartons and stretch film in 10th of Ramadan, Egypt.",
     }
+    truth["source_urls"] = ["https://nilepack.eg/contact"]
     job, masked = mask_record(truth, "bronze-hard")
+    assert set(masked).isdisjoint(job.known)
     assert job.dry_run is True
     assert job.source_urls == []
     assert "website" not in job.known
@@ -216,12 +220,39 @@ def test_pipeline_and_gold_mask_eval() -> None:
     report = summarize_eval("bronze-hard", "fake.json", [item])
     assert report.fill_rate > 0.5
     assert report.exact_match_rate > 0.5
+    assert report.per_field["email"]["matched"] == 1
+    assert report.per_field["industry"]["recovered"] == 0
+    assert report.promotion_rate == 0
+
+
+def test_no_hits_respects_query_budget_and_leaves_fields_missing():
+    class EmptySearch:
+        def search(self, query, **kwargs):
+            calls.append(query)
+            return SearchResponse(query=query)
+
+    calls = []
+    search = EmptySearch()
+    fetcher = _FakeFetcher()
+    pipeline = EnrichmentPipeline(
+        search_tool=search, fetcher=fetcher, max_queries_per_lead=2,
+        social_tool=FacebookLookupTool(search, fetcher, enabled=False),
+        extractor=LLMFieldExtractor(api_key="", base_url=None, model="test"),
+    )
+    job, masked = mask_record(dict(company_id=1, company_key="test", company_name="Unknown Co",
+                                   country="EG", email="hidden@example.org"), "bronze-hard")
+    result = pipeline.enrich(job)
+    assert calls == result.queries_used
+    assert len(calls) == 2
+    assert result.status == "not_found"
+    assert not result.pages_read and not result.filled
+    assert result.still_missing == masked
 
 
 def test_real_duckdb_gold_snapshot(tmp_path: Path) -> None:
     db_path = Path("data/jusoor_levels.duckdb")
     if not db_path.exists():
-        return
+        pytest.skip("Local Gold database unavailable")
     out = tmp_path / "gold_sample.json"
     sample = snapshot_gold_duckdb(db_path, size=12, seed=42, out_path=out)
     assert len(sample) == 12

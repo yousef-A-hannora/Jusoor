@@ -362,7 +362,15 @@ tests/test_enricher.py                 Unit and integration tests
 ## Testing
 
 ```powershell
-py -m pytest tests/test_enricher.py -v
+py -m pytest tests/test_enricher.py tests/test_enricher_profile.py -v --durations=10
 ```
 
 The suite runs offline with fake search, fetch and social tools. It covers normalization, identity checks, structured extraction and verbatim gates, the circuit breaker, the Facebook fast path and judge, progressive chaining, the evidence pool, and masked Gold scoring. One test reads the DuckDB snapshot if it is present and skips otherwise.
+
+The profiling tests use temporary DuckDB tables and controlled timings. Pytest durations measure test runtime. To measure live enrichment, run this dry run before a change, then repeat with a different output filename. It calls external services and can incur API costs.
+
+```powershell
+py -m agents.enricher.enrich_sample --limit 50 --seed 42 --out data/enricher/baseline.json
+```
+
+Keep the database and provider settings fixed and verify the company IDs match. Compare median and nearest-rank p95 seconds, fill rate and promotions across repeated runs. For fewer than 20 records, p95 equals the maximum. Under `summary.timing.by_stage`, compare call counts and exclusive milliseconds per call (`mean_ms`). Nested fetch time belongs to the fetch stage. Check masked Gold match rates on the same snapshot to catch accuracy regressions.
