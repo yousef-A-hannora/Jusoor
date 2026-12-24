@@ -172,6 +172,22 @@ class PostgresJobQueue:
                 )
             conn.commit()
 
+    def defer_quota(self, company_id: int, seconds: float) -> None:
+        """Release our lease without charging the job for a provider outage."""
+        import psycopg
+
+        with psycopg.connect(self.dsn) as conn:
+            conn.execute(
+                """
+                UPDATE enrich.jobs
+                SET status = 'queued', attempts = GREATEST(0, attempts - 1),
+                    locked_by = NULL, locked_until = NULL, last_error = 'llm_rate_limited',
+                    next_retry_at = now() + make_interval(secs => %s), updated_at = now()
+                WHERE company_id = %s AND status = 'running' AND locked_by = %s
+                """,
+                (max(1.0, seconds), company_id, self.worker_id),
+            )
+
     def fail(self, company_id: int, error: str, *, max_attempts: int = 3) -> None:
         import psycopg
 

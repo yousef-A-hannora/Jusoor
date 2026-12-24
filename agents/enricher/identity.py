@@ -1,14 +1,13 @@
 """Two-key identity matching, noise cleaning, and optional LLM judge (ported from notebook)."""
 
 import json
-import logging
 import re
 from difflib import SequenceMatcher
 from typing import Any
 
 from agents.enricher.tools.normalize import normalize_domain, normalize_phone
 
-log = logging.getLogger("jusoor.enricher.identity")
+from agents.enricher.llm import ProviderSession
 
 NOISE_RE = re.compile(r"\b(ho|head office|hq|branch|co|company|ltd|llc|inc|corp|est|group|trading)\b", re.I)
 ARABIC_NORM_MAP = str.maketrans("أإآةى", "اااهي")
@@ -163,17 +162,14 @@ def llm_judge_candidate(
     city: str | None,
     candidates: list[dict[str, Any]],
     *,
-    api_key: str,
-    base_url: str | None,
-    model: str,
+    session: ProviderSession,
     known_hints: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Optional bounded LLM tie-breaker (uses all known record hints: phone, address, industry, website)."""
-    if not api_key or not candidates:
+    if not candidates:
         return None
-    from openai import OpenAI
-
-    client = OpenAI(api_key=api_key, base_url=base_url)
+    options = [{"id": i, "title": c["title"][:120], "url": c["url"][:140],
+                "snippet": c["snippet"][:240]} for i, c in enumerate(candidates)]
     location = f"{city}, {country}" if city else country
     hint_lines = []
     if known_hints:
@@ -185,25 +181,17 @@ def llm_judge_candidate(
     prompt = (
         "Which candidate is the official page of this company? "
         "Spelling/transliteration variants (e.g. Essawy vs Esawy, Arabic vs English) are valid if location/phone/address/industry match. "
-        'Reply as JSON: {"url": string or null, "confidence": "high"|"medium"|"low", "reason": string}. '
+        'Reply as JSON: {"id": integer or null, "confidence": "high"|"medium"|"low"}. '
         "Use null if unsure or clearly a different city/country.\n"
         f"Company: {company_name} ({location})\n"
         f"{hints_block}"
-        f"Candidates: {json.dumps(candidates, ensure_ascii=False)}"
+        f"Candidates: {json.dumps(options, ensure_ascii=False)}"
     )
-    try:
-        resp = client.chat.completions.create(
-            model=model,
-            messages=[{"role": "user", "content": prompt}],
-            response_format={"type": "json_object"},
-            temperature=0.0,
-        )
-        content = resp.choices[0].message.content or "{}"
-        parsed = json.loads(content)
-    except Exception as exc:
-        log.warning("llm_judge_candidate failed: %s: %s", type(exc).__name__, str(exc)[:200])
+    key, cached = session.cached("judge", prompt, candidates)
+    parsed = cached or session.request("judge", prompt)
+    index = parsed.get("id")
+    if type(index) is not int or not 0 <= index < len(candidates):
         return None
-    valid_urls = {c.get("url") for c in candidates}
-    if parsed.get("url") not in valid_urls:
-        return None
-    return parsed
+    if cached is None:
+        session.remember(key, {"id": index, "confidence": parsed.get("confidence")})
+    return {"url": candidates[index]["url"], "confidence": parsed.get("confidence")}

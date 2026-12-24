@@ -70,6 +70,8 @@ class EnrichmentResult(BaseModel):
     previous_level: DataLevel = "bronze"
     new_level: DataLevel = "bronze"
     notes: list[str] = Field(default_factory=list)
+    llm_usage: dict[str, int] = Field(default_factory=dict)
+    action_trace: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class EvalItemScore(BaseModel):

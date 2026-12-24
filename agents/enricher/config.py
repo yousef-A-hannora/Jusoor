@@ -40,6 +40,7 @@ class EnricherSettings(BaseSettings):
     openrouter_api_key: SecretStr = SecretStr("")
     groq_api_key: SecretStr = SecretStr("")
     enricher_base_url: str = ""
+    enricher_cache_ttl_seconds: int = 86400
     enricher_model: str = "openrouter/free"
 
     # Worker

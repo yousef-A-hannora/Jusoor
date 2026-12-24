@@ -4,6 +4,7 @@ import hashlib
 import json
 import sqlite3
 import time
+from threading import Lock
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
@@ -49,7 +50,7 @@ class SqliteQueryCache:
     def __init__(self, path: str | Path = "data/enricher/query_cache.sqlite"):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(str(self.path))
+        self._conn = sqlite3.connect(str(self.path), check_same_thread=False)
         self._conn.execute(
             """
             CREATE TABLE IF NOT EXISTS query_cache (
@@ -85,6 +86,8 @@ class SearxngSearchTool:
         cache: QueryCache | None = None,
     ):
         self.base_url = base_url.rstrip("/")
+        self._lock = Lock()
+        self.http = requests.Session()
         self.pause_seconds = pause_seconds
         self.timeout = timeout
         self.cache = cache
@@ -97,6 +100,11 @@ class SearxngSearchTool:
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
     def search(self, query: str, *, language: str | None = None, page: int = 1) -> SearchResponse:
+        # One shared pacing clock, connection pool and SQLite connection.
+        with self._lock:
+            return self._search(query, language, page)
+
+    def _search(self, query: str, language: str | None, page: int) -> SearchResponse:
         key = self._cache_key(query, language, page)
         if self.cache is not None:
             cached = self.cache.get(key)
@@ -117,7 +125,8 @@ class SearxngSearchTool:
 
         try:
             self._last_call = time.monotonic()
-            resp = requests.get(f"{self.base_url}/search", params=params, timeout=self.timeout)
+            self.http.cookies.clear()
+            resp = self.http.get(f"{self.base_url}/search", params=params, timeout=self.timeout)
             resp.raise_for_status()
             payload = resp.json()
         except Exception as exc:

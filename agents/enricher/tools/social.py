@@ -2,6 +2,7 @@
 
 import re
 import time
+from threading import Lock
 from dataclasses import dataclass, field
 
 from agents.enricher.identity import score_name_similarity
@@ -124,6 +125,7 @@ class FacebookLookupTool:
         self.search_tool = search_tool
         self.fetcher = fetcher
         self.enabled = enabled
+        self._page_lock = Lock()
         self.use_stealthy = use_stealthy
         self.judge_fn = judge_fn
         self.breaker = CircuitBreaker(threshold=circuit_threshold, cooldown_seconds=cooldown_seconds)
@@ -134,6 +136,7 @@ class FacebookLookupTool:
         city: str | None = None,
         *,
         known: dict | None = None,
+        max_queries: int | None = None,
     ) -> tuple[list[SocialCandidate], list[str]]:
         """Search Facebook using ALL known record fields (name, city, phone, spelling-folded variant)."""
         found: dict[str, SocialCandidate] = {}
@@ -172,7 +175,9 @@ class FacebookLookupTool:
         if ar_alias:
             queries.append(f"{ar_alias}{hint} فيسبوك")
 
-        for q in queries:
+        for q in dict.fromkeys(queries):
+            if max_queries is not None and len(queries_used) >= max_queries:
+                break
             queries_used.append(q)
             resp = self.search_tool.search(q)
             if resp.unavailable:
@@ -248,13 +253,15 @@ class FacebookLookupTool:
         city: str | None = None,
         *,
         known: dict | None = None,
+        max_queries: int | None = None,
         url_override: str | None = None,
         extra_candidates: list[SocialCandidate] | None = None,
     ) -> tuple[SocialLookupResult, list[str]]:
         if not self.enabled:
             return SocialLookupResult(skipped_reason="social_disabled"), []
-        if self.breaker.is_open():
-            return SocialLookupResult(skipped_reason="circuit_open"), []
+        with self._page_lock:
+            if self.breaker.is_open():
+                return SocialLookupResult(skipped_reason="circuit_open"), []
 
         queries_used: list[str] = []
         chosen_snippet = ""
@@ -268,7 +275,7 @@ class FacebookLookupTool:
                 # Reuse strong Facebook page already discovered in general search (0 extra queries!)
                 cands = sorted(seeded, key=lambda c: c.score, reverse=True)[:3]
             else:
-                found_cands, queries_used = self.find_candidates(company_name, city=city, known=known)
+                found_cands, queries_used = self.find_candidates(company_name, city=city, known=known, max_queries=max_queries)
                 merged_map: dict[str, SocialCandidate] = {c.url: c for c in found_cands}
                 for sc in seeded:
                     prev = merged_map.get(sc.url)
@@ -309,7 +316,10 @@ class FacebookLookupTool:
                 target = cands[0].url
                 chosen_snippet = cands[0].snippet
 
-        text, err = self.fetch_page_text(target)
+        with self._page_lock:
+            if self.breaker.is_open():
+                return SocialLookupResult(skipped_reason="circuit_open"), queries_used
+            text, err = self.fetch_page_text(target)
         if err:
             return (
                 SocialLookupResult(

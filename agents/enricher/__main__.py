@@ -18,7 +18,7 @@ from agents.enricher.tools.writer import DryRunWriter, PostgresWriter
 from agents.enricher.worker import EnrichmentWorker
 
 
-def build_pipeline(*, dry_run: bool = False) -> EnrichmentPipeline:
+def build_pipeline(*, dry_run: bool = False, adaptive: bool = False) -> EnrichmentPipeline:
     cfg = get_enricher_settings()
     cache = SqliteQueryCache(Path(cfg.output_dir) / "query_cache.sqlite")
     search_tool = SearxngSearchTool(
@@ -34,6 +34,9 @@ def build_pipeline(*, dry_run: bool = False) -> EnrichmentPipeline:
         max_bytes=cfg.max_response_bytes,
     )
     api_key, base_url, model = cfg.llm_credentials()
+    extractor = LLMFieldExtractor(api_key=api_key, base_url=base_url, model=model)
+    extractor.session.cache_path = Path(cfg.output_dir) / "evidence.sqlite"
+    extractor.session.cache_ttl = cfg.enricher_cache_ttl_seconds
     judge_fn = (
         (
             lambda name, country, city, cands, known=None: llm_judge_candidate(
@@ -41,9 +44,7 @@ def build_pipeline(*, dry_run: bool = False) -> EnrichmentPipeline:
                 country,
                 city,
                 cands,
-                api_key=api_key,
-                base_url=base_url,
-                model=model,
+                session=extractor.session,
                 known_hints=known,
             )
         )
@@ -59,9 +60,12 @@ def build_pipeline(*, dry_run: bool = False) -> EnrichmentPipeline:
         use_stealthy=cfg.use_stealthy_social,
         judge_fn=judge_fn,
     )
-    extractor = LLMFieldExtractor(api_key=api_key, base_url=base_url, model=model)
     writer = DryRunWriter() if (dry_run or not cfg.jusoor_pg_dsn) else PostgresWriter(cfg.jusoor_pg_dsn)
-    return EnrichmentPipeline(
+    pipeline_type = EnrichmentPipeline
+    if adaptive:
+        from agents.enricher.adaptive import AdaptivePipeline
+        pipeline_type = AdaptivePipeline
+    return pipeline_type(
         search_tool=search_tool,
         fetcher=fetcher,
         social_tool=social_tool,
@@ -140,7 +144,10 @@ def main() -> None:
     elif args.cmd == "run-once":
         if not cfg.jusoor_pg_dsn:
             raise SystemExit("Set JUSOOR_PG_DSN in .env first.")
-        worker = EnrichmentWorker(PostgresJobQueue(cfg.jusoor_pg_dsn), build_pipeline(dry_run=False))
+        worker = EnrichmentWorker(
+            PostgresJobQueue(cfg.jusoor_pg_dsn), build_pipeline(dry_run=False),
+            concurrency=cfg.worker_concurrency, max_attempts=cfg.max_attempts,
+        )
         done = worker.run_once(limit=args.limit)
         print(f"Processed {done} jobs.")
     elif args.cmd == "run":
@@ -150,6 +157,7 @@ def main() -> None:
             PostgresJobQueue(cfg.jusoor_pg_dsn),
             build_pipeline(dry_run=False),
             batch_size=args.batch_size,
+            concurrency=cfg.worker_concurrency,
             poll_seconds=cfg.worker_poll_seconds,
             max_attempts=cfg.max_attempts,
         )

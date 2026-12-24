@@ -71,7 +71,7 @@ def test_profile_report(database, tmp_path, monkeypatch):
         return SimpleNamespace(
             seconds=next(durations), previous_level="bronze", new_level="bronze",
             status="not_found", identity_confidence=0, queries_used=["query"],
-            pages_read=[], filled={}, still_missing=job.missing_fields, notes=[],
+            pages_read=[], filled={}, llm_usage={}, still_missing=job.missing_fields, notes=[],
         )
 
     pipeline = SimpleNamespace(search_tool=SimpleNamespace(search=lambda: None),

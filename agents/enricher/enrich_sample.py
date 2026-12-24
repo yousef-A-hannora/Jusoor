@@ -199,6 +199,7 @@ def enrich_random_bronze(
             },
             "still_missing": res.still_missing,
             "notes": res.notes,
+            "llm_usage": res.llm_usage,
         }
         items.append(item)
         print(
@@ -229,6 +230,9 @@ def enrich_random_bronze(
         ],
     }
 
+    usage = Counter()
+    for item in items:
+        usage.update(item["llm_usage"])
     status_counts = dict(Counter(i["status"] for i in items))
     total_missing = sum(len(i["missing_before"]) for i in items)
     total_filled = sum(len(i["enriched_fields"]) for i in items)
@@ -244,6 +248,7 @@ def enrich_random_bronze(
             "total_fields_filled": total_filled,
             "fill_rate": round(total_filled / total_missing, 3) if total_missing else 0.0,
             "timing": timing_summary,
+            "llm_usage": dict(usage),
         },
         "items": items,
     }

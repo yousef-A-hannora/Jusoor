@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from threading import Lock
 from typing import Protocol
 
 from shared.schemas.enrichment_schemas import EnrichmentJob, EnrichmentResult
@@ -22,6 +23,7 @@ class JsonlWriter:
     """Append-only staging file for reviewing enriched patches before merging into DuckDB/PG."""
 
     def __init__(self, path: str | Path = "data/enricher/results.jsonl"):
+        self._lock = Lock()
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -32,7 +34,7 @@ class JsonlWriter:
             "company_name": job.company_name,
             **result.model_dump(),
         }
-        with self.path.open("a", encoding="utf-8") as fh:
+        with self._lock, self.path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(payload, ensure_ascii=False) + "\n")
 
 

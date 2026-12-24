@@ -4,6 +4,7 @@ import html as htmllib
 import json
 import re
 import time
+from threading import Lock, local
 from dataclasses import dataclass, field
 from urllib.parse import urljoin, urlparse
 from urllib.robotparser import RobotFileParser
@@ -167,11 +168,20 @@ class PoliteFetcher:
         max_bytes: int = 1_500_000,
     ):
         self.user_agent = user_agent
+        self._local = local()
+        self._domains = {}
+        self._guard = Lock()
         self.timeout = timeout
         self.site_delay_seconds = site_delay_seconds
         self.max_bytes = max_bytes
         self._last_hit: dict[str, float] = {}
         self._robots: dict[str, RobotFileParser | None] = {}
+
+    @property
+    def http(self) -> requests.Session:
+        if not hasattr(self._local, "http"):
+            self._local.http = requests.Session()
+        return self._local.http
 
     def _allowed_by_robots(self, url: str) -> bool:
         parsed = urlparse(url)
@@ -179,7 +189,8 @@ class PoliteFetcher:
         if origin not in self._robots:
             rp = RobotFileParser()
             try:
-                resp = requests.get(
+                self.http.cookies.clear()
+                resp = self.http.get(
                     f"{origin}/robots.txt",
                     headers={"User-Agent": self.user_agent},
                     timeout=min(5, self.timeout),
@@ -196,6 +207,12 @@ class PoliteFetcher:
 
     def fetch(self, url: str, *, country: str | None = None, check_robots: bool = True) -> FetchedPage:
         domain = normalize_domain(url) or urlparse(url).netloc
+        with self._guard:
+            lock = self._domains.setdefault(domain, Lock())
+        with lock:
+            return self._fetch(domain, url, country, check_robots)
+
+    def _fetch(self, domain: str, url: str, country: str | None, check_robots: bool) -> FetchedPage:
         if check_robots and not self._allowed_by_robots(url):
             return FetchedPage(url=url, final_url=url, status=0, blocked=True, error="disallowed by robots.txt")
 
@@ -206,7 +223,8 @@ class PoliteFetcher:
 
         try:
             self._last_hit[domain] = time.monotonic()
-            resp = requests.get(
+            self.http.cookies.clear()
+            resp = self.http.get(
                 url,
                 headers={"User-Agent": self.user_agent, "Accept-Language": "en,ar;q=0.8"},
                 timeout=self.timeout,

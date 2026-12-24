@@ -176,10 +176,12 @@ class EnrichmentPipeline:
         self.extractor = extractor
         self.writer = writer or DryRunWriter()
         self.max_pages_per_site = max_pages_per_site
-        self.max_queries_per_lead = max_queries_per_lead
+        self.max_queries_per_lead = max(0, max_queries_per_lead)
 
     def enrich(self, job: EnrichmentJob) -> EnrichmentResult:
         started = time.monotonic()
+        usage = self.extractor.session.usage
+        usage.clear()
         known = dict(job.known)
         known.setdefault("company_name", job.company_name)
         known.setdefault("country", job.country)
@@ -197,7 +199,7 @@ class EnrichmentPipeline:
         identity_evidence: list[str] = []
         identity_confidence = 0.0
         identity_accepted = False
-        collected_texts: list[tuple[str, str]] = []  # (url, text)
+        sources: list[tuple[str, str, str]] = []  # (url, text, method)
         rejected_domains: set[str] = set()
 
         def remaining() -> list[str]:
@@ -256,7 +258,7 @@ class EnrichmentPipeline:
 
             # Fix #3: chain a bilingual alias (e.g. Arabic -> Latin "Tabla w Argileh") if found in snippets
             alias = _extract_bilingual_alias(job.company_name, evidence_hits)
-            if alias and alias.lower() not in query_name.lower():
+            if len(queries_used) < self.max_queries_per_lead and alias and alias.lower() not in query_name.lower():
                 q_alias = f"{alias} {country_label}"
                 queries_used.append(q_alias)
                 resp_a = self.search_tool.search(q_alias)
@@ -277,6 +279,17 @@ class EnrichmentPipeline:
                             evidence_hits.append(hit)
                         if _is_official_candidate(hit.url) and hit.url not in candidate_urls:
                             candidate_urls.append(hit.url)
+
+        # Parse snippets once. Prefer verified site contacts when sources disagree.
+        snippet_contacts = []
+        for hit in evidence_hits[:5]:
+            sources.append((hit.url, f"{hit.title}\n{hit.snippet}", "search_snippets"))
+            contacts = extract_contacts_from_text(hit.snippet, country=job.country)
+            snippet_contacts.append({
+                field: FieldEvidence(value=value, source_url=hit.url, snippet=value,
+                                     confidence=0.8, method="search_snippets")
+                for field, value in contacts.items() if field in ("phone", "email") and field in wanted
+            })
 
         # 3. Fetch official website candidates & run deterministic structured extraction
         for site_url in candidate_urls[:2]:
@@ -314,7 +327,7 @@ class EnrichmentPipeline:
             identity_confidence = max(identity_confidence, conf if conf > 0 else 0.7)
             identity_evidence = list(dict.fromkeys(identity_evidence + ev))
             pages_read.append(page.final_url)
-            collected_texts.append((page.final_url, page.text))
+            sources.append((page.final_url, page.text, "llm"))
 
             # Record website/domain if recovered
             norm_site = normalize_field("website", page.final_url)
@@ -359,7 +372,7 @@ class EnrichmentPipeline:
                     continue
                 seen_urls.add(norm_final)
                 pages_read.append(sub.final_url)
-                collected_texts.append((sub.final_url, sub.text))
+                sources.append((sub.final_url, sub.text, "llm"))
                 sub_items: dict[str, FieldEvidence] = {}
                 for field, raw_val in sub.structured.items():
                     if field not in wanted:
@@ -376,44 +389,37 @@ class EnrichmentPipeline:
                 _merge_evidence(filled, conflicts, known, sub_items, notes)
             break
 
-        # 4. Bounded LLM extraction on official site text for remaining gaps
-        if collected_texts and remaining() and self.extractor.available:
-            combined_url = collected_texts[0][0]
-            combined_text = "\n\n---\n\n".join(txt[:2500] for _, txt in collected_texts)
-            extracted = self.extractor.extract(
-                job.company_name,
-                job.country,
-                remaining(),
-                combined_text,
-                combined_url,
-                method="llm",
-            )
-            _merge_evidence(filled, conflicts, known, extracted, notes)
+        for contacts in snippet_contacts:
+            before = len(filled)
+            _merge_evidence(filled, conflicts, known, contacts, notes)
+            if len(filled) > before:
+                identity_accepted = True
+                identity_confidence = max(identity_confidence, 0.72)
 
-        # 5. Isolated Facebook fallback (circuit-breaker protected) if fields are still missing
-        # Progressively chain EVERYTHING discovered so far (website, domain, phone, city, address) into FB lookup!
-        if remaining() and (len(queries_used) < self.max_queries_per_lead or discovered_fb_cands):
+        # Only spend social queries on unresolved promotion requirements.
+        missing = set(remaining())
+        has_contact = any(known.get(k) or k in filled for k in ("phone", "email"))
+        # With a contact in hand, prefer existing evidence for classification.
+        # A sparse name/phone listing alone is not enough context.
+        has_context = self.extractor.available and (
+            any(method == "llm" and len(text.strip()) >= 200 for _, text, method in sources)
+            or sum(len(h.snippet.strip()) >= 80 for h in evidence_hits[:5]) >= 2
+        )
+        needs_social = (
+            not has_contact and bool(missing & {"phone", "email"})
+        ) or (bool(missing & {"industry", "description"}) and not (has_contact and has_context))
+        budget = self.max_queries_per_lead - len(queries_used)
+        if needs_social and (budget > 0 or discovered_fb_cands):
             enriched_context = {**known, **{k: v.value for k, v in filled.items()}}
             # Never chain an expired/hijacked domain into `site:facebook.com "<domain>"`
             if rejected_domains and normalize_domain(enriched_context.get("domain")) in rejected_domains:
                 enriched_context.pop("domain", None)
                 enriched_context.pop("website", None)
             effective_city = enriched_context.get("city") or job.city
-            try:
-                social_res, social_queries = self.social_tool.lookup(
-                    job.company_name,
-                    country=job.country,
-                    city=effective_city,
-                    known=enriched_context,
-                    extra_candidates=discovered_fb_cands,
-                )
-            except TypeError:
-                social_res, social_queries = self.social_tool.lookup(
-                    job.company_name,
-                    country=job.country,
-                    city=effective_city,
-                    known=enriched_context,
-                )
+            social_res, social_queries = self.social_tool.lookup(
+                job.company_name, country=job.country, city=effective_city,
+                known=enriched_context, extra_candidates=discovered_fb_cands, max_queries=budget,
+            )
             queries_used.extend(social_queries)
             if social_res.skipped_reason:
                 notes.append(f"social_skipped: {social_res.skipped_reason}")
@@ -440,16 +446,7 @@ class EnrichmentPipeline:
                             )
                     if social_pre:
                         _merge_evidence(filled, conflicts, known, social_pre, notes)
-                    if remaining() and self.extractor.available:
-                        social_extracted = self.extractor.extract(
-                            job.company_name,
-                            job.country,
-                            remaining(),
-                            social_res.text,
-                            social_res.url,
-                            method="social",
-                        )
-                        _merge_evidence(filled, conflicts, known, social_extracted, notes)
+                    sources.append((social_res.url, social_res.text, "social"))
 
                     # Reverse chaining: if Facebook discovered a brand-new official website and fields remain,
                     # fetch that website once to pick up structured contacts/description.
@@ -474,6 +471,7 @@ class EnrichmentPipeline:
                                     filled.pop("domain")
                             else:
                                 pages_read.append(site_page.final_url)
+                                sources.append((site_page.final_url, site_page.text, "llm"))
                                 site_items: dict[str, FieldEvidence] = {}
                                 for field, raw_val in site_page.structured.items():
                                     if field not in wanted:
@@ -489,54 +487,25 @@ class EnrichmentPipeline:
                                         )
                                 _merge_evidence(filled, conflicts, known, site_items, notes)
 
-        # 5.5. Bucket B Evidence Pool: extract non-website fields from relevant directory/map/social snippets
-        # (Zero extra browser launches; strictly NEVER fills `website` or `domain` from directories!)
-        non_site_remaining = [f for f in remaining() if f not in ("website", "domain")]
-        if non_site_remaining and evidence_hits:
-            top_hits = evidence_hits[:5]
-            evidence_blob = "\n".join(
-                f"Source: {h.url}\nTitle: {h.title}\nSnippet: {h.snippet}"
-                for h in top_hits
-            )
-            primary_ev_url = top_hits[0].url
-            # First pull phone/email deterministically from snippets (0 tokens)
-            snippet_contacts = extract_contacts_from_text(evidence_blob, country=job.country)
-            snippet_pre: dict[str, FieldEvidence] = {}
-            for field in ("phone", "email"):
-                val = snippet_contacts.get(field)
-                if val and field in non_site_remaining:
-                    # Attribute to the specific hit that contained the contact when possible
-                    hit_url = next(
-                        (h.url for h in top_hits if val[-7:] in re.sub(r"\D", "", h.snippet) or val in h.snippet.lower()),
-                        primary_ev_url,
-                    )
-                    snippet_pre[field] = FieldEvidence(
-                        value=val,
-                        source_url=hit_url,
-                        snippet=val,
-                        confidence=0.80,
-                        method="search_snippets",
-                    )
-            if snippet_pre:
-                _merge_evidence(filled, conflicts, known, snippet_pre, notes)
+        # Contacts and URLs require literal evidence. Avoid an LLM call for
+        # contact-only gaps when no matching text can be present.
+        fields = [k for k in remaining() if k not in ("website", "domain")]
+        if "email" in fields and not any("@" in text for _, text, _ in sources):
+            fields.remove("email")
+        if "phone" in fields and not any(sum(c.isdigit() for c in text) >= 8 for _, text, _ in sources):
+            fields.remove("phone")
+        if fields and sources and self.extractor.available:
+            extracted = self.extractor.extract(job.company_name, job.country, fields, sources)
+            before = len(filled)
+            _merge_evidence(filled, conflicts, known, extracted, notes)
+            if len(filled) > before:
                 identity_accepted = True
                 identity_confidence = max(identity_confidence, 0.72)
 
-            # One compact LLM call for remaining non-website fields (description, industry, address, city)
-            still_non_site = [f for f in remaining() if f not in ("website", "domain")]
-            if still_non_site and self.extractor.available:
-                snippet_extracted = self.extractor.extract(
-                    job.company_name,
-                    job.country,
-                    still_non_site,
-                    evidence_blob,
-                    primary_ev_url,
-                    method="search_snippets",
-                )
-                if snippet_extracted:
-                    _merge_evidence(filled, conflicts, known, snippet_extracted, notes)
-                    identity_accepted = True
-                    identity_confidence = max(identity_confidence, 0.72)
+        if usage["rate_limits"] or usage["quota_skips"]:
+            notes.append("llm_rate_limited")
+        if usage["errors"]:
+            notes.append("llm_error")
 
         # 6. Compute final state and tier promotion
         merged_record = {**known, **{k: v.value for k, v in filled.items()}}
@@ -567,6 +536,7 @@ class EnrichmentPipeline:
             previous_level=previous_level,
             new_level=new_level,
             notes=notes,
+            llm_usage=dict(usage),
         )
 
         if not job.dry_run:
