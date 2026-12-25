@@ -2,7 +2,6 @@
 
 Reusable tools + rules for collecting B2B company data (EG, SA, AE, KW) with agents.
 Web pages are fetched through the **Scrapling MCP server**; bulk datasets through DuckDB / Overpass.
-The full Arabic explanation is in `../docs/jusoor_harness_ar.html`.
 
 ## Setup (once)
 ```bash

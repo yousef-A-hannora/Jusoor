@@ -1,4 +1,4 @@
-# Collector v2 on one VPS (4 GB RAM, 2 vCPU). Spec: docs/superpowers/specs/2026-12-19-collector-v2-design.md
+# Collector v2 on one VPS (4 GB RAM, 2 vCPU).
 #   cp deploy/.env.example deploy/.env   (set POSTGRES_PASSWORD)
 #   docker compose -f deploy/docker-compose.yml up -d            (postgres + searxng; add --profile vps for the collector)
 #   docker compose -f deploy/docker-compose.yml run --rm collector python -m harness.collector migrate

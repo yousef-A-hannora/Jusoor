@@ -1,4 +1,4 @@
--- Collector v2 on PostgreSQL (docs/superpowers/specs/2026-12-19-collector-v2-design.md, section 5.2).
+-- Collector v2 on PostgreSQL.
 -- Idempotent: safe to run on every start (harness/collector/db.py init_schema).
 
 CREATE SCHEMA IF NOT EXISTS crawl;

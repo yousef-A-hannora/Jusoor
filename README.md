@@ -51,7 +51,7 @@ flowchart TB
 | 4 | Enricher | What is missing about a company, and can we prove it from the web? | `enricher` × N, 24/7 | Built for companies with a website; the web search is not connected yet | [`agents/enricher/`](agents/enricher) |
 | 2 | Profiler | Who is the client, what does it sell, to whom? | `ticket-worker` | Built | [`agents/profiler/`](agents/profiler) |
 | 3 | Identifier | Which gold companies could buy from the client? | `ticket-worker` | Built | [`agents/identifier/`](agents/identifier) |
-| 5 | Need scorer | Which leads need the client's offering, and why? | `scorer` × N | First version: fit, size, contact; timing signals are next | [`agents/scorer/`](agents/scorer) |
+| 5 | Need scorer | Which leads need the client's offering, and why? | `scorer` × N | Built; needs buying signals for the timing part | [`agents/scorer/`](agents/scorer) |
 
 ---
 
@@ -186,7 +186,7 @@ service_provider, software, contractor, trader, other), `offerings` with evidenc
 - Takes one company per buyer type in turn, so every type is represented, and drops those below a lowest similarity: a
   client can get fewer leads than asked for.
 - When the embedding API does not answer it falls back to matching by words ([`matcher.py`](agents/identifier/matcher.py)).
-  The command line workflow and leads added to a ticket later still use the words.
+  Leads added to a ticket later still use the words.
 - In a ticket the LLM writes the search plan only; the need scorer judges the leads.
 
 **Output.** The ticket's leads, each with the buyer type it fits and `fit_score` (the similarity, 0.3 to about 0.6).
@@ -235,16 +235,19 @@ Spec: [`agents/enricher/PLAN.md`](agents/enricher/PLAN.md)
 
 **Role.** Agent 3 answers "could this company buy?". Agent 5 answers "does it need it?", and ranks the list.
 
-**How it works today**
-- One job is one lead, so more instances finish a ticket sooner.
-- `need_score` from 0 to 100 from product fit (35), size (15), ways to contact (10) and how much is known (10), minus up to 40
-  for a competitor or a consumer shop. Bands: hot (75+), warm (50 to 74), later.
-- With an LLM, every reason carries a quote from the company's text; a reason whose quote is not there is not shown.
-  Without a key the identifier's keyword fit is used.
-- What is not known is listed as unknown and left out of the total, not counted as zero.
+**How it works**
+- One job is one lead, so more instances finish a ticket sooner. Without the LLM, 3,126 leads took 41 seconds.
+- `need_score` from 0 to 100 is the sum of product fit (35), timing (30), size (15), ways to contact (10) and how much is
+  known (10), minus up to 40 for a competitor, a closed company or a consumer shop. Bands: hot (75+), warm (50 to 74), later.
+- **Every point is explained:** Python computes the score, never the LLM. Each lead keeps its breakdown, a "why now" line,
+  what to lead with, the risks and what would raise its score. A reason without a source link is dropped.
+- The LLM reads the first `SCORER_LLM_LEADS` leads of a ticket (50; 0 = never), two calls per lead. The rules score the rest.
+- Client feedback (`POST /leads/{id}/feedback`) is kept with the breakdown in `analytics.scorer_outcomes`;
+  [`feedback.py`](agents/scorer/feedback.py) can fit new weights from it.
 
-**Next:** the timing part (30): growth, hiring, tenders, exhibitions; and learning from what the client reports back
-(`POST /leads/{id}/feedback` already saves it).
+**Limit today:** nothing fills the buying signals (`analytics.fact_signal`) yet, so timing is 0 for every company and a lead
+cannot get more than 70: no lead is hot. The search for signals is ready ([`live_search.py`](agents/scorer/live_search.py))
+but only the command line uses it.
 
 Spec: [`agents/scorer/PLAN.md`](agents/scorer/PLAN.md)
 
@@ -252,8 +255,8 @@ Spec: [`agents/scorer/PLAN.md`](agents/scorer/PLAN.md)
 
 ## One client from the command line
 
-[`workflow/run_workflow.py`](workflow/run_workflow.py) runs agents 2 and 3 once, without
-tickets, users or scoring. Useful to try a client or a change in the matcher:
+[`workflow/run_workflow.py`](workflow/run_workflow.py) runs agents 2, 3 and 5 once, without
+tickets or users. Useful to try a client or a change in the matcher:
 
 1. **Profiler** reads the client's website, a CSV row, or a text description and builds the `CompanyProfile`.
 2. **Identifier** matches it against the collector's live PostgreSQL database (gold companies, through a small
@@ -261,7 +264,7 @@ tickets, users or scoring. Useful to try a client or a change in the matcher:
 3. **Collector** feedback: if a client gets fewer leads than requested, the workflow searches for more company sites in
    the buyer categories and queues them for the running collector.
 
-It writes `workflow/output/<client>/profile.json`, `leads.json` and `summary.md` (ignored by git: company data).
+It writes `workflow/output/<client>/profile.json`, `leads.json`, `scored_leads.json`, a scored report and `summary.md` (ignored by git: company data).
 
 | Sample client | Input | Profile found | Gold companies that fit (at most 1,000 asked) |
 |---|---|---|---|
@@ -293,7 +296,7 @@ Jusoor/
 │   ├── identifier/           3 · search (meaning), matcher (words), prompts, PLAN.md
 │   ├── enricher/             4 · service, planner, enricher, search (one function to fill in), PLAN.md
 │   ├── embedder/             service: a vector per gold company; comparison of the models
-│   └── scorer/               5 · service, scorer, PLAN.md
+│   └── scorer/               5 · service, agent, rules (rubric, xai_engine), PLAN.md
 ├── shared/
 │   ├── schemas/              the contracts: CompanyProfile, LeadMatchResponse ...
 │   ├── db/                   setup.py and sql/ (schema); lead repositories: Postgres, DuckDB, SQLite
@@ -311,25 +314,13 @@ Jusoor/
 │   └── samples/
 ├── api/                      FastAPI: main.py, tickets.py, auth.py, routes.py
 ├── web/                      the website: plain HTML pages, one style.css, one app.js
-├── run_local.py              website, API, ticket worker and embedder in one process
+├── run_local.py              website, API, ticket worker, scorer and embedder in one process
 ├── docker-compose.yml        the work environment in one command
 ├── deploy/                   docker-compose and Dockerfile of the whole system
 ├── tests/                    the agents and services together
 ├── .env.example
 └── requirements.txt
 ```
-
-**Where did my file go?**
-
-| Before | Now |
-|---|---|
-| `jusoor_harness/` | `agents/collector/` |
-| `src/agents/profiler/` | `agents/profiler/` |
-| `src/agents/leads/` | `agents/identifier/` |
-| `src/core/prompts/system_prompt.py`, `src/core/enums/KeywordsEnums.py` | `agents/profiler/prompts.py`, `agents/profiler/keywords.py` |
-| `src/db/`, `src/schemas/`, `src/core/config.py`, `src/core/utils.py` | `shared/` |
-| `src/api/routes.py`, `src/main.py` | `api/` |
-| `jusoor_harness/docs/lead_agent/AGENT<n>_*.md` | `agents/<agent>/PLAN.md` |
 
 ---
 
@@ -338,7 +329,7 @@ Jusoor/
 ### The work environment, in one command
 
 You need only [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Compose 2.23.1 or newer) and Git. This
-starts the database with 7,713 gold companies and their vectors, the website, the API, the profiler and the identifier.
+starts the database with 7,713 gold companies and their vectors, the website, the API, the profiler, the identifier and the scorer.
 
 1. Get the code:
 
@@ -455,8 +446,8 @@ uvicorn api.main:app --reload --port 8000     # website at http://localhost:8000
 ```
 
 **Website** (`web/`, served by the API): `index.html` (home), `login.html` (sign up and log in), `chat.html` (the
-profiler), `profile.html` (business profile), `leads.html` (the identifier's matches), `candidates.html` (final candidates:
-"coming soon" until the need scorer is ready).
+profiler), `profile.html` (business profile), `leads.html` (the identifier's matches), `candidates.html` (the scored
+leads, best first, with the reasons).
 
 | Method and path | Purpose |
 |---|---|
@@ -475,7 +466,7 @@ profiler), `profile.html` (business profile), `leads.html` (the identifier's mat
 `POST /input/{user_id}` is gone: it stopped the server to ask questions in the terminal. A ticket does the same through the API.
 
 Environment variables: `OPENROUTER_API_KEY`, `PROFILE_MODEL`, `LEADS_MODEL`, `LEADS_DB_PATH`,
-`SCRAPLING_INTERNAL_REQUESTS` (0 or 1), `JUSOOR_PG_DSN`, `SCORER_MODEL`, `SCORER_SLOTS`, `ENRICHER_SLOTS`,
+`SCRAPLING_INTERNAL_REQUESTS` (0 or 1), `JUSOOR_PG_DSN`, `SCORER_MODEL`, `SCORER_SLOTS`, `SCORER_LLM_LEADS`, `ENRICHER_SLOTS`,
 `ENRICHER_TRIAL`, `JUSOOR_ENRICHER_APPROVED`, `EMBED_API_KEY`, `EMBED_API_URL`, `EMBED_MODEL`. `LEADS_DB_PATH` is a `.duckdb` file, or the collector's
 Postgres (`postgresql://...`) to give the API the same live data as the workflow. Keys live only in `.env`, which git ignores.
 
@@ -491,6 +482,10 @@ JUSOOR_TEST_PG_DSN=postgresql://jusoor:<password>@127.0.0.1:5434/jusoor_test pyt
 JUSOOR_TEST_PG_DSN=postgresql://jusoor:<password>@127.0.0.1:5434/jusoor_test python -m tests.test_workflow
 # also the live collector database (read only) and a real website
 python -m tests.test_workflow --live
+
+# the scorer and the mapping tables (no database)
+python -m tests.test_scorer
+python -m tests.test_mapping
 
 # agent 1 alone, from agents/collector/
 python -m tests.test_collector   # also: test_pipeline, test_dynamic_source, test_ingest, test_agent
