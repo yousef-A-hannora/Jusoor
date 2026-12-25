@@ -30,7 +30,7 @@ def next_action(c: CompanyContext, query_limit: int, page_limit: int, llm: bool)
             for url, hint in sites:
                 if hint == reason:
                     return Action("visit", url, reason)
-    if c.accepted_site and len(c.visited) < page_limit and (need_contact or "description" in missing):
+    if c.accepted_site and len(c.visited) < page_limit and missing & {"phone", "email", "description"}:
         for url in c.links:
             if url not in c.visited:
                 return Action("contact_page", url, "same-site evidence")
@@ -87,6 +87,21 @@ def next_action(c: CompanyContext, query_limit: int, page_limit: int, llm: bool)
         need_contact or (not rich and missing & {"industry", "description"})
     ):
         return Action("social", "", "unresolved promotion fields")
+    if budget > 0:
+        label = c.alias or name
+        location = " ".join(part for part in (city, country) if part)
+        followups = []
+        if missing & {"website", "domain"} and not c.accepted_site and page_limit and c.site_attempts < 2:
+            followups.append((f'"{label}" {location} official website -site:facebook.com', "target website"))
+        if missing & {"phone", "email"} and c.accepted_site:
+            followups.append((f'site:{c.accepted_site} (contact OR "اتصل بنا")', "site contact"))
+        if "phone" in missing:
+            followups.append((f'"{label}" {location} (phone OR WhatsApp OR هاتف OR واتساب)', "target phone"))
+        if "email" in missing:
+            followups.append((f'"{label}" {location} (email OR بريد)', "target email"))
+        for query, reason in followups:
+            if query not in c.queries:
+                return Action("search", query, reason)
     if can_extract:
         return Action("extract", "", "remaining semantic fields")
     return None

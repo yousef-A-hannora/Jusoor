@@ -49,11 +49,11 @@ def snapshot_gold_duckdb(
         f"""
         SELECT {", ".join(cols)}
         FROM gold.companies
-        WHERE company_name IS NOT NULL
+        WHERE trim(company_name) <> ''
           AND country IN ('EG', 'SA', 'AE', 'KW')
-          AND description IS NOT NULL
-          AND industry IS NOT NULL
-          AND (phone IS NOT NULL OR email IS NOT NULL)
+          AND trim(description) <> ''
+          AND trim(industry) <> ''
+          AND (trim(phone) <> '' OR trim(email) <> '')
         """
     ).fetchall()
     con.close()
@@ -342,6 +342,8 @@ def summarize_eval(mode: EvalMode, snapshot_path: str, items: list[EvalItemScore
 
 
 def render_markdown_report(report: EvalReport) -> str:
+    incomplete = [str(item.company_id) for item in report.items
+                  if "reference_incomplete" in item.notes]
     lines = [
         f"# Gold Hold-Out Evaluation Report (`{report.mode}`)",
         "",
@@ -362,6 +364,10 @@ def render_markdown_report(report: EvalReport) -> str:
             f"| `{field}` | {stats['masked']} | {stats['recovered']} | {stats['matched']} "
             f"| {stats['fill_rate']:.1%} | {stats['match_rate']:.1%} |"
         )
+    if incomplete:
+        lines.extend(["", "## Reference quality", "",
+                      "These records lack required Gold fields and are included in the totals above.",
+                      ", ".join(incomplete)])
     return "\n".join(lines) + "\n"
 
 
@@ -383,6 +389,9 @@ def run_eval(
     for rec in records:
         job, masked = mask_record(rec, mode)
         result = pipeline.enrich(job)
+        if not (str(rec.get("industry") or "").strip() and str(rec.get("description") or "").strip()
+                and any(str(rec.get(k) or "").strip() for k in ("phone", "email"))):
+            result.notes.append("reference_incomplete")
         items.append(score_item(
             rec, masked, mode, result,
             description_judge=description_judge, industry_judge=industry_judge,

@@ -20,6 +20,7 @@ class EnricherSettings(BaseSettings):
     jusoor_searxng_url: str = "http://127.0.0.1:8888"
     search_pause_seconds: float = 1.5
     max_queries_per_lead: int = 12
+    enricher_adaptive: bool = True
 
     # Fetching
     user_agent: str = "JusoorEnricher/1.0 (+https://github.com/yousef-A-hannora/Jusoor)"

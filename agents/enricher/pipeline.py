@@ -3,9 +3,10 @@
 import re
 import time
 from typing import Any
+from urllib.parse import urlsplit
 
 from agents.enricher.extractor import LLMFieldExtractor
-from agents.enricher.identity import clean_company_name, is_hit_relevant, score_name_similarity, verify_identity
+from agents.enricher.identity import clean_company_name, is_hit_relevant, mentions_city, score_name_similarity, verify_identity
 from agents.enricher.tools.fetcher import FetchedPage, PoliteFetcher
 from agents.enricher.tools.normalize import (
     PHONE_RULES,
@@ -30,6 +31,7 @@ from shared.schemas.enrichment_schemas import (
 )
 
 DIRECTORY_HOSTS = {
+    "uaebusinessgate.ae", "dictionary.cambridge.org", "saudistudios.com", "kandal.sa",
     "tripadvisor.com", "tripadvisor.com.eg", "tripadvisor.com.au", "foursquare.com",
     "haraj.com.sa", "dubaipicks.top",
     "yalqa.com", "washokujob.com", "arablocal.com", "mapcarta.com", "findhealthclinics.org",
@@ -155,9 +157,24 @@ def _site_country_conflict(page: FetchedPage, country: str) -> bool:
     return _phone_contradicts_country(phone, country)
 
 
+def _branch_phone(text: str, country: str, city: str | None) -> str | None:
+    """Only replace a foreign headquarters number with a unique local branch contact."""
+    code = PHONE_RULES.get(country, ("", ()))[0]
+    if not city or not code:
+        return None
+    numbers = {
+        phone for phone in phone_candidates(text, country)
+        if phone.startswith("+" + code)
+    }
+    if len(numbers) == 1 and mentions_city(city, text):
+        return next(iter(numbers))
+    return None
+
+
 def _follow_up_queries(
     gaps: set[str], facts: dict[str, Any], query_name: str, alias: str | None,
     country_label: str, city_part: str, excluded_domains: set[str], needs_context: bool,
+    branch_conflict: bool = False,
 ) -> list[str]:
     """Prefer searches anchored to a known phone or site, then vary language and intent."""
     domain = normalize_domain(facts.get("domain") or facts.get("website"))
@@ -166,6 +183,9 @@ def _follow_up_queries(
     if gaps & {"phone", "email"} and domain and domain not in excluded_domains:
         queries.append(f'site:{domain} (contact OR "اتصل بنا")')
     if "phone" in gaps:
+        if branch_conflict and city_part and facts.get("country") in PHONE_RULES:
+            code = PHONE_RULES[facts["country"]][0]
+            queries.append(f'"{name}"{city_part} "+{code}" contact')
         queries.extend([
             f'"{name}" {country_label} "WhatsApp"',
             f'"{query_name}"{city_part} (تليفون OR جوال OR رقم)',
@@ -431,121 +451,174 @@ class EnrichmentPipeline:
                 if (_is_official_candidate(hit.url) and hit.url not in candidate_urls[:2]
                         and hit.url not in fresh and brand_domain(hit.url, query_name, alias)):
                     fresh.append(hit.url)
+            candidate_urls.extend(url for url in fresh if url not in candidate_urls)
             yield from fresh[:2]
 
-        for site_url in site_candidates():
-            if normalize_domain(site_url) in blocked_domains:
-                continue
-            page = self.fetcher.fetch(site_url, country=job.country)
-            if page.blocked or page.error or not page.text:
-                if page.blocked:
-                    blocked_domains.add(normalize_domain(site_url))
-                    notes.append(f"site_blocked: {site_url}")
-                continue
+        attempted_sites = set()
+        verified_site = None
 
-            if not _is_official_candidate(page.final_url):
-                notes.append(f"unofficial_site: {page.final_url}")
-                continue
-            if _site_country_conflict(page, job.country) and not known_website:
-                notes.append(f"site_country_mismatch: {page.final_url}")
-                continue
-            accepted, conf, ev = verify_identity(known, page.final_url, page.text, page.structured)
-            structured_blob = f"{page.structured.get('company_name', '')} {page.structured.get('description', '')}"
-            non_domain_signals = [e for e in ev if not e.startswith("domain matches")]
-            is_expired_or_hijacked = _has_foreign_script(structured_blob) or (
-                bool(known_website) and not non_domain_signals
-            )
-            if is_expired_or_hijacked:
-                bad_dom = normalize_domain(page.final_url)
-                if bad_dom:
-                    rejected_domains.add(bad_dom)
-                notes.append(f"website_mismatch: {page.final_url}")
-                continue
-            if not known_website and not (
-                brand_domain(page.final_url, query_name, alias)
-                or any(signal.startswith(("structured name", "phone matches")) for signal in ev)
-            ):
-                notes.append(f"ownership_unconfirmed: {page.final_url}")
-                if accepted:
-                    contacts = extract_contacts_from_text(page.text, country=job.country)
-                    for field in ("phone", "email"):
-                        raw = page.structured.get(field) or contacts.get(field)
-                        if raw:
-                            value = normalize_field(field, raw, country=job.country)
-                            if value:
-                                unconfirmed_contacts.setdefault((field, value), set()).add(source_group(page.final_url))
-                continue
-            if not accepted:
-                if conf > identity_confidence:
-                    identity_confidence = conf
-                    identity_evidence = ev
-                continue
+        def visit_sites(urls):
+            nonlocal identity_accepted, identity_confidence, identity_evidence, verified_site
+            for site_url in urls:
+                if verified_site or len(attempted_sites) >= 6:
+                    return
+                key = site_url.split("#")[0].rstrip("/")
+                if key in attempted_sites:
+                    continue
+                if normalize_domain(site_url) in blocked_domains:
+                    continue
+                attempted_sites.add(key)
+                page = self.fetcher.fetch(site_url, country=job.country)
+                if page.blocked or page.error or not page.text:
+                    if page.blocked:
+                        blocked_domains.add(normalize_domain(site_url))
+                        notes.append(f"site_blocked: {site_url}")
+                    else:
+                        notes.append(f"site_unavailable: {site_url} ({page.error or page.status})")
+                    continue
 
-            identity_accepted = True
-            identity_confidence = max(identity_confidence, conf if conf > 0 else 0.7)
-            identity_evidence = list(dict.fromkeys(identity_evidence + ev))
-            pages_read.append(page.final_url)
-            sources.append((page.final_url, page.text, "llm"))
+                if not _is_official_candidate(page.final_url):
+                    notes.append(f"unofficial_site: {page.final_url}")
+                    continue
+                domain = normalize_domain(page.final_url)
+                known_site = domain == normalize_domain(known_website)
+                if _site_country_conflict(page, job.country):
+                    local = _branch_phone(page.text, job.country, job.city)
+                    if local:
+                        page.structured = {**page.structured, "phone": local}
+                    elif not known_site:
+                        notes.append(f"site_country_mismatch: {page.final_url}")
+                        continue
+                accepted, conf, ev = verify_identity(known, page.final_url, page.text, page.structured)
+                structured_blob = f"{page.structured.get('company_name', '')} {page.structured.get('description', '')}"
+                non_domain_signals = [e for e in ev if not e.startswith("domain matches")]
+                is_expired_or_hijacked = _has_foreign_script(structured_blob) or (
+                    known_site and not non_domain_signals
+                )
+                if is_expired_or_hijacked:
+                    bad_dom = normalize_domain(page.final_url)
+                    if bad_dom:
+                        rejected_domains.add(bad_dom)
+                    notes.append(f"website_mismatch: {page.final_url}")
+                    continue
+                publisher = page.meta.get("og:site_name")
+                publisher_mismatch = publisher and score_name_similarity(query_name, publisher) < 45
+                matches_brand = brand_domain(page.final_url, query_name, alias)
+                if not accepted and matches_brand and any(
+                    signal.startswith(("structured name", "company name")) for signal in ev
+                ):
+                    # A district in the stored address can be more specific than the city.
+                    district = str(known.get("address") or "").split(",")[0].strip()
+                    if len(district) >= 6 and len(district.split()) >= 2 and mentions_city(district, page.text):
+                        ev.append("address locality matches")
+                        accepted, conf = True, 0.82
+                    elif job.city and mentions_city(job.city, urlsplit(page.final_url).path):
+                        ev.append("city matches page path")
+                        accepted, conf = True, 0.82
+                listing = re.search(r"/(?:co|profile|stores|author|vendor|business)/", page.final_url, re.I)
+                if not known_site and not matches_brand and (
+                    listing or publisher_mismatch
+                    or not any(signal.startswith(("structured name", "phone matches")) for signal in ev)
+                ):
+                    notes.append(f"ownership_unconfirmed: {page.final_url}")
+                    if accepted:
+                        contacts = extract_contacts_from_text(page.text, country=job.country)
+                        for field in ("phone", "email"):
+                            raw = page.structured.get(field) or contacts.get(field)
+                            if raw:
+                                value = normalize_field(field, raw, country=job.country)
+                                if value:
+                                    unconfirmed_contacts.setdefault((field, value), set()).add(source_group(page.final_url))
+                    continue
+                if not accepted:
+                    notes.append(f"identity_rejected: {page.final_url} ({', '.join(ev) or 'no signals'})")
+                    if conf > identity_confidence:
+                        identity_confidence = conf
+                        identity_evidence = ev
+                    continue
 
-            # Record website/domain if recovered
-            norm_site = normalize_field("website", page.final_url)
-            norm_dom = normalize_field("domain", page.final_url)
-            discovered: dict[str, FieldEvidence] = {}
-            if norm_site and "website" in remaining():
-                discovered["website"] = FieldEvidence(value=norm_site, source_url=page.final_url, confidence=identity_confidence, method="search")
-            if norm_dom and "domain" in remaining():
-                discovered["domain"] = FieldEvidence(value=norm_dom, source_url=page.final_url, confidence=identity_confidence, method="search")
+                verified_site = domain
+                identity_accepted = True
+                identity_confidence = max(identity_confidence, conf if conf > 0 else 0.7)
+                identity_evidence = list(dict.fromkeys(identity_evidence + ev))
+                pages_read.append(page.final_url)
+                sources.insert(0, (page.final_url, page.text, "llm"))
 
-            for field, raw_val in page.structured.items():
-                if field not in wanted:
-                    continue
-                norm_val = normalize_field(field, raw_val, country=job.country, company_name=job.company_name)
-                if norm_val:
-                    discovered[field] = FieldEvidence(
-                        value=norm_val,
-                        source_url=page.final_url,
-                        snippet=raw_val[:200],
-                        confidence=0.88,
-                        method="structured",
-                    )
-            _merge_evidence(filled, conflicts, known, discovered, notes)
+                # Record website/domain if recovered
+                norm_site = normalize_field("website", page.final_url)
+                norm_dom = normalize_field("domain", page.final_url)
+                discovered: dict[str, FieldEvidence] = {}
+                if norm_site and "website" in remaining():
+                    discovered["website"] = FieldEvidence(value=norm_site, source_url=page.final_url, confidence=identity_confidence, method="search")
+                if norm_dom and "domain" in remaining():
+                    discovered["domain"] = FieldEvidence(value=norm_dom, source_url=page.final_url, confidence=identity_confidence, method="search")
 
-            # Follow up to max_pages_per_site - 1 unique about/contact pages if fields remain
-            seen_urls = {p.rstrip("/").lower() for p in pages_read}
-            for sub_url in page.contact_links[: max(0, self.max_pages_per_site - 1)]:
-                if not remaining():
-                    break
-                norm_sub = sub_url.split("#")[0].rstrip("/").lower()
-                if norm_sub in seen_urls:
-                    continue
-                seen_urls.add(norm_sub)
-                sub = self.fetcher.fetch(sub_url, country=job.country)
-                if sub.blocked or sub.error or not sub.text:
-                    continue
-                if normalize_domain(sub.final_url) != norm_dom:
-                    notes.append(f"contact_redirect: {sub.final_url}")
-                    continue
-                norm_final = sub.final_url.split("#")[0].rstrip("/").lower()
-                if norm_final in seen_urls and norm_final != norm_sub:
-                    continue
-                seen_urls.add(norm_final)
-                pages_read.append(sub.final_url)
-                sources.append((sub.final_url, sub.text, "llm"))
-                sub_items: dict[str, FieldEvidence] = {}
-                for field, raw_val in sub.structured.items():
+                for field, raw_val in page.structured.items():
                     if field not in wanted:
                         continue
                     norm_val = normalize_field(field, raw_val, country=job.country, company_name=job.company_name)
                     if norm_val:
-                        sub_items[field] = FieldEvidence(
+                        discovered[field] = FieldEvidence(
                             value=norm_val,
-                            source_url=sub.final_url,
+                            source_url=page.final_url,
                             snippet=raw_val[:200],
                             confidence=0.88,
                             method="structured",
                         )
-                _merge_evidence(filled, conflicts, known, sub_items, notes)
-            break
+                for field in discovered:
+                    if field in filled and filled[field].method in ("search_snippets", "social"):
+                        filled.pop(field)
+                _merge_evidence(filled, conflicts, known, discovered, notes)
+
+                # Follow up to max_pages_per_site - 1 unique about/contact pages if fields remain
+                seen_urls = {p.rstrip("/").lower() for p in pages_read}
+                for sub_url in page.contact_links[: max(0, self.max_pages_per_site - 1)]:
+                    if not remaining():
+                        break
+                    norm_sub = sub_url.split("#")[0].rstrip("/").lower()
+                    if norm_sub in seen_urls:
+                        continue
+                    seen_urls.add(norm_sub)
+                    sub = self.fetcher.fetch(sub_url, country=job.country)
+                    if sub.blocked or sub.error or not sub.text:
+                        notes.append(f"contact_unavailable: {sub_url} ({sub.error or sub.status})")
+                        continue
+                    if normalize_domain(sub.final_url) != norm_dom:
+                        notes.append(f"contact_redirect: {sub.final_url}")
+                        continue
+                    norm_final = sub.final_url.split("#")[0].rstrip("/").lower()
+                    if norm_final in seen_urls and norm_final != norm_sub:
+                        continue
+                    seen_urls.add(norm_final)
+                    pages_read.append(sub.final_url)
+                    sources.append((sub.final_url, sub.text, "llm"))
+                    sub_items: dict[str, FieldEvidence] = {}
+                    for field, raw_val in sub.structured.items():
+                        if field not in wanted:
+                            continue
+                        norm_val = normalize_field(field, raw_val, country=job.country, company_name=job.company_name)
+                        if norm_val:
+                            sub_items[field] = FieldEvidence(
+                                value=norm_val,
+                                source_url=sub.final_url,
+                                snippet=raw_val[:200],
+                                confidence=0.88,
+                                method="structured",
+                            )
+                    _merge_evidence(filled, conflicts, known, sub_items, notes)
+                break
+
+        def reconsider_sites(hits):
+            if verified_site or not remaining():
+                return
+            for hit in hits:
+                if (_is_official_candidate(hit.url) and hit.url not in candidate_urls
+                        and brand_domain(hit.url, query_name, alias)):
+                    candidate_urls.append(hit.url)
+            visit_sites(url for url in candidate_urls if brand_domain(url, query_name, alias))
+
+        visit_sites(site_candidates())
+        reconsider_sites([])
 
         # Search for missing contacts independently of website ownership.
         contact_fields = {"phone", "email"}.intersection(remaining())
@@ -571,6 +644,7 @@ class EnrichmentPipeline:
                 notes.append(f"search_unavailable: {response.error}")
             else:
                 targeted_hits = [hit for hit in response.hits if is_hit_relevant(query_name, hit.title, hit.snippet)]
+                reconsider_sites(targeted_hits)
                 contacts, tied = resolve_contacts()
 
         if contacts:
@@ -610,8 +684,10 @@ class EnrichmentPipeline:
                 social_evidence = [hit for hit in social_hits if is_hit_relevant(query_name, hit.title, hit.snippet)
                                    and "facebook.com/" not in hit.url.lower()]
                 evidence_hits.extend(social_evidence)
+                reconsider_sites(social_evidence)
                 for key in contacts:
-                    filled.pop(key, None)
+                    if key in filled and filled[key].method == "search_snippets":
+                        filled.pop(key)
                 contacts, tied = resolve_contacts()
                 _merge_evidence(filled, conflicts, known, contacts, notes)
                 if contacts:
@@ -625,6 +701,10 @@ class EnrichmentPipeline:
                 fb_phone = regex_contacts.get("phone")
                 # Reject clear cross-country wrong-business matches (e.g. Florida +1 shop for a Riyadh SA record)
                 if fb_phone and _phone_contradicts_country(fb_phone, job.country):
+                    local = _branch_phone(social_res.text, job.country, job.city)
+                    if local:
+                        regex_contacts["phone"] = fb_phone = local
+                if fb_phone and _phone_contradicts_country(fb_phone, job.country):
                     notes.append(f"social_skipped: country_mismatch ({fb_phone} != {job.country})")
                 else:
                     pages_read.append(social_res.url)
@@ -632,7 +712,7 @@ class EnrichmentPipeline:
                     identity_confidence = max(identity_confidence, 0.72)
                     social_pre: dict[str, FieldEvidence] = {}
                     for field, val in regex_contacts.items():
-                        if field in remaining():
+                        if field in remaining() and field not in ("website", "domain"):
                             social_pre[field] = FieldEvidence(
                                 value=val,
                                 source_url=social_res.url,
@@ -644,44 +724,9 @@ class EnrichmentPipeline:
                         _merge_evidence(filled, conflicts, known, social_pre, notes)
                     sources.append((social_res.url, social_res.text, "social"))
 
-                    # Reverse chaining: if Facebook discovered a brand-new official website and fields remain,
-                    # fetch that website once to pick up structured contacts/description.
-                    fb_site = (filled.get("website").value if filled.get("website") else None)
-                    if (
-                        fb_site
-                        and remaining()
-                        and _is_official_candidate(fb_site)
-                        and fb_site not in pages_read
-                        and all(normalize_domain(fb_site) != normalize_domain(p) for p in pages_read)
-                    ):
-                        site_page = self.fetcher.fetch(fb_site, country=job.country)
-                        if not site_page.blocked and not site_page.error and site_page.text:
-                            if (
-                                _site_country_conflict(site_page, job.country)
-                                or not _is_official_candidate(site_page.final_url)
-                                or not verify_identity(known, site_page.final_url, site_page.text, site_page.structured)[0]
-                            ):
-                                notes.append(f"website_mismatch: {site_page.final_url}")
-                                filled.pop("website", None)
-                                if "domain" in filled and filled["domain"].value == normalize_domain(fb_site):
-                                    filled.pop("domain")
-                            else:
-                                pages_read.append(site_page.final_url)
-                                sources.append((site_page.final_url, site_page.text, "llm"))
-                                site_items: dict[str, FieldEvidence] = {}
-                                for field, raw_val in site_page.structured.items():
-                                    if field not in wanted:
-                                        continue
-                                    norm_val = normalize_field(field, raw_val, country=job.country, company_name=job.company_name)
-                                    if norm_val:
-                                        site_items[field] = FieldEvidence(
-                                            value=norm_val,
-                                            source_url=site_page.final_url,
-                                            snippet=raw_val[:200],
-                                            confidence=0.88,
-                                            method="structured",
-                                        )
-                                _merge_evidence(filled, conflicts, known, site_items, notes)
+                    fb_site = regex_contacts.get("website")
+                    if fb_site and remaining() and _is_official_candidate(fb_site):
+                        visit_sites([fb_site])
 
         # Expand only for unresolved fields with evidence to build on. Two
         # consecutive searches without new relevant evidence end discovery.
@@ -693,6 +738,7 @@ class EnrichmentPipeline:
             queries = _follow_up_queries(
                 gaps, facts, query_name, alias, country_label, city_part,
                 rejected_domains | blocked_domains, self.extractor.available and not has_context,
+                branch_conflict=any("country_mismatch" in note for note in notes),
             )
             query = next((q for q in queries if q not in queries_used), None)
             if not query:
@@ -704,7 +750,7 @@ class EnrichmentPipeline:
                 break
             fresh = []
             for hit in response.hits:
-                if not hit.snippet or (hit.url, hit.snippet) in seen:
+                if (hit.url, hit.snippet) in seen:
                     continue
                 if not is_hit_relevant(alias or query_name, hit.title, hit.snippet):
                     continue
@@ -713,6 +759,7 @@ class EnrichmentPipeline:
             if not fresh:
                 stalled += 1
                 continue
+            reconsider_sites(fresh)
             targeted_hits.extend(fresh)
             updated, unresolved = resolve_contacts()
             for key in contact_fields & gaps:

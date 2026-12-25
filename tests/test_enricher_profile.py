@@ -62,6 +62,15 @@ def test_sampling_and_stratification(database, tmp_path):
     assert sorted(r["country"] for r in gold) == ["AE", "EG", "KW", "SA"]
 
 
+def test_snapshot_excludes_blank_gold_fields(database, tmp_path):
+    with duckdb.connect(str(database)) as db:
+        db.execute("UPDATE gold.companies SET industry = '  ' WHERE company_id = 1")
+        db.execute("UPDATE gold.companies SET phone = '' WHERE company_id = 2")
+        db.execute("UPDATE gold.companies SET description = '' WHERE company_id = 3")
+    rows = snapshot_gold_duckdb(database, size=10, seed=42, out_path=tmp_path / "valid.json")
+    assert {r["company_id"] for r in rows} == {4, 5}
+
+
 def test_profile_report(database, tmp_path, monkeypatch):
     durations = iter([1, 2, 3, 4, 20])
 

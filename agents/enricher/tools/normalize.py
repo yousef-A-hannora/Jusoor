@@ -151,7 +151,12 @@ def normalize_description(desc: str | None, company_name: str | None = None) -> 
         return None
     if BOILERPLATE_DESC.search(text):
         return None
-    if re.search(r"write a review|ask questions the .+? community|phone number,? email,? address", text, re.I):
+    if re.search(
+        r"write a review|ask questions the .+? community|phone number,? email,? address|"
+        r"\b(?:business|company) listed (?:in|on)\b|\bprofiled (?:on|in) .{0,60}directory\b|"
+        r"مدرج(?:ة)? في دليل",
+        text, re.I,
+    ):
         return None
     if EMAIL_IN_TEXT.search(text):
         return None

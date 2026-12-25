@@ -10,6 +10,8 @@ from openai import RateLimitError
 from agents.enricher.extractor import LLMFieldExtractor
 from agents.enricher.llm import ProviderSession
 from agents.enricher.pipeline import EnrichmentPipeline
+from agents.enricher.tools.fetcher import FetchedPage
+from agents.enricher.tools.normalize import normalize_description
 from agents.enricher.tools.search import SearchHit, SearchResponse
 from agents.enricher.tools.social import FacebookLookupTool
 from shared.schemas.enrichment_schemas import EnrichmentJob
@@ -140,6 +142,62 @@ def test_contact_vote_tie_and_repeated_host():
     result = make_pipeline(hits).enrich(job())
     assert "phone" not in result.filled
     assert "contact_conflict: phone" in result.notes
+
+
+def test_contact_search_discovers_site_and_local_branch_phone():
+    pipeline = make_pipeline([], limit=5)
+    url = "https://nilepack.eg"
+
+    def search(query):
+        hits = [SearchHit(url, "Nile Pack", "Cairo packaging")] if "WhatsApp" in query else []
+        return SearchResponse(query=query, hits=hits)
+
+    pipeline.search_tool.search.side_effect = search
+    pipeline.fetcher.fetch.side_effect = None
+    pipeline.fetcher.fetch.return_value = FetchedPage(
+        url=url, final_url=url, status=200,
+        text="Nile Pack headquarters +971501234567, Cairo branch +201001234567",
+        structured={"phone": "+971501234567"},
+    )
+    result = pipeline.enrich(job())
+    assert result.filled["phone"].value == "+201001234567"
+    assert result.filled["website"].value == url
+    pipeline.fetcher.fetch.assert_called_once()
+
+
+def test_directory_publisher_cannot_claim_structured_company():
+    url = "https://localguide.eg/co/nilepack"
+    pipeline = make_pipeline([SearchHit(url, "Nile Pack", "Nile Pack in Cairo")])
+    pipeline.fetcher.fetch.side_effect = None
+    pipeline.fetcher.fetch.return_value = FetchedPage(
+        url=url, final_url=url, status=200, text="Nile Pack in Cairo",
+        structured={"company_name": "Nile Pack"}, meta={"og:site_name": "Local Guide"},
+    )
+    result = pipeline.enrich(job())
+    assert "website" not in result.filled
+    assert f"ownership_unconfirmed: {url}" in result.notes
+    assert normalize_description("Nile Pack is a business listed in Cairo.") is None
+
+
+@pytest.mark.parametrize("city,address,location,accepted", [
+    ("القاهرة", "", "Cairo", True),
+    ("abu-dhabi", "", "Abu Dhabi", True),
+    ("الغردقة", "El Gouna, Marina Road", "El Gouna", True),
+    ("الغردقة", "El Gouna, Marina Road", "Paris", False),
+])
+def test_brand_location_corroboration(city, address, location, accepted):
+    url = "https://nilepack.com"
+    pipeline = make_pipeline([SearchHit(url, "Nile Pack", "Packaging")], limit=2)
+    pipeline.fetcher.fetch.side_effect = None
+    pipeline.fetcher.fetch.return_value = FetchedPage(
+        url=url, final_url=url, status=200, text=f"Nile Pack in {location}",
+    )
+    record = job()
+    record.city = city
+    record.known = {"address": address}
+    record.missing_fields = ["website"]
+    result = pipeline.enrich(record)
+    assert ("website" in result.filled) == accepted
 
 
 def test_snippet_resolves_contact_before_social():

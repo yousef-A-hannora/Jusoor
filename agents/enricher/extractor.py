@@ -127,7 +127,8 @@ class LLMFieldExtractor:
             'Return JSON keyed by requested field, null if unknown, otherwise '
             '{"value":"fact","source":0,"snippet":"exact supporting quote up to 120 chars"}. '
             "Use the bracketed integer source ID. Copy contacts verbatim. "
-            "For description write two short factual sentences.\n" + evidence
+            "Describe a concrete product, service or business activity. Omit description if the only "
+            "evidence is a directory listing, an address, opening hours or contact information.\n" + evidence
         )
         key, cached = self.session.cached("extract", prompt, shown)
         payload = cached or self.session.request("extract", prompt)

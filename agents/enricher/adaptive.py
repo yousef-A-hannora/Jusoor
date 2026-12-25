@@ -1,4 +1,4 @@
-"""Opt-in progressive enrichment with the same tools and writer as the baseline."""
+"""Progressive enrichment with shared search, extraction and writing tools."""
 import time
 
 from agents.enricher.context import CompanyContext, candidate_site, source_group
@@ -93,12 +93,21 @@ class AdaptivePipeline(EnrichmentPipeline):
         elif c.site_attempts:
             hints.pop("website", None)
             hints.pop("domain", None)
+        search_hits = []
         result, queries = self.social_tool.lookup(
             c.job.company_name, country=c.job.country, city=c.hint("city"), known=hints,
             extra_candidates=list(c.facebook.values()),
-            max_queries=0 if c.search_down else self.max_queries_per_lead - len(c.queries),
+            max_queries=0 if c.search_down else min(2, self.max_queries_per_lead - len(c.queries)),
+            search_hits=search_hits,
         )
         c.queries.extend(queries)
+        seen = {url for url, _, _ in c.sources}
+        for hit in search_hits:
+            if (hit.snippet and hit.url not in seen and "facebook.com/" not in hit.url.lower()
+                    and is_hit_relevant(c.job.company_name, hit.title, hit.snippet)):
+                c.observe(hit.url, hit.snippet, "search_snippets")
+                c.offer_site(hit.url)
+                seen.add(hit.url)
         if result.skipped_reason or not result.url or not result.text:
             c.notes.append(f"social_skipped: {result.skipped_reason}")
             return

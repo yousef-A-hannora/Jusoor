@@ -19,7 +19,7 @@ from agents.enricher.tools.writer import DryRunWriter, PostgresWriter
 from agents.enricher.worker import EnrichmentWorker
 
 
-def build_pipeline(*, dry_run: bool = False, adaptive: bool = False) -> EnrichmentPipeline:
+def build_pipeline(*, dry_run: bool = False, adaptive: bool | None = None) -> EnrichmentPipeline:
     cfg = get_enricher_settings()
     cache = SqliteQueryCache(Path(cfg.output_dir) / "query_cache.sqlite")
     search_tool = SearxngSearchTool(
@@ -63,7 +63,8 @@ def build_pipeline(*, dry_run: bool = False, adaptive: bool = False) -> Enrichme
     )
     writer = DryRunWriter() if (dry_run or not cfg.jusoor_pg_dsn) else PostgresWriter(cfg.jusoor_pg_dsn)
     pipeline_type = EnrichmentPipeline
-    if adaptive:
+    use_adaptive = cfg.enricher_adaptive if adaptive is None else adaptive
+    if use_adaptive:
         from agents.enricher.adaptive import AdaptivePipeline
         pipeline_type = AdaptivePipeline
     return pipeline_type(

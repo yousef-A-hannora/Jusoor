@@ -14,6 +14,21 @@ ARABIC_NORM_MAP = str.maketrans("أإآةى", "اااهي")
 ARABIC_PREFIX_RE = re.compile(r"^(?:لل|ال|وال|بال|كال)")
 
 
+CITY_ALIASES = (
+    ("دبي", "dubai"), ("أبو ظبي", "أبوظبي", "abu dhabi", "abudhabi"),
+    ("مدينة الكويت", "kuwait city"), ("الغردقة", "hurghada"),
+    ("تبوك", "tabuk"), ("القاهرة", "cairo"), ("الأقصر", "luxor"),
+    ("الرياض", "riyadh"), ("جدة", "jeddah"),
+)
+
+
+def mentions_city(city: str, text: str) -> bool:
+    key = re.sub(r"[-\s]+", " ", city.casefold()).strip()
+    names = next((group for group in CITY_ALIASES if key in group), (key,))
+    normalized = re.sub(r"[-\s]+", " ", text.casefold())
+    return any(name and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", normalized) for name in names)
+
+
 def _norm_arabic(text: str) -> str:
     return (text or "").translate(ARABIC_NORM_MAP)
 
@@ -103,8 +118,7 @@ def verify_identity(
     known_city = str(known.get("city") or "").strip()
     cand_city = candidate_structured.get("city") or ""
     if known_city:
-        kl = known_city.lower()
-        if (cand_city and kl in cand_city.lower()) or kl in text_low:
+        if mentions_city(known_city, f"{cand_city} {text_low}"):
             evidence.append(f"city matches ({known_city})")
 
     # 4. Phone key (strongest identifier)

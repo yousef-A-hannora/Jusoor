@@ -5,6 +5,7 @@ import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import local
 
 from agents.enricher.__main__ import build_pipeline
 from agents.enricher.config import get_enricher_settings
@@ -24,7 +25,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--snapshot", type=Path, default=Path("data/enricher/gold_100.json"))
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--adaptive", action="store_true")
+    variants = parser.add_mutually_exclusive_group()
+    variants.add_argument("--adaptive", dest="adaptive", action="store_true", default=None)
+    variants.add_argument("--fixed-order", dest="adaptive", action="store_false")
     parser.add_argument("--limit", type=int)
     args = parser.parse_args()
     out = args.out
@@ -35,21 +38,36 @@ def main():
             parser.error("--limit must be positive")
         records = records[:args.limit]
     cfg = get_enricher_settings()
+    adaptive = cfg.enricher_adaptive if args.adaptive is None else args.adaptive
     key, endpoint, model = cfg.llm_credentials()
     if not key or model != MODEL or endpoint != "https://backend.sovereigneg.com/v1":
         raise ValueError("Expected the configured SovereignEG model")
     cfg.output_dir = str(out)
     cfg.enricher_cache_ttl_seconds = 0
     manifest = dict(model=model, records=records, mode="bronze-hard")
-    if args.adaptive:
+    if adaptive:
         manifest["pipeline"] = "adaptive"
     if (out / "manifest.json").exists():
         if json.loads((out / "manifest.json").read_text(encoding="utf8")) != manifest:
             raise ValueError("Choose a new output directory for a different snapshot or model")
     else:
         save(out / "manifest.json", manifest)
-    pipeline = build_pipeline(dry_run=True, adaptive=args.adaptive)
+    pipeline = build_pipeline(dry_run=True, adaptive=adaptive)
     session = pipeline.extractor.session
+    evidence = local()
+    fetch = pipeline.fetcher.fetch
+
+    def trace_fetch(url, **kwargs):
+        page = fetch(url, **kwargs)
+        if hasattr(evidence, "pages"):
+            evidence.pages.append({
+                "url": url, "final_url": page.final_url, "blocked": page.blocked,
+                "error": page.error, "status": page.status, "text": page.text,
+                "structured": page.structured,
+            })
+        return page
+
+    pipeline.fetcher.fetch = trace_fetch
 
     def process(rec):
         cid = rec["company_id"]
@@ -61,7 +79,12 @@ def main():
         job, masked = mask_record(rec, "bronze-hard")
         job.company_key = ""
         assert not job.source_urls and not set(masked).intersection(job.known)
-        result = pipeline.enrich(job)
+        evidence.pages = []
+        try:
+            result = pipeline.enrich(job)
+            save(out / f"{cid}.evidence.json", evidence.pages)
+        finally:
+            del evidence.pages
         save(result_path, result.model_dump())
         print("enriched", cid, result.new_level, result.seconds, result.llm_usage, flush=True)
 

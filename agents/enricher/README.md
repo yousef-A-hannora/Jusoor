@@ -3,7 +3,7 @@
 The Enricher fills missing fields on Silver and Bronze company records using public web sources, and only writes values it can trace back to a source page. It runs on its own schedule, separate from the client workflow, and promotes records up the data tiers (`bronze → silver → gold`) as it fills their gaps.
 
 > [!NOTE]
-> Code controls discovery, rate limits, evidence checks and database writes. The LLM handles candidate selection, extraction from collected evidence and evaluation grading. The queue worker, Bronze sampler and `eval` use the fixed-order pipeline. The [Gold benchmark](#adaptive-workflow-pilot) also supports an opt-in adaptive planner.
+> Code controls discovery, rate limits, evidence checks and database writes. The LLM handles candidate selection, extraction from collected evidence and evaluation grading. The queue worker, Bronze sampler, evaluation and Gold benchmark use the [adaptive workflow](#adaptive-workflow) by default.
 
 ---
 
@@ -64,7 +64,7 @@ flowchart LR
 
 ## How it works
 
-The default pipeline follows the steps below. Each step passes its findings on to later steps.
+The fixed-order baseline follows the steps below. See [Adaptive workflow](#adaptive-workflow) for the default.
 
 ```mermaid
 flowchart TD
@@ -199,6 +199,7 @@ Settings are read from the repository `.env` file (`agents/enricher/config.py`).
 | `JUSOOR_SEARXNG_URL` | `http://127.0.0.1:8888` | SearXNG endpoint |
 | `SEARCH_PAUSE_SECONDS` | `1.5` | Minimum gap between search queries |
 | `MAX_QUERIES_PER_LEAD` | `12` | Maximum searches per company across all stages, including aliases, Facebook and cache hits. Set to zero to disable search. |
+| `ENRICHER_ADAPTIVE` | `true` | Set to `false` to use the fixed-order baseline. |
 | `ENRICHER_CACHE_TTL_SECONDS` | `86400` | Lifetime of extraction and Facebook judge results. Set to zero to bypass this cache. |
 | `REQUEST_TIMEOUT` | `15` | HTTP timeout in seconds |
 | `MAX_RESPONSE_BYTES` | `1500000` | Maximum website response size in bytes |
@@ -224,7 +225,7 @@ The sample report includes per-record and aggregate `llm_usage` counts for judge
 
 ### Adaptive search budget
 
-The default pipeline chooses follow-up searches from the fields still missing. If the initial website candidates fail, it can search for the official site and check up to two new brand-matching links. Facebook gets up to two searches so other fields can use the remaining allowance.
+The fixed-order baseline chooses follow-up searches from the fields still missing. It tries two initial website candidates, then rechecks brand-matching links from official-site, contact, social and follow-up searches until a site passes verification. Each company gets up to six distinct candidate URL attempts. Blocked domains are skipped. The result notes record fetch errors and failed identity checks. Facebook gets up to two searches so other fields can use the remaining allowance.
 
 After social lookup, records with evidence can use a known domain or phone to narrow a search, try Arabic and English contact terms, or seek more context for classification and location. Follow-ups stop when the relevant fields are complete, the query options run out, two consecutive follow-ups yield no useful leads, or the configured ceiling is reached. The same contact corroboration rules apply throughout. An explicit `MAX_QUERIES_PER_LEAD=4` still caps the run at four.
 
@@ -243,7 +244,7 @@ Different sites can load concurrently. Within one process, same-domain page fetc
 | `py -m agents.enricher.enrich_sample --reset-seen` | Start a fresh random sample and replace the sampled-records history | No |
 | `py -m agents.enricher eval-snapshot --size 100` | Freeze a Gold sample balanced across EG, SA, AE and KW | No |
 | `py -m agents.enricher eval --mode silver --limit 10` | Hold-out evaluation (see [Evaluation](#evaluation)) | No |
-| `py -m agents.enricher.gold_benchmark --out data/enricher/gold_run` | Run resumable masked Gold enrichment and grading. Add `--adaptive` for the pilot. | No |
+| `py -m agents.enricher.gold_benchmark --out data/enricher/gold_run` | Run resumable masked Gold enrichment and grading. Use `--fixed-order` for the baseline. | No |
 | `py -m agents.enricher.gold_report data/enricher/gold_run` | Generate a summary and audit CSV from local checkpoints | No |
 | `py -m agents.enricher init` | Create the `enrich.*` tables | Schema only |
 | `py -m agents.enricher seed --tier silver --limit 100` | Queue Silver or Bronze records | Queue only |
@@ -296,7 +297,9 @@ Different sites can load concurrently. Within one process, same-domain page fetc
 
 ## Evaluation
 
-### Adaptive workflow pilot
+New Gold snapshots require a nonblank name, industry, description and at least one contact. When evaluating older snapshots, the report flags records missing required Gold fields with `reference_incomplete` and includes them in the totals for reproducibility.
+
+### Adaptive workflow
 
 The adaptive planner picks one action at a time and reassesses the company's missing fields and collected evidence after each action. To run it on the first ten frozen Gold records, use a fresh output directory.
 
@@ -309,11 +312,13 @@ Each company has a separate context. A single snippet can guide discovery. To fi
 
 The planner ranks website candidates by known domain, social link, independently observed email domain and brand match. It checks identity after redirects. These checks can miss legitimate domains with unrelated brand names. It reuses strong Facebook candidates and avoids broadening a query when useful evidence already exists.
 
-With no accepted contact, the planner can search for phone or WhatsApp evidence in Arabic or English. It can also issue a targeted official-site search and use the last query allowance for Facebook contact discovery. Aliases, general queries, reverse contact searches and Facebook share the query allowance.
+The planner can check a candidate phone with a reverse search, search for an official website and discover contacts through Facebook. Aliases, general queries, reverse contact searches and Facebook share the query allowance.
 
 The first LLM extraction requests missing city, address, industry and description fields. When a contact is available and industry or description is still missing, the planner allows one follow-up using newly collected site or social pages with at least 100 characters of fresh evidence.
 
 Each numeric checkpoint includes an `action_trace` with the action, reason, target, fields added and URLs behind the discovery hints.
+
+For stage diagnostics, run `py -m agents.enricher.gold_diagnostics <run> --out <report.json>`. The report checks whether reference matches appeared in saved search results, whether matching evidence reached an accepted page, and whether a reference site failed to load. New benchmark runs save fetch evidence alongside the result checkpoints. Older runs without fetch evidence provide search-level diagnostics. A missing cache match means the reference was not observed in the recorded snippets. Semantic misses require review of the evidence and reference labels.
 
 ### Masked Gold cost benchmark
 
@@ -381,7 +386,6 @@ Earlier runs on the same seed reached a higher fill rate (65%), but manual revie
 
 ## Known limitations
 
-- **Adaptive pilot gaps.** The adaptive tests for rejecting all fields from a geographically conflicting source and saving a verified Facebook profile as a website fallback are currently failing.
 - **Directory list is maintained by hand.** New aggregators appear in results and need to be added to `DIRECTORY_HOSTS`.
 - **Sparse records stay hard.** Records with only a generic name and a country (for example `Mail Garden`, AE) often end as `ambiguous`.
 - **LLM JSON mode can fail.** Some providers return `400 Failed to validate JSON`. The result includes an `llm_error` note and the failed step is skipped.
@@ -396,7 +400,7 @@ agents/enricher/
 ├── __main__.py         CLI: eval-snapshot, eval, init, seed, run-once, run, stats
 ├── config.py           Settings from .env
 ├── pipeline.py         Step order, buckets, directory filter, chaining, safeguards
-├── adaptive.py         Opt-in pipeline used by the masked Gold pilot
+├── adaptive.py         Default enrichment pipeline
 ├── planner.py          Adaptive action selection and follow-up extraction gate
 ├── context.py          Adaptive observations, contact corroboration and conflicts
 ├── identity.py         Relevance filter, two-key identity check, LLM judge
