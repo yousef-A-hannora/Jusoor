@@ -7,7 +7,7 @@ import re
 from typing import Any
 
 from dotenv import load_dotenv
-from openai import AsyncOpenAI
+from openai import AsyncOpenAI, OpenAIError
 
 from agents.identifier.prompts import (
     BATCH_SCORING_PROMPT,
@@ -115,13 +115,16 @@ class LeadMatcherAgent:
         repository: Any,
         model: str | None = None,
         api_key: str | None = None,
-        batch_size: int = 20,
+        batch_size: int = 10,
         tiers: tuple[LeadTier, ...] = ("golden",),
+        by_meaning: bool = True,
     ):
+        self.by_meaning = by_meaning
         self.tiers = tiers
         self.repository = repository
         self.model = model or os.getenv("LEADS_MODEL") or os.getenv("PROFILE_MODEL", "openrouter/free")
         self.api_key = api_key if api_key is not None else os.getenv("OPENROUTER_API_KEY", "")
+        self.base_url = os.getenv("OPENROUTER_BASE_URL") or "https://openrouter.ai/api/v1"
         self.batch_size = batch_size
         self._client: AsyncOpenAI | None = None
 
@@ -131,23 +134,28 @@ class LeadMatcherAgent:
         if self._client is None:
             self._client = AsyncOpenAI(
                 api_key=self.api_key,
-                base_url=os.getenv("OPENROUTER_BASE_URL") or "https://openrouter.ai/api/v1",
+                base_url=self.base_url,
                 timeout=30.0,
             )
         return self._client
 
-    async def make_plan(self, profile: CompanyProfile, use_llm: bool = True) -> dict[str, list[str]]:
+    def _extra(self) -> dict[str, Any]:
+        """Only OpenRouter knows this option; other APIs refuse it."""
+        return {"extra_body": {"reasoning": {"enabled": False}}} if "openrouter" in self.base_url else {}
+
+    async def make_plan(self, profile: CompanyProfile, use_llm: bool = True) -> dict[str, Any]:
         """What to search for, as plain lists: saved with the ticket, so a company that becomes gold later is
         compared with the same plan (fit)."""
-        categories, keywords, priority, countries = await self._expand_profile(profile, use_llm=use_llm)
+        categories, keywords, priority, countries, ideal_buyer = await self._expand_profile(profile, use_llm=use_llm)
         return {
             "categories": categories,
             "keywords": sorted(keywords),
             "priority_keywords": priority,
             "countries": sorted(countries),
+            "ideal_buyer": ideal_buyer,            # the LLM's description of the buyers, for the search by meaning
         }
 
-    def fit(self, lead: LeadRecord, profile: CompanyProfile, plan: dict[str, list[str]]) -> tuple[float, str]:
+    def fit(self, lead: LeadRecord, profile: CompanyProfile, plan: dict[str, Any]) -> tuple[float, str]:
         """(fit score 0 to 1, explanation) of one company for a saved plan."""
         scored = self._deterministic_score(
             lead=lead,
@@ -163,7 +171,7 @@ class LeadMatcherAgent:
         profile: CompanyProfile,
         total_leads: int = 1000,
         use_llm: bool = True,
-        plan: dict[str, list[str]] | None = None,
+        plan: dict[str, Any] | None = None,
     ) -> LeadMatchResponse:
         """use_llm: the LLM writes the plan and scores the candidates. With a ready `plan` it is not asked for one."""
         plan = plan or await self.make_plan(profile, use_llm=use_llm)
@@ -174,7 +182,16 @@ class LeadMatcherAgent:
 
         shortlists_by_tier: dict[LeadTier, list[_ScoredLead]] = {}
         for tier in self.tiers:
-            shortlist_limit = max(quotas[tier] * 2, quotas[tier] + 10)
+            shortlist_limit = max(quotas[tier] + 10, int(quotas[tier] * 1.5))
+            similarity: dict[str, float] = {}
+            close: list[LeadRecord] = []
+            if tier == "golden" and self.by_meaning and hasattr(self.repository, "search_by_meaning"):
+                try:
+                    found = await asyncio.to_thread(self.repository.search_by_meaning, plan, shortlist_limit)
+                    close = [lead for lead, _ in found]
+                    similarity = {lead.id: value for lead, value in found}
+                except (OpenAIError, RuntimeError) as exc:
+                    logger.warning("the embedding API does not answer (%s): matching by words", exc)
             if hasattr(self.repository, "search_candidates"):
                 candidates = await asyncio.to_thread(
                     self.repository.search_candidates,
@@ -190,10 +207,10 @@ class LeadMatcherAgent:
             else:
                 candidates = await asyncio.to_thread(self.repository.get_by_tier, tier)
 
-            # Enforce self-exclusion across all repository implementations.
+            # Found by meaning first, then what only the words find. The client itself is never a lead.
             candidates = [
                 lead
-                for lead in candidates
+                for lead in [*close, *(lead for lead in candidates if lead.id not in similarity)]
                 if lead.company_name.strip().lower() != self_name_norm
             ]
 
@@ -204,6 +221,7 @@ class LeadMatcherAgent:
                     target_categories=target_categories,
                     keywords=keywords,
                     target_countries=target_countries,
+                    similarity=similarity.get(lead.id, 0.0),
                 )
                 for lead in candidates
             ]
@@ -212,7 +230,7 @@ class LeadMatcherAgent:
 
         scored_by_tier: dict[LeadTier, list[_ScoredLead]] = {}
         if use_llm and self._get_client() is not None:
-            shared_semaphore = asyncio.Semaphore(1)
+            shared_semaphore = asyncio.Semaphore(4)
             refined_lists = await asyncio.gather(
                 *(
                     self._llm_refine_matches(
@@ -253,7 +271,7 @@ class LeadMatcherAgent:
 
     async def _expand_profile(
         self, profile: CompanyProfile, use_llm: bool
-    ) -> tuple[list[str], set[str], list[str], set[str]]:
+    ) -> tuple[list[str], set[str], list[str], set[str], str]:
         base_categories: list[str] = []
         for item in [
             *profile.target_buyer_segments,
@@ -285,6 +303,7 @@ class LeadMatcherAgent:
             keywords |= _tokenize(text)
 
         llm_priority_keywords: list[str] = []
+        ideal_buyer = ""
         client = self._get_client() if use_llm else None
         if client is not None:
             for attempt in range(2):
@@ -297,7 +316,7 @@ class LeadMatcherAgent:
                         ],
                         temperature=0.2,
                         max_tokens=1200,
-                        extra_body={"reasoning": {"enabled": False}},
+                        **self._extra(),
                     )
                     content = resp.choices[0].message.content or ""
                     parsed = self._parse_json(content)
@@ -326,6 +345,8 @@ class LeadMatcherAgent:
                     for ctry in parsed.get("target_countries", []):
                         if isinstance(ctry, str) and ctry.strip():
                             target_countries.add(ctry.strip().lower())
+                    if isinstance(parsed.get("rag_query"), str):
+                        ideal_buyer = parsed["rag_query"].strip()
                     break
                 except Exception as exc:
                     if attempt == 0:
@@ -345,7 +366,7 @@ class LeadMatcherAgent:
                 if tok not in priority_keywords:
                     priority_keywords.append(tok)
 
-        return base_categories, keywords, priority_keywords, target_countries
+        return base_categories, keywords, priority_keywords, target_countries, ideal_buyer
 
     def _deterministic_score(
         self,
@@ -354,6 +375,7 @@ class LeadMatcherAgent:
         target_categories: list[str],
         keywords: set[str],
         target_countries: set[str],
+        similarity: float = 0.0,
     ) -> _ScoredLead:
         lead_text = " ".join(
             [
@@ -388,7 +410,7 @@ class LeadMatcherAgent:
         )
         if cat_tokens and cat_tokens <= target_cat_tokens:
             raw_fit = max(raw_fit, MIN_FIT)      # exactly a buyer industry ("Hospitals"), even with a short record
-        fit_score = round(min(1.0, raw_fit), 3)
+        fit_score = round(min(1.0, max(raw_fit, similarity)), 3)
 
         # Location & country score (handles both full names like 'Egypt' and ISO codes like 'EG')
         lead_country_raw = lead.country.strip().lower()
@@ -489,21 +511,18 @@ class LeadMatcherAgent:
             for i in range(0, len(candidates), self.batch_size)
         ]
         if semaphore is None:
-            semaphore = asyncio.Semaphore(1)
+            semaphore = asyncio.Semaphore(4)
 
         async def _score_batch(batch: list[_ScoredLead]) -> list[dict[str, Any]]:
             batch_payload = [
                 {
                     "id": item.matched.id,
-                    "tier": item.matched.tier,
                     "company_name": item.matched.company_name,
                     "category": item.matched.category,
-                    "subcategories": item.matched.subcategories,
                     "country": item.matched.country,
                     "location": item.matched.location,
-                    "description": item.matched.description,
-                    "buying_signals": item.matched.buying_signals,
-                    "missing_fields": item.matched.fields_for_agent3,
+                    "description": (item.matched.description or "")[:300] or None,
+                    "buying_signals": item.matched.buying_signals[:2],
                 }
                 for item in batch
             ]
@@ -522,8 +541,9 @@ class LeadMatcherAgent:
                                 },
                             ],
                             temperature=0.2,
-                            max_tokens=2000,
-                            extra_body={"reasoning": {"enabled": False}},
+                            max_tokens=1600,
+                            response_format={"type": "json_object"},
+                            **self._extra(),
                         )
                         parsed = self._parse_json(resp.choices[0].message.content or "")
                         if isinstance(parsed, dict) and isinstance(parsed.get("results"), list):
@@ -557,7 +577,8 @@ class LeadMatcherAgent:
                 updated.append(item)
                 continue
 
-            fit_score = self._clamp_score(llm_row.get("fit_score"), item.fit_score)
+            competitor = llm_row.get("is_competitor") is True
+            fit_score = 0.0 if competitor else self._clamp_score(llm_row.get("fit_score"), item.fit_score)
             loc_score = self._clamp_score(llm_row.get("location_score"), item.location_score)
             overall = round(0.68 * fit_score + 0.32 * loc_score, 3)
             explanation = str(llm_row.get("explanation") or item.matched.explanation).strip()

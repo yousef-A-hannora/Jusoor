@@ -7,6 +7,11 @@ from agents.embedder.model import MIN_SIMILARITY, NAME, embed_queries, to_sql
 MAX_BUYERS = 20
 
 
+def buyers(plan):
+    """What to search for: the LLM's description of the ideal buyer (when there is one), then the buyer types."""
+    return [text for text in [plan.get("ideal_buyer"), *plan["categories"]] if text]
+
+
 def nearest(conn, vector, countries, limit):
     return conn.execute(
         """SELECT c.company_id, c.company_name, c.industry, 1 - (e.embedding <=> %s::halfvec) AS similarity
@@ -15,7 +20,7 @@ def nearest(conn, vector, countries, limit):
            ORDER BY similarity DESC LIMIT %s""", (to_sql(vector), NAME, countries, countries, limit)).fetchall()
 
 
-def search(conn, buyers, countries, limit, is_wrong=lambda company: False):
+def search(conn, wanted, countries, limit, is_wrong=lambda company: False):
     """[(company_id, similarity, buyer type)], best first, taking one company per buyer type in turn so that every
     type is represented."""
     seen = set()
@@ -27,8 +32,8 @@ def search(conn, buyers, countries, limit, is_wrong=lambda company: False):
                 seen.add(name)
                 yield company
 
-    buyers = buyers[:MAX_BUYERS]
-    turns = [(buyer, usable(nearest(conn, vector, countries, 2 * limit))) for buyer, vector in zip(buyers, embed_queries(buyers))]
+    wanted = wanted[:MAX_BUYERS]
+    turns = [(buyer, usable(nearest(conn, vector, countries, 2 * limit))) for buyer, vector in zip(wanted, embed_queries(wanted))]
     found = []
     while turns and len(found) < limit:
         for buyer, companies in list(turns):

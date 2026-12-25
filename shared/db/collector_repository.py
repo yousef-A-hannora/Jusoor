@@ -1,8 +1,9 @@
 """The collector's live Postgres as the identifier's lead pool (read only)."""
 
 import psycopg
+from psycopg.rows import dict_row
 
-from shared.db.duckdb_repository import DuckDBLeadRepository
+from shared.db.duckdb_repository import DuckDBLeadRepository, normalize_country_codes
 
 
 class _PgCursorAdapter:
@@ -38,6 +39,23 @@ class CollectorLeadRepository(DuckDBLeadRepository):
         rows = self._pg.execute("SELECT data_level, count(*) FROM core.companies GROUP BY 1").fetchall()
         names = {"gold": "golden", "silver": "silver", "bronze": "bronze"}
         return {names[level]: int(n) for level, n in rows if level in names}
+
+    def search_by_meaning(self, plan, limit):
+        """[(gold lead, similarity 0 to 1)] closest in meaning to the plan's buyers; [] without vectors."""
+        from agents.identifier import search
+
+        if self._pg.execute("SELECT to_regclass('core.company_embeddings')").fetchone()[0] is None:
+            return []
+        if self._pg.execute("SELECT 1 FROM core.company_embeddings LIMIT 1").fetchone() is None:
+            return []
+        countries = sorted(normalize_country_codes(plan["countries"]))
+        found = search.search(self._pg.cursor(row_factory=dict_row), search.buyers(plan), countries, limit)
+        similarity = {company_id: value for company_id, value, _ in found}
+        rows = self._pg.execute(
+            """SELECT company_id, company_key, company_name, country, city, industry, description, email, phone, website,
+                      domain, head_count, address, signal_count
+               FROM gold.companies WHERE company_id = ANY(%s)""", (list(similarity),)).fetchall()
+        return [(lead, similarity[row[0]]) for row, lead in zip(rows, self._records(rows, "golden"))]
 
     def decision_makers(self, company_keys):
         """{lead id (company_key): [decision maker]}, buyers first. Empty when the database has no such table yet."""

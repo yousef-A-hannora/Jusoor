@@ -194,7 +194,11 @@ class DuckDBLeadRepository:
         rows = self._conn.execute(
             query, [*kw_hit_params, *where_params, *order_params, limit]
         ).fetchall()
+        return self._records([row[:14] for row in rows], tier)
 
+    def _records(self, rows: list[tuple], tier: LeadTier) -> list[LeadRecord]:
+        """rows: company_id, company_key, company_name, country, city, industry, description, email, phone, website,
+        domain, head_count, address, signal_count."""
         company_keys = [r[1] for r in rows if r[13] and r[13] > 0]
         all_keys = [r[1] for r in rows if r[1]]
         signals_map = self._fetch_signals(company_keys)
@@ -217,7 +221,6 @@ class DuckDBLeadRepository:
                 head_count,
                 address,
                 _signal_count,
-                _kw_hits,
             ) = row
 
             raw_fields = {

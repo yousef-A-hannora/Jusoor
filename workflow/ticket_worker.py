@@ -87,7 +87,7 @@ async def profile(job, service, profiler=None):
 
 # ---------- match ----------
 def make_matcher(repository=None):
-    return LeadMatcherAgent(repository=repository, api_key=None if use_llm() else "")
+    return LeadMatcherAgent(repository=repository, api_key=None if use_llm() else "", by_meaning=False)
 
 
 async def match(job, service):
@@ -122,8 +122,9 @@ def by_meaning(conn, client, plan, wanted):
                 or (not use_llm() and own_category(client, company["industry"] or "")))
 
     countries = sorted(normalize_country_codes(plan["countries"]))
-    found = search.search(conn, plan["categories"], countries, wanted, is_wrong)
-    return [(company_id, similarity, "Fits the buyer type: " + buyer) for company_id, similarity, buyer in found]
+    found = search.search(conn, search.buyers(plan), countries, wanted, is_wrong)
+    return [(company_id, similarity, "Fits the description of your ideal buyer" if buyer == plan.get("ideal_buyer")
+             else "Fits the buyer type: " + buyer) for company_id, similarity, buyer in found]
 
 
 async def by_words(client, plan, wanted, service):
