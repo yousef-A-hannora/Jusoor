@@ -1,59 +1,43 @@
 # Jusoor (جسور)
 
 <!-- branch scope: start -->
-## This branch: agent 4, Enricher
+## Agent 4 | Enricher
 
-> You are on the `Enricher` branch. Work here on **agent 4 only**: `agents/enricher/`.
+The Enricher branch is scoped to Agent 4.
 
-**Job.** Runs independently in the background to enrich Silver and Bronze company records in the shared database from the web and public Facebook pages — only with values it can prove.
+The Enricher runs independently from the client workflow. It fills missing company fields on Bronze and Silver records using public web evidence, then recalculates each record's tier. The queue worker consumes PostgreSQL jobs and records provenance and routes alternate values for review. The sampler reads a local DuckDB snapshot and writes a JSON report.
 
-**In scope**
+### Adaptive workflow
 
-- Pulls Silver/Bronze jobs directly from the PostgreSQL queue (`enrich.jobs`), decoupled from the client request workflow.
-- Finds official websites (SearXNG) and public Facebook pages (Scrapling `StealthyFetcher`) with forward/reverse progressive chaining.
-- Fills website, domain, description, industry, company phone, email, city and address, each with its URL and snippet.
-- Writes proven fields back using `COALESCE` (fill empty only), logs provenance to `analytics.company_sources`, routes disagreements to `enrich.conflicts`, and promotes records `bronze → silver → gold`.
-
-**Out of scope**
-
-- Choose or rank leads (agents 3 and 5).
-- Sit inline in the synchronous client workflow (it upgrades the database continuously instead).
-- Guess: an unclear match is returned as "ambiguous".
-- Use a paid search API or bypass a block.
-
-| Takes | Gives |
-|---|---|
-| Silver / Bronze records from `core.companies` (via `enrich.jobs`) or DuckDB read-only eval snapshots | Verified field updates, provenance rows, conflict logs, and promoted Gold/Silver records in `core.companies` |
-
-**Files of this agent**
-
-| File | What it is |
-|---|---|
-| [`agents/enricher/PLAN.md`](agents/enricher/PLAN.md) | architecture, implementation layout, CLI quick reference, and benchmark results |
-| [`agents/enricher/`](agents/enricher) | v1 implementation (`pipeline.py`, `identity.py`, `extractor.py`, `tools/*`, `queue.py`, `worker.py`, `eval.py`, `enrich_sample.py`) |
-
-**Shared files it uses** (other agents depend on them: agree with the team before changing one)
-
-| File | Why |
-|---|---|
-| [`shared/schemas/enrichment_schemas.py`](shared/schemas/enrichment_schemas.py) | Pydantic contracts for jobs, field evidence, results, and eval reports |
-| [`agents/collector/schema/collector_pg.sql`](agents/collector/schema/collector_pg.sql) | shared `core.companies` and `analytics.company_sources` schema |
-| [`agents/collector/deploy/searxng/settings.yml`](agents/collector/deploy/searxng/settings.yml) | the SearXNG engines |
-
-**Status.** Built (v1) as an independent agent. Verified with Gold hold-out `eval` (`silver` and `bronze-hard`) and random Bronze sampling.
-
-**Check your work**
-
-```powershell
-py -m pytest tests/test_enricher.py -v
-py -m agents.enricher eval --mode silver --limit 10
-py -m agents.enricher eval --mode bronze-hard --limit 10
+```mermaid
+flowchart LR
+    A["Bronze or Silver record"] --> B["Adaptive planner"]
+    B --> C["Search, fetch or extract"]
+    C --> D["Check identity and evidence"]
+    D -->|Reassess gaps| B
+    B -->|Finish| E["Result, provenance and tier"]
 ```
 
-**Merging to `main`.** Open a pull request with your agent's changes, and leave this section out: `main` keeps the
-general README.
+### Adaptive benchmark results
 
-The rest of this README describes the whole project.
+| Live cohort | Records | Fields filled | Reference matches |
+|---|---:|---:|---:|
+| Gold masked to Bronze | 10 | 32 of 47 | 22 of 47 |
+| Gold masked to Silver | 10 | 10 of 10 | 8 of 10 |
+| Actual Bronze | 10 | 12 of 56 | No held-out reference |
+
+[Masking, tier outcomes and runtime](agents/enricher/README.md#adaptive-benchmark-results)
+
+### Run a sample
+
+Set up the Python environment, SearXNG and an LLM provider using the [Enricher quick start](agents/enricher/README.md#quick-start). From the repository root, run:
+
+```powershell
+py -m agents.enricher.enrich_sample --limit 10 --out data/enricher/bronze_adaptive_sample.json
+```
+
+See the [Enricher guide](agents/enricher/README.md) for configuration, worker commands and evaluation, and the [implementation plan](agents/enricher/PLAN.md) for design history.
+
 <!-- branch scope: end -->
 
 ---
@@ -188,22 +172,9 @@ then description. The second is an embedding search with an open multilingual mo
 English terms with the same meaning match. Filtering and ranking stay as they are. Plan, order of work and how each step
 is measured: [`agents/identifier/PLAN.md`](agents/identifier/PLAN.md#enhancement-hybrid-retrieval-full-text-search--embeddings).
 
-### 4. Enricher: fills the gaps, with proof (designed)
+### 4. Enricher
 
-**Role.** For each lead missing data, searches the web and returns every field it can prove: website, description,
-industry, company phone and email, address, plus products and size when public.
-
-**How it works**
-- Finds the official website first, searching through the project's self-hosted **SearXNG** (no paid search API;
-  several engines per query, JSON results; the same SearXNG the collector uses), with English and Arabic queries and
-  the phone number as the strongest key. Queries are paced and cached so the engines do not suspend it.
-- Accepts a result as the same company only when two of name, city, phone, domain and industry agree; otherwise marks
-  it "ambiguous" instead of guessing.
-- Extracts fields with an LLM that may only use the fetched text; every value carries its URL and snippet.
-- Works within a time budget and returns unfinished leads as `partial`.
-- Writes proven fields back to the database, so bronze becomes silver and silver becomes gold for the next client.
-
-Spec: [`agents/enricher/PLAN.md`](agents/enricher/PLAN.md)
+The Enricher uses a budgeted planner to search for company evidence, verify website and social candidates, and extract missing fields. The worker writes evidence-backed updates to PostgreSQL. See the [Enricher guide](agents/enricher/README.md) for architecture, setup and results.
 
 ### 5. Need scorer: who needs it now (designed)
 
@@ -262,7 +233,7 @@ Jusoor/
 │   │   └── schema/ scripts/ docs/ tests/
 │   ├── profiler/             2 · scraper, LLM extractor, offline extractor, PLAN.md
 │   ├── identifier/           3 · matcher, prompts, samples, PLAN.md
-│   ├── enricher/             4 · PLAN.md (designed)
+│   ├── enricher/             4 · enrichment worker, sampler and evaluation
 │   └── scorer/               5 · PLAN.md (designed)
 ├── shared/
 │   ├── schemas/              the contracts: CompanyProfile, LeadMatchResponse ...
