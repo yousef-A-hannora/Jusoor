@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-os.environ.pop("OPENROUTER_API_KEY", None)          # repeatable: no LLM in these checks
+os.environ["OPENROUTER_API_KEY"] = ""          # no LLM; empty, because load_dotenv() fills in a missing one
 
 import psycopg  # noqa: E402
 

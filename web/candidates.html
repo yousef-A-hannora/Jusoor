@@ -9,17 +9,57 @@
 </head>
 <body>
 <header class="top" data-app></header>
-<main class="wrap page">
-  <!-- Future work: when the need scorer is ready, list GET /tickets/{id}/leads here. -->
-  <div class="page-head"><div><div class="status" style="margin-bottom:8px">Coming soon</div><h1>Final candidates</h1></div></div>
-  <p class="lead">Your matches could buy from you. This page will show which of them need it most, so you know who to call first.</p>
-  <div class="grid" style="margin:30px 0">
-    <section class="card"><h3>A score for every company</h3><p>From 0 to 100, based on what the company does, its size and how easy it is to reach.</p></section>
-    <section class="card"><h3>The reasons behind it</h3><p>Each reason comes with the text it is based on and a link to the source.</p></section>
-    <section class="card"><h3>What to lead with</h3><p>A suggestion for which of your products to offer first.</p></section>
-  </div>
-  <a class="button" href="leads.html">See my matches for now</a>
-</main>
+<main class="wrap page" id="content"></main>
+
 <script src="app.js"></script>
+<script>
+  const PAGE = 25;
+  const BANDS = { hot: "Call first", warm: "Good fit", later: "Later" };
+  let ticket;
+  let shown = 0;
+
+  function link(url, text) {
+    return /^https?:\/\//.test(url || "") ? `<a href="${safe(url)}" target="_blank" rel="noopener noreferrer">${text}</a>` : "";
+  }
+
+  function candidate(c) {
+    const why = c.reasons || {};
+    const reasons = (why.reasons || []).slice(0, 3).map((r) => `<li dir="auto">${safe(r.text)} ${link(r.source_url, "Source")}</li>`).join("");
+    return `<article class="company">
+      <div><h3 dir="auto">${safe(c.company_name)}</h3>
+        <div class="badges"><span class="badge on">${safe(c.need_score)} / 100 · ${BANDS[c.band]}</span>
+          <span class="badge">${safe(industryName(c.industry))}</span>
+          <span class="badge" dir="auto">${safe([c.city, COUNTRIES[c.country] || c.country].filter(Boolean).join(", "))}</span></div>
+        ${why.why_now && why.breakdown?.timing > 0 ? `<p dir="auto"><b>Why now:</b> ${safe(why.why_now)}</p>` : ""}
+        ${why.pitch_angle ? `<p dir="auto"><b>Lead with:</b> ${safe(why.pitch_angle)}</p>` : ""}
+        ${reasons ? `<ul>${reasons}</ul>` : ""}</div>
+      <div class="contact">
+        ${c.phone ? `<a href="tel:${safe(c.phone)}">${safe(c.phone)}</a>` : ""}
+        ${c.email ? `<a href="mailto:${safe(c.email)}">${safe(c.email)}</a>` : ""}
+        ${link(c.website, "Website")}</div>
+    </article>`;
+  }
+
+  async function more() {
+    const { leads } = await api(`/tickets/${ticket.ticket_id}/leads?limit=${PAGE}&offset=${shown}`);
+    document.querySelector("#list").insertAdjacentHTML("beforeend", leads.map(candidate).join(""));
+    shown += leads.length;
+    document.querySelector("#more").hidden = shown >= ticket.leads.scored;
+  }
+
+  (async () => {
+    ticket = await latestTicket();
+    if (!ticket || !ticket.profile) return showEmpty("No candidates yet", "Tell us about your company in the chat first. Then we search for companies that could buy from you.");
+    if (!ticket.leads.scored) return showEmpty("No scores yet", "We score your matches one by one. Come back in a moment.");
+    const left = ticket.leads.total - ticket.leads.scored - ticket.leads.failed;
+    document.querySelector("#content").innerHTML = `
+      <div class="page-head"><h1>Final candidates</h1></div>
+      <p class="lead">Your matches, the ones that need you most first.${left ? ` ${left} are still being scored: refresh to see them.` : ""}</p>
+      <div id="list" style="margin-top:30px"></div>
+      <button class="button quiet" id="more" hidden>Show more</button>`;
+    document.querySelector("#more").onclick = more;
+    more();
+  })();
+</script>
 </body>
 </html>

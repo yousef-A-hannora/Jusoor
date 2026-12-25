@@ -23,6 +23,7 @@ def setup(conn):
         conn.execute("SELECT pg_advisory_xact_lock(7311)")          # the collector's init takes the same lock
         conn.execute((COLLECTOR_DIR / "schema" / "collector_pg.sql").read_text(encoding="utf-8"))
         conn.execute((SQL_DIR / "app.sql").read_text(encoding="utf-8"))
+        conn.execute((SQL_DIR / "signals.sql").read_text(encoding="utf-8"))
     if conn.execute("SELECT 1 FROM pg_available_extensions WHERE name = 'vector'").fetchone() is None:
         return False
     with conn.transaction():

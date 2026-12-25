@@ -121,10 +121,20 @@ def match_summary(conn, ticket_id, user_id):
 
 
 def feedback(conn, lead_id, user_id, outcome, note=None):
-    return conn.execute(
-        """INSERT INTO app.lead_feedback (lead_id, outcome, note)
-           SELECT l.lead_id, %s, %s FROM app.ticket_leads l JOIN app.tickets t USING (ticket_id)
-           WHERE l.lead_id = %s AND t.user_id = %s""", (outcome, note, lead_id, user_id)).rowcount == 1
+    """Saved for the client, and with the score's breakdown for the scorer's weights (agents/scorer/feedback.py)."""
+    with conn.transaction():
+        saved = conn.execute(
+            """INSERT INTO app.lead_feedback (lead_id, outcome, note)
+               SELECT l.lead_id, %s, %s FROM app.ticket_leads l JOIN app.tickets t USING (ticket_id)
+               WHERE l.lead_id = %s AND t.user_id = %s""", (outcome, note, lead_id, user_id)).rowcount == 1
+        if saved:
+            conn.execute(
+                """INSERT INTO analytics.scorer_outcomes (company_key, sector, outcome, feature_vector)
+                   SELECT c.company_key, coalesce(p.profile->>'primary_domain', 'general'), %s, l.reasons->'breakdown'
+                   FROM app.ticket_leads l JOIN core.companies c USING (company_id) JOIN app.tickets t USING (ticket_id)
+                   JOIN app.profiles p USING (profile_id)
+                   WHERE l.lead_id = %s AND l.reasons->'breakdown' IS NOT NULL""", (outcome, lead_id))
+    return saved
 
 
 # ---------- the services' side (called inside the transaction that finishes a job) ----------

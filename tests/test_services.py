@@ -16,16 +16,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-os.environ.pop("OPENROUTER_API_KEY", None)
+os.environ["OPENROUTER_API_KEY"] = ""          # no LLM; empty, because load_dotenv() fills in a missing one
 os.environ.pop("JUSOOR_ENRICHER_APPROVED", None)
 os.environ["EMBED_API_URL"] = "http://127.0.0.1:9"       # nobody answers there: tickets are matched by words
 
 from agents.embedder import service as embedder  # noqa: E402
 from agents.identifier import search  # noqa: E402
 from agents.enricher import enricher, planner, service as enricher_service  # noqa: E402
-from agents.scorer import scorer, service as scorer_service  # noqa: E402
+from agents.scorer import service as scorer_service  # noqa: E402
 from api import auth  # noqa: E402
 from shared import llm, mq, service as service_module, tickets  # noqa: E402
+from shared.db.collector_repository import CollectorLeadRepository  # noqa: E402
 from shared.db.setup import connect, setup  # noqa: E402
 from shared.schemas.input_schemas import CompanyInput  # noqa: E402
 from workflow import ticket_worker  # noqa: E402
@@ -41,21 +42,7 @@ def check(cond, msg):
 
 
 # ====================================================================== without a database
-print("\n-- scorer and enricher rules")
-COMPANY = {"company_id": 1, "company_name": "Nile Juice Factory", "country": "EG", "city": "Cairo", "industry": "Beverages",
-           "description": "Nile Juice Factory fills mango juice in plastic bottles for supermarkets.", "phone": "+20221234567",
-           "email": None, "website": "https://nilejuice.example", "domain": "nilejuice.example", "head_count": None}
-answer = {"product_fit": 0.9, "size": None, "negative": 0, "pitch_angle": "bottles", "reasons": [
-    {"text": "It fills juice in bottles.", "quote": "fills mango juice in plastic bottles"},
-    {"text": "It opened a new line.", "quote": "opened a third production line in 2026"}]}
-s = scorer.score(COMPANY, ["https://x.example"], 0.5, answer)
-check(len(s["reasons"]["reasons"]) == 1, "a reason whose quote is not in the company's text is dropped")
-check(s["reasons"]["unknown"] == ["timing", "size"] and s["need_score"] >= 75 and s["band"] == "hot",
-      "unknown parts do not count as zero")
-check(scorer.score(COMPANY, [], 0.5, {**answer, "negative": 1})["need_score"] == s["need_score"] - 40
-      or scorer.score(COMPANY, [], 0.5, {**answer, "negative": 1})["band"] != "hot", "a competitor loses points")
-check(scorer.score(COMPANY, [], 0.4)["reasons"]["method"] == "keywords", "without an LLM: the identifier's fit")
-
+print("\n-- enricher rules")
 GOOD = """<html><head><title>Delta Boxes</title><meta name="description" content="Delta Boxes makes corrugated cartons and
 printed packaging for food factories in Egypt and exports to the Gulf."></head><body><h1>Delta Boxes</h1>
 <p>Our plant in Tenth of Ramadan makes corrugated cartons.</p></body></html>"""
@@ -282,9 +269,43 @@ view = tickets.get(conn, ticket, user)
 shown = tickets.leads(conn, ticket, user)
 check(view["status"] == "done" and view["leads"]["scored"] == 7, "3 scorers at once: all scored, ticket done")
 check(len(shown) == 7 and all(x["need_score"] is not None and x["source_urls"] for x in shown), "leads with score and sources")
+check(all(sum(x["reasons"]["breakdown"].values()) >= 0 and x["reasons"]["why_now"] and x["reasons"]["pitch_angle"]
+          for x in shown), "every lead says how its score is made, why now, and what to lead with")
 check([x["need_score"] for x in shown] == sorted((x["need_score"] for x in shown), reverse=True), "best first")
 check(tickets.feedback(conn, shown[0]["lead_id"], user, "meeting") and not tickets.feedback(conn, shown[0]["lead_id"], stranger, "deal"),
       "feedback from the owner only")
+kept = conn.execute("SELECT * FROM analytics.scorer_outcomes").fetchall()
+check(len(kept) == 1 and kept[0]["outcome"] == "meeting" and "product_fit" in kept[0]["feature_vector"],
+      "feedback is kept with the score's breakdown, for the weights")
+
+box_key = row("Delta Boxes")[0]["company_key"]
+conn.execute("""INSERT INTO analytics.fact_signal (company_key, signal_type, country, evidence, evidence_url, source, published_date)
+                VALUES (%s, 'expansion', 'EG', 'Delta Boxes opens a new factory', 'https://news.jusoor.com/1', 'test', current_date)""",
+             (box_key,))
+before = next(x for x in shown if x["company_name"] == "Delta Boxes")
+conn.execute("UPDATE app.ticket_leads SET state = 'to_score' WHERE lead_id = %s", (before["lead_id"],))
+mq.put(conn, "score", before["lead_id"])
+asyncio.run(scorers())
+after = next(x for x in tickets.leads(conn, ticket, user) if x["company_name"] == "Delta Boxes")
+check(after["need_score"] > before["need_score"] and after["reasons"]["breakdown"]["timing"] > 0
+      and "new factory" in after["reasons"]["why_now"], "a recent buying signal raises the score and is the reason to call now")
+
+asked = []
+
+
+async def fake_score(profile, leads, *, use_llm, rubric):
+    asked.append(use_llm)
+    return await real_agent_score(profile, leads, use_llm=False, rubric=rubric)
+
+llm.available, scorer_service.LLM_LEADS = lambda: True, 2
+one_scorer = scorer_service.make_service(DSN, slots=1)
+agent = one_scorer.handlers["score"].__self__.agent
+real_agent_score, agent.score = agent.score, fake_score
+conn.execute("UPDATE app.ticket_leads SET state = 'to_score' WHERE ticket_id = %s", (ticket,))
+mq.put_many(conn, "score", [(x["lead_id"], x["rank"]) for x in shown])
+asyncio.run(drain(one_scorer))
+check(sorted(asked) == [False] * 5 + [True] * 2, "the LLM reads only the first SCORER_LLM_LEADS leads")
+llm.available = real[0]
 
 print("\n-- questions, cancel, failures")
 unclear = tickets.create(conn, user, CompanyInput(company_description="hello, we are a nice team"), 10)
@@ -309,17 +330,17 @@ check(tickets.get(conn, stopped, user)["status"] == "cancelled", "a cancelled ti
 
 broken = tickets.create(conn, user, CompanyInput(company_description=BRIEF), 10)
 work()
-real_score = scorer.score
+real_score = scorer_service.Scorer.score
 
 
-def bad_score(*args):
+async def bad_score(*args):
     raise RuntimeError("the LLM is down")
 
-scorer.score = bad_score
+scorer_service.Scorer.score = bad_score
 for _ in range(3):
     asyncio.run(scorers())
     conn.execute("UPDATE work.jobs SET run_after = now()")
-scorer.score = real_score
+scorer_service.Scorer.score = real_score
 view = tickets.get(conn, broken, user)
 check(view["status"] == "done" and view["leads"]["failed"] == view["leads"]["total"] > 0,
       "leads that cannot be scored do not keep the ticket open")
@@ -337,6 +358,12 @@ if VECTORS:
     ids = [company_id for company_id, similarity, buyer in found]
     check(len(ids) == len(set(ids)) == 5 and 1 not in ids and {b for *_, b in found} == {"hotels", "factories"},
           "search by meaning: no company twice, the excluded one left out, every buyer type in turn")
+    repository = CollectorLeadRepository(DSN)
+    plan = {"categories": ["hotels"], "ideal_buyer": "Hotels with a laundry.", "countries": ["kuwait"]}
+    close = repository.search_by_meaning(plan, 20)
+    check(len(close) == 6 and all(lead.country == "KW" and lead.source_urls and value > 0.9 for lead, value in close),
+          "the same search for /leads/match and the command line")
+    repository.close()
     check(search.search(conn, ["hotels"], ["QA"], 5) == [], "search by meaning keeps to the client's countries")
 else:
     print("skip vectors (no pgvector in this Postgres)")
