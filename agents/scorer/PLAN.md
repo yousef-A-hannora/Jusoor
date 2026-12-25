@@ -1,7 +1,7 @@
 # Agent 5: Need Scorer (vision)
 
 > **Changed on 2026-12-21, first step built:** [`service.py`](service.py) scores one lead per job, with any number of
-> instances, straight after the identifier; every lead is a gold company. [`scorer.py`](agent.py) covers product fit, size,
+> instances, straight after the identifier; every lead is a gold company. [`agent.py`](agent.py) covers product fit, size,
 > reachability, confidence and the negative signs. Timing evidence is not collected yet and is reported as unknown.
 
 ```
