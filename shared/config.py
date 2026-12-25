@@ -1,8 +1,10 @@
 import os
+import sys
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
+from dotenv import dotenv_values
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -32,3 +34,22 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+def setting(name: str, default: str | None = None) -> str:
+    """A value from the environment or .env."""
+    value = os.environ.get(name) or dotenv_values(ROOT / ".env").get(name) or default
+    if not value:
+        raise RuntimeError(f"set {name} in .env")
+    return value
+
+
+def pg_dsn() -> str:
+    """The Postgres every service shares."""
+    return setting("JUSOOR_PG_DSN")
+
+
+def use_collector() -> None:
+    """Make the collector's package `harness` importable (agent 1 is its own project)."""
+    if str(COLLECTOR_DIR) not in sys.path:
+        sys.path.append(str(COLLECTOR_DIR))

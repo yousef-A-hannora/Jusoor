@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Log in to Jusoor</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="sign">
+  <p><a class="logo" href="/">Jusoor<span>.</span></a></p>
+  <h2 id="title"></h2>
+  <form>
+    <label id="name-field">Your name <input name="name" autocomplete="name" maxlength="200"></label>
+    <label>Work email <input name="email" type="email" autocomplete="email" required></label>
+    <label>Password <input name="password" type="password" minlength="8" required></label>
+    <p class="error" role="alert" hidden></p>
+    <button class="button" style="width:100%"></button>
+  </form>
+  <p style="margin-top:20px"><span id="other-text"></span> <a id="other"></a></p>
+</main>
+
+<script src="app.js"></script>
+<script>
+  const form = document.querySelector("form");
+  const error = document.querySelector(".error");
+  const isNew = () => location.hash === "#new";
+
+  function show() {
+    document.querySelector("#title").textContent = isNew() ? "Create your account" : "Welcome back";
+    document.querySelector("#name-field").hidden = !isNew();
+    document.querySelector("form button").textContent = isNew() ? "Create account" : "Log in";
+    document.querySelector("#other-text").textContent = isNew() ? "Already have an account?" : "New to Jusoor?";
+    const other = document.querySelector("#other");
+    other.textContent = isNew() ? "Log in" : "Create an account";
+    other.href = isNew() ? "#" : "#new";
+    form.password.autocomplete = isNew() ? "new-password" : "current-password";
+    error.hidden = true;
+  }
+
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const button = form.querySelector("button");
+    const account = { email: form.email.value, password: form.password.value };
+    button.disabled = true;
+    try {
+      if (isNew()) await post("/auth/register", { ...account, name: form.elements.name.value || null });
+      localStorage.token = (await post("/auth/login", account)).access_token;
+      location.href = "chat.html";
+    } catch (problem) {
+      error.textContent = problem.message;
+      error.hidden = false;
+      button.disabled = false;
+    }
+  };
+
+  addEventListener("hashchange", show);
+  show();
+</script>
+</body>
+</html>

@@ -12,7 +12,8 @@ Always read `agents/RULES.md` first. The rules there are enforced in code too.
 ## Never
 - Edit `sources.yaml`, `sources.agent.yaml`, `data/` or `warehouse/` files by hand. Change sources only with `save_rules`.
 - Run `python -m harness.cli approve ...`: approving full runs is a person's decision.
-- Bypass robots.txt, a block, a CAPTCHA or Cloudflare; pretend to be a browser; store personal data.
+- Bypass robots.txt, a block, a CAPTCHA or Cloudflare; pretend to be a browser; store personal data beyond
+  the decision-maker rule (RULES.md rule 1).
 - Put keys in code or in a commit. Keys live in `.env` (ignored by git).
 - Type company data yourself or report a number that did not come from a tool result.
 

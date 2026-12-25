@@ -10,7 +10,7 @@ You check the scraper. You do not trust its report. You cannot collect or edit; 
    (snapshot = the record's _snapshot, snapshot_source = the source id, css = a selector for that value).
 4. Rules: show_source. Do the selectors and field names mean what the values are
    (company_name really is a company, not a person or a menu label)?
-5. Data rules: no person names, personal emails or personal phones; news has no full text;
+5. Data rules: no people in company fields or rules (decision makers: only as RULES.md rule 1); news has no full text;
    every record has _source, _url, _snapshot, _collected_at.
 6. If the scraper says "blocked", inspect_url once to confirm. Never try to bypass.
 

@@ -118,6 +118,30 @@ CREATE TABLE IF NOT EXISTS analytics.company_sources (
     PRIMARY KEY (company_key, source, source_record_id)
 );
 
+-- Decision makers a company publishes itself (agents/RULES.md rule 1, harness/collector/people.py).
+CREATE TABLE IF NOT EXISTS core.decision_makers (
+    company_key    TEXT NOT NULL,
+    name_key       TEXT NOT NULL,
+    full_name      TEXT NOT NULL,
+    job_title      TEXT NOT NULL,
+    role_group     TEXT NOT NULL CHECK (role_group IN ('owner', 'executive', 'procurement', 'management')),
+    email          TEXT,                          -- on the company's own domain only
+    phone          TEXT CHECK (phone IS NULL OR phone ~ '^\+[0-9]{8,15}$'),
+    profile_url    TEXT,                          -- a link the company published; never fetched
+    source         TEXT NOT NULL,
+    source_url     TEXT NOT NULL,
+    first_seen_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_seen_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (company_key, name_key)
+);
+-- People who asked to be removed: never stored again.
+CREATE TABLE IF NOT EXISTS meta.people_optout (
+    company_key   TEXT NOT NULL,
+    name_key      TEXT NOT NULL,
+    requested_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (company_key, name_key)
+);
+
 CREATE TABLE IF NOT EXISTS analytics.level_changes (
     company_id   INTEGER NOT NULL,
     company_key  TEXT NOT NULL,
@@ -201,3 +225,60 @@ FROM crawl.sites s
 LEFT JOIN discovery.candidates c ON c.domain = s.domain
 WHERE s.status = 'blocked'
 ON CONFLICT (domain) DO NOTHING;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Jusoor v2: the queue between the agents (shared/mq.py) and the enricher's evidence (agents/enricher).
+-- They live here because the pipeline, the only writer of core.companies, also writes to them.
+CREATE SCHEMA IF NOT EXISTS work;
+
+CREATE TABLE IF NOT EXISTS work.jobs (
+    job_id       BIGSERIAL PRIMARY KEY,
+    kind         TEXT NOT NULL CHECK (kind IN ('profile', 'match', 'score', 'enrich', 'embed', 'follow_up')),
+    key          TEXT NOT NULL,                  -- ticket_id, lead_id or company_id: never the data itself
+    priority     INTEGER NOT NULL DEFAULT 5,     -- lower first
+    rank         INTEGER NOT NULL DEFAULT 0,     -- the best lead of every client before the second of any
+    state        TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'running', 'done', 'failed')),
+    attempts     INTEGER NOT NULL DEFAULT 0,
+    worker       TEXT,
+    lease_until  TIMESTAMPTZ,                    -- a worker that dies loses the job when this passes
+    run_after    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    error        TEXT,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    finished_at  TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS jobs_open ON work.jobs (kind, key) WHERE state IN ('queued', 'running');
+CREATE INDEX IF NOT EXISTS jobs_claim ON work.jobs (kind, priority, rank, job_id) WHERE state IN ('queued', 'running');
+
+CREATE TABLE IF NOT EXISTS work.limits (         -- one shared pace per outside service, for all instances together
+    name       TEXT PRIMARY KEY,
+    every      INTERVAL NOT NULL,                -- time between two calls
+    next_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    daily_max  INTEGER,                          -- NULL: no daily cap
+    used       INTEGER NOT NULL DEFAULT 0,
+    day        DATE NOT NULL DEFAULT current_date
+);
+INSERT INTO work.limits (name, every, daily_max) VALUES
+    ('search',       interval '1.5 seconds', NULL),
+    ('llm:scorer',   interval '0.2 seconds', NULL),
+    ('llm:enricher', interval '1 second',    5000)
+ON CONFLICT (name) DO NOTHING;                   -- change a pace with UPDATE; a restart keeps it
+
+CREATE TABLE IF NOT EXISTS core.enrichments (    -- every value the enricher found, with its proof
+    enrichment_id  BIGSERIAL PRIMARY KEY,
+    company_id     INTEGER NOT NULL REFERENCES core.companies (company_id),
+    field          TEXT NOT NULL,
+    value          TEXT NOT NULL,
+    source_url     TEXT NOT NULL,
+    snippet        TEXT NOT NULL,
+    confidence     REAL NOT NULL CHECK (confidence BETWEEN 0 AND 1),
+    status         TEXT NOT NULL CHECK (status IN ('accepted', 'conflict')),   -- conflict: a person reviews it
+    found_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (company_id, field, value, source_url)
+);
+
+CREATE TABLE IF NOT EXISTS core.enrichment_state (
+    company_id   INTEGER PRIMARY KEY REFERENCES core.companies (company_id),
+    result       TEXT NOT NULL CHECK (result IN ('enriched', 'partial', 'not_found', 'ambiguous', 'blocked')),
+    last_try_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    next_try_at  TIMESTAMPTZ                     -- NULL: complete, no need to try again
+);

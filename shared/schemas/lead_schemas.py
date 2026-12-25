@@ -7,6 +7,18 @@ from shared.schemas.output_schemas import CompanyProfile
 LeadTier = Literal["golden", "bronze", "silver"]
 
 
+class DecisionMaker(BaseModel):
+    """A person who can decide on a purchase, as published by the company (agents/collector/agents/RULES.md rule 1)."""
+
+    full_name: str
+    job_title: str
+    role_group: Literal["owner", "executive", "procurement", "management"]
+    email: str | None = None
+    phone: str | None = None
+    profile_url: str | None = None
+    source_url: str
+
+
 class LeadRecord(BaseModel):
     """A candidate business stored in the 3-tier lead database."""
 
@@ -50,6 +62,8 @@ class MatchedLead(BaseModel):
     source_urls: list[str] = Field(default_factory=list)
     buying_signals_matched: list[str] = Field(default_factory=list)
     explanation: str
+    fit_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    decision_makers: list[DecisionMaker] = Field(default_factory=list)
     fields_for_agent3: list[str] = Field(default_factory=list)
 
 

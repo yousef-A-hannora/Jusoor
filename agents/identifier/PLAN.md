@@ -1,6 +1,12 @@
 # Agent 3: Initial Lead Suggester
 
-Jusoor pipeline:
+> **Changed on 2026-12-21:** the identifier uses **gold companies only** and hands them straight to the need scorer. The
+> enricher completes the other levels in the background. This replaces the parts below about using all three levels, quotas
+> and the enrichment budget (`tiers=LeadMatcherAgent.ALL_TIERS` still does that). Its search plan is saved with the ticket,
+> so companies that become gold later are compared with it. The vectors for the embedding search are made by
+> `agents/embedder`; the search by meaning is in `search.py` (see the README for the model chosen).
+
+Jusoor pipeline (before the change):
 
 ```
 1 Data collector  ->  warehouse (gold / silver / bronze, 1,265,065 companies)
@@ -111,8 +117,8 @@ Rules for the output:
 - Every company value comes from the warehouse; agent 3 never invents or "fixes" data. If a value looks wrong
   (example: a paint company whose industry is `party_and_event_planning`), it says so in `fit_reasons`, and
   agent 4 re-checks it.
-- Company data only. No personal names, personal emails or personal phones, even when a listing is named after
-  a person.
+- People appear only in `decision_makers`, read from `core.decision_makers` (`agents/collector/agents/RULES.md` rule 1)
+  after scoring: they are never sent to the LLM and never put in another field.
 
 A real example built from the warehouse is in `samples/output_example.json` (Natpack, Egypt). It returned 6 of 10 leads,
 which shows why step 3 and the widening in step 5 matter.

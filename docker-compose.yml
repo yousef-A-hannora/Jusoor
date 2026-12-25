@@ -1,0 +1,59 @@
+# The work environment: database with the gold companies and their vectors, website, API, profiler and identifier.
+#   1. cp .env.example .env          and set EMBED_API_KEY
+#   2. put jusoor_vectors.dump (from the team) in data/
+#   3. docker compose up -d --build  then open http://localhost:8000
+# The whole system with the 24/7 collector and enricher is in deploy/docker-compose.yml.
+name: jusoor-dev
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17-trixie
+    environment:
+      POSTGRES_USER: jusoor
+      POSTGRES_PASSWORD: ${DEV_PG_PASSWORD:-jusoor}         # only reachable from this computer
+      POSTGRES_DB: jusoor
+    configs:
+      - source: restore                                   # Postgres runs this once, when its volume is new
+        target: /docker-entrypoint-initdb.d/restore.sh
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./data:/data:ro
+    ports: ["127.0.0.1:${DEV_PG_PORT:-5436}:5432"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "jusoor"]
+      interval: 3s
+      retries: 60
+
+  web:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM python:3.13-slim
+        COPY requirements.txt /tmp/requirements.txt
+        RUN pip install --no-cache-dir -r /tmp/requirements.txt
+        WORKDIR /srv/jusoor
+        ENV PYTHONUNBUFFERED=1
+    command: sh -c "python -m shared.db.setup && python run_local.py"
+    environment:
+      HOST: 0.0.0.0
+      JUSOOR_PG_DSN: postgresql://jusoor:${DEV_PG_PASSWORD:-jusoor}@postgres:5432/jusoor
+      LEADS_DB_PATH: postgresql://jusoor:${DEV_PG_PASSWORD:-jusoor}@postgres:5432/jusoor
+      EMBED_API_KEY: ${EMBED_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    volumes: [".:/srv/jusoor"]                            # an edit in the code needs only: docker compose restart web
+    ports: ["127.0.0.1:${DEV_WEB_PORT:-8000}:8000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+
+configs:
+  restore:
+    content: |
+      if [ -f /data/jusoor_vectors.dump ]; then
+        echo "restoring data/jusoor_vectors.dump"
+        pg_restore -U jusoor -d jusoor --no-owner /data/jusoor_vectors.dump
+      else
+        echo "data/jusoor_vectors.dump not found: the database starts empty"
+      fi
+
+volumes:
+  pgdata:

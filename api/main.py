@@ -1,22 +1,14 @@
+"""The web server: the API and the website (folder web/)."""
 
-import logging
-from contextlib import asynccontextmanager
+from pathlib import Path
 
-from fastapi import FastAPI, Request
-
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
 from api.routes import route
+from api.tickets import route as tickets_route
 
-from shared.config import get_settings
-
-
-logger = logging.getLogger("jusoor.api") 
-
-app = FastAPI()
-# app.add_middleware(CorrelationIDMiddleware)
+app = FastAPI(title="Jusoor")
 app.include_router(route)
-
-@app.get("/")
-async def root():
-    return {"message": "Welcome to the main API entrypoint!"}
-
+app.include_router(tickets_route)
+app.mount("/", StaticFiles(directory=Path(__file__).resolve().parents[1] / "web", html=True), name="web")

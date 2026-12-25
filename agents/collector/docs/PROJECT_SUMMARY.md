@@ -27,7 +27,7 @@ The data harness (`agents/collector/`) has three ways to collect data:
   rules, runs a small trial and reports field coverage. A person approves before full runs. If the site changes later,
   the source is marked `needs_repair` and stops until it is fixed and approved again.
 
-Collection rules, enforced in code: company data only (no employee names, personal emails or personal phones);
+Collection rules, enforced in code: company data plus published decision makers (`agents/RULES.md` rule 1), no other employees or personal emails;
 robots.txt respected; at least 2 seconds between requests to one site; no bypassing blocks, CAPTCHAs, logins or
 paywalls; no keys in code.
 

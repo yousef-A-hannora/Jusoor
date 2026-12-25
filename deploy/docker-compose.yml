@@ -1,0 +1,98 @@
+# All of Jusoor on one server (4 GB RAM or more; the collector's browsers need most of it).
+#   cp deploy/.env.example deploy/.env                      (set the passwords)
+#   docker compose -f deploy/docker-compose.yml build
+#   docker compose -f deploy/docker-compose.yml up -d
+#   docker compose -f deploy/docker-compose.yml up -d --scale scorer=3 --scale enricher=2
+# It replaces agents/collector/deploy (Postgres + SearXNG only). To keep that database: stop the old stack and the
+# collector, make a backup, then set PG_VOLUME to its volume. Never run both on the same volume.
+name: jusoor
+
+x-service: &service
+  image: jusoor/service:2.0
+  restart: unless-stopped
+  volumes: ["..:/srv/jusoor"]
+  depends_on:
+    setup: {condition: service_completed_successfully}
+
+x-env: &env
+  JUSOOR_PG_DSN: postgresql://jusoor:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}@postgres:5432/jusoor
+  OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+  PROFILE_MODEL: ${PROFILE_MODEL:-openrouter/free}
+  LEADS_MODEL: ${LEADS_MODEL:-openrouter/free}
+  EMBED_API_KEY: ${EMBED_API_KEY:-}
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17-trixie          # postgres:17 + pgvector, same Debian: the old data keeps its order
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: jusoor
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: jusoor
+    command: ["postgres", "-c", "shared_buffers=256MB", "-c", "max_connections=100", "-c", "work_mem=8MB"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    ports: ["127.0.0.1:${PG_PORT:-5432}:5432"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "jusoor"]
+      interval: 5s
+      retries: 20
+
+  setup:                                          # creates or updates the schema, then stops
+    <<: *service
+    build: {context: .., dockerfile: deploy/Dockerfile}
+    restart: "no"
+    environment: *env
+    command: ["shared.db.setup"]
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  # ---- the client's side: talks through the queue ----
+  api:
+    <<: *service
+    environment: {<<: *env, LEADS_DB_PATH: "postgresql://jusoor:${POSTGRES_PASSWORD}@postgres:5432/jusoor"}
+    command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
+
+  ticket-worker:                                  # profiler, identifier, follow-up
+    <<: *service
+    environment: *env
+    command: ["workflow.ticket_worker"]
+
+  scorer:
+    <<: *service
+    environment: *env
+    command: ["agents.scorer.service"]
+
+  # ---- the database's side: 24/7, knows nothing about clients ----
+  collector:
+    <<: *service
+    environment:
+      <<: *env
+      PYTHONPATH: /srv/jusoor/agents/collector
+      JUSOOR_SEARXNG_URL: http://searxng:8080
+      JUSOOR_ENRICHER_APPROVED: ${JUSOOR_ENRICHER_APPROVED:-0}
+    working_dir: /srv/jusoor/agents/collector
+    command: ["harness.collector", "run", "--minutes", "1440"]
+
+  enricher:
+    <<: *service
+    environment: {<<: *env, JUSOOR_ENRICHER_APPROVED: "${JUSOOR_ENRICHER_APPROVED:-0}"}
+    command: ["agents.enricher.service"]
+
+  embedder:
+    <<: *service
+    environment: *env
+    command: ["agents.embedder.service"]
+
+  searxng:                                        # the collector's discovery only
+    image: searxng/searxng:latest
+    restart: unless-stopped
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?set SEARXNG_SECRET in deploy/.env}
+    volumes: ["../agents/collector/deploy/searxng:/etc/searxng"]
+    ports: ["127.0.0.1:8888:8080"]
+    mem_limit: 300m
+
+volumes:
+  pgdata:
+    name: ${PG_VOLUME:-jusoor_pgdata}

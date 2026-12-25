@@ -39,5 +39,20 @@ class CollectorLeadRepository(DuckDBLeadRepository):
         names = {"gold": "golden", "silver": "silver", "bronze": "bronze"}
         return {names[level]: int(n) for level, n in rows if level in names}
 
+    def decision_makers(self, company_keys):
+        """{lead id (company_key): [decision maker]}, buyers first. Empty when the database has no such table yet."""
+        if not company_keys or self._pg.execute("SELECT to_regclass('core.decision_makers')").fetchone()[0] is None:
+            return {}
+        rows = self._pg.execute(
+            """SELECT d.company_key, d.full_name, d.job_title, d.role_group, d.email, d.phone, d.profile_url, d.source_url
+               FROM core.decision_makers d WHERE d.company_key = ANY(%s)
+               ORDER BY array_position(ARRAY['procurement', 'owner', 'executive', 'management'], d.role_group),
+                        d.full_name""", (list(company_keys),)).fetchall()
+        fields = ("full_name", "job_title", "role_group", "email", "phone", "profile_url", "source_url")
+        found = {}
+        for company_key, *values in rows:
+            found.setdefault(company_key, []).append(dict(zip(fields, values)))
+        return found
+
     def _fetch_signals(self, company_keys):
         return {}                       # the collector has no signal table yet

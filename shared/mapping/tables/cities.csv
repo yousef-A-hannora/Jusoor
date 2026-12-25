@@ -1,0 +1,212 @@
+country,city_id,name_en,name_ar,region_id,lat,lon
+EG,cairo,Cairo,القاهرة,cairo,30.05,31.3
+EG,alexandria,Alexandria,الإسكندرية,alexandria,31.2,29.93
+EG,giza,Giza,الجيزة,giza,30.01,31.18
+EG,october,6th of October,السادس من أكتوبر,giza,29.95,30.93
+EG,sheikh_zayed,Sheikh Zayed,الشيخ زايد,giza,30.04,30.98
+EG,obour,Obour,العبور,qalyubia,30.2,31.47
+EG,tenth_ramadan,10th of Ramadan,العاشر من رمضان,sharqia,30.3,31.75
+EG,banha,Banha,بنها,qalyubia,30.46,31.18
+EG,shubra_el_kheima,Shubra El Kheima,شبرا الخيمة,qalyubia,30.12,31.26
+EG,qalyub,Qalyub,قليوب,qalyubia,30.18,31.21
+EG,qanater,El Qanater El Khayreya,القناطر الخيرية,qalyubia,30.19,31.13
+EG,shibin_el_qanater,Shibin El Qanater,شبين القناطر,qalyubia,30.31,31.32
+EG,khanka,El Khanka,الخانكة,qalyubia,30.21,31.37
+EG,khusus,El Khusus,الخصوص,qalyubia,30.16,31.31
+EG,tukh,Tukh,طوخ,qalyubia,30.35,31.2
+EG,mansoura,Mansoura,المنصورة,dakahlia,31.04,31.38
+EG,mit_ghamr,Mit Ghamr,ميت غمر,dakahlia,30.72,31.26
+EG,talkha,Talkha,طلخا,dakahlia,31.05,31.38
+EG,sinbillawin,Sinbillawin,السنبلاوين,dakahlia,30.88,31.46
+EG,belqas,Belqas,بلقاس,dakahlia,31.21,31.36
+EG,dekernes,Dekernes,دكرنس,dakahlia,31.09,31.6
+EG,sherbin,Sherbin,شربين,dakahlia,31.2,31.52
+EG,manzala,El Manzala,المنزلة,dakahlia,31.16,31.94
+EG,aga,Aga,أجا,dakahlia,30.94,31.29
+EG,minyat_el_nasr,Minyat El Nasr,منية النصر,dakahlia,31.12,31.64
+EG,tanta,Tanta,طنطا,gharbia,30.79,31.0
+EG,mahalla,El Mahalla El Kubra,المحلة الكبرى,gharbia,30.97,31.17
+EG,kafr_el_zayat,Kafr El Zayat,كفر الزيات,gharbia,30.82,30.82
+EG,samannoud,Samannoud,سمنود,gharbia,30.96,31.24
+EG,zefta,Zefta,زفتى,gharbia,30.71,31.24
+EG,santa,El Santa,السنطة,gharbia,30.75,31.13
+EG,zagazig,Zagazig,الزقازيق,sharqia,30.59,31.5
+EG,belbeis,Belbeis,بلبيس,sharqia,30.42,31.56
+EG,minya_el_qamh,Minya El Qamh,منيا القمح,sharqia,30.52,31.35
+EG,faqous,Faqous,فاقوس,sharqia,30.73,31.8
+EG,diyarb_negm,Diyarb Negm,ديرب نجم,sharqia,30.75,31.44
+EG,abu_kebir,Abu Kebir,أبو كبير,sharqia,30.73,31.67
+EG,kafr_saqr,Kafr Saqr,كفر صقر,sharqia,30.8,31.63
+EG,abu_hammad,Abu Hammad,أبو حماد,sharqia,30.53,31.67
+EG,shibin_el_kom,Shibin El Kom,شبين الكوم,monufia,30.56,31.01
+EG,sadat_city,Sadat City,مدينة السادات,monufia,30.38,30.52
+EG,quesna,Quesna,قويسنا,monufia,30.56,31.15
+EG,menouf,Menouf,منوف,monufia,30.47,30.93
+EG,ashmoun,Ashmoun,أشمون,monufia,30.3,30.98
+EG,bagour,El Bagour,الباجور,monufia,30.43,31.03
+EG,berket_el_sab,Berket El Sab,بركة السبع,monufia,30.63,31.08
+EG,tala,Tala,تلا,monufia,30.68,30.94
+EG,shohada,El Shohada,الشهداء,monufia,30.6,30.9
+EG,damanhour,Damanhour,دمنهور,beheira,31.04,30.47
+EG,kafr_el_dawwar,Kafr El Dawwar,كفر الدوار,beheira,31.13,30.13
+EG,itay_el_barud,Itay El Barud,إيتاى البارود,beheira,30.88,30.66
+EG,kom_hamada,Kom Hamada,كوم حمادة,beheira,30.76,30.7
+EG,edku,Edku,إدكو,beheira,31.31,30.3
+EG,rashid,Rashid (Rosetta),رشيد,beheira,31.4,30.42
+EG,kafr_el_sheikh,Kafr El Sheikh,كفر الشيخ,kafr_el_sheikh,31.11,30.94
+EG,desouk,Desouk,دسوق,kafr_el_sheikh,31.13,30.65
+EG,bella,Bella,بيلا,kafr_el_sheikh,31.17,31.22
+EG,damietta,Damietta,دمياط,damietta,31.42,31.81
+EG,new_damietta,New Damietta,دمياط الجديدة,damietta,31.44,31.68
+EG,ras_el_bar,Ras El Bar,رأس البر,damietta,31.51,31.83
+EG,faraskour,Faraskour,فارسكور,damietta,31.33,31.71
+EG,kafr_saad,Kafr Saad,كفر سعد,damietta,31.36,31.68
+EG,port_said,Port Said,بورسعيد,port_said,31.26,32.29
+EG,port_fouad,Port Fouad,بور فؤاد,port_said,31.25,32.32
+EG,ismailia,Ismailia,الإسماعيلية,ismailia,30.6,32.27
+EG,qantara,El Qantara,القنطرة,ismailia,30.85,32.31
+EG,suez,Suez,السويس,suez,29.97,32.54
+EG,ain_sokhna,Ain Sokhna,العين السخنة,suez,29.6,32.34
+EG,arish,Arish,العريش,north_sinai,31.13,33.8
+EG,sharm_el_sheikh,Sharm El Sheikh,شرم الشيخ,south_sinai,27.91,34.32
+EG,dahab,Dahab,دهب,south_sinai,28.5,34.51
+EG,hurghada,Hurghada,الغردقة,red_sea,27.23,33.82
+EG,el_gouna,El Gouna,الجونة,red_sea,27.4,33.67
+EG,marsa_alam,Marsa Alam,مرسى علم,red_sea,25.07,34.9
+EG,safaga,Safaga,سفاجا,red_sea,26.75,33.94
+EG,marsa_matrouh,Marsa Matrouh,مرسى مطروح,matrouh,31.35,27.24
+EG,alamein,El Alamein,العلمين,matrouh,30.83,28.95
+EG,faiyum,Faiyum,الفيوم,faiyum,29.31,30.84
+EG,beni_suef,Beni Suef,بني سويف,beni_suef,29.07,31.1
+EG,minya,Minya,المنيا,minya,28.11,30.75
+EG,mallawi,Mallawi,ملوى,minya,27.73,30.84
+EG,beni_mazar,Beni Mazar,بنى مزار,minya,28.5,30.8
+EG,maghagha,Maghagha,مغاغة,minya,28.65,30.84
+EG,assiut,Assiut,أسيوط,assiut,27.18,31.18
+EG,sohag,Sohag,سوهاج,sohag,26.56,31.69
+EG,tahta,Tahta,طهطا,sohag,26.77,31.5
+EG,girga,Girga,جرجا,sohag,26.34,31.89
+EG,akhmim,Akhmim,أخميم,sohag,26.56,31.75
+EG,qena,Qena,قنا,qena,26.16,32.72
+EG,nag_hammadi,Nag Hammadi,نجع حمادي,qena,26.05,32.24
+EG,luxor,Luxor,الأقصر,luxor,25.69,32.64
+EG,aswan,Aswan,أسوان,aswan,24.09,32.9
+SA,riyadh,Riyadh,الرياض,riyadh,24.71,46.7
+SA,diriyah,Diriyah,الدرعية,riyadh,24.75,46.55
+SA,kharj,Al Kharj,الخرج,riyadh,24.15,47.31
+SA,majmaah,Al Majmaah,المجمعة,riyadh,25.9,45.35
+SA,zulfi,Az Zulfi,الزلفي,riyadh,26.3,44.8
+SA,dawadmi,Ad Dawadimi,الدوادمي,riyadh,24.5,44.39
+SA,shaqra,Shaqra,شقراء,riyadh,25.24,45.25
+SA,muzahimiyah,Al Muzahimiyah,المزاحمية,riyadh,24.47,46.27
+SA,quwaiiyah,Al Quwaiiyah,القويعية,riyadh,24.05,45.27
+SA,wadi_ad_dawasir,Wadi Ad-Dawasir,وادي الدواسر,riyadh,20.45,44.8
+SA,aflaj,Al Aflaj,الأفلاج,riyadh,22.28,46.73
+SA,huraymila,Huraymila,حريملاء,riyadh,25.13,46.12
+SA,hotat_bani_tamim,Hotat Bani Tamim,حوطة بني تميم,riyadh,23.52,46.84
+SA,jeddah,Jeddah,جدة,makkah,21.54,39.18
+SA,makkah,Makkah,مكة المكرمة,makkah,21.42,39.84
+SA,taif,Taif,الطائف,makkah,21.28,40.42
+SA,rabigh,Rabigh,رابغ,makkah,22.8,39.03
+SA,qunfudhah,Al Qunfudhah,القنفذة,makkah,19.13,41.08
+SA,thuwal,Thuwal,ثول,makkah,22.28,39.11
+SA,kaec,King Abdullah Economic City,مدينة الملك عبدالله الاقتصادية,makkah,22.41,39.13
+SA,madinah,Madinah,المدينة المنورة,madinah,24.47,39.61
+SA,yanbu,Yanbu,ينبع,madinah,24.09,38.05
+SA,ula,AlUla,العلا,madinah,26.61,37.92
+SA,umluj,Umluj,أملج,tabuk,25.05,37.27
+SA,dammam,Dammam,الدمام,eastern,26.42,50.09
+SA,khobar,Khobar,الخبر,eastern,26.28,50.21
+SA,dhahran,Dhahran,الظهران,eastern,26.3,50.14
+SA,qatif,Qatif,القطيف,eastern,26.56,50.0
+SA,saihat,Saihat,سيهات,eastern,26.48,50.04
+SA,safwa,Safwa,صفوى,eastern,26.65,49.95
+SA,jubail,Jubail,الجبيل,eastern,27.0,49.62
+SA,ahsa,Al Ahsa (Hofuf),الأحساء,eastern,25.38,49.59
+SA,hafar_al_batin,Hafar Al-Batin,حفر الباطن,eastern,28.43,45.97
+SA,khafji,Khafji,الخفجي,eastern,28.43,48.49
+SA,ras_tanura,Ras Tanura,رأس تنورة,eastern,26.7,50.06
+SA,buqayq,Buqayq (Abqaiq),بقيق,eastern,25.93,49.67
+SA,nairyah,An Nairyah,النعيرية,eastern,27.47,48.49
+SA,buraydah,Buraydah,بريدة,qassim,26.35,43.97
+SA,unaizah,Unaizah,عنيزة,qassim,26.09,43.99
+SA,rass,Ar Rass,الرس,qassim,25.87,43.5
+SA,bukayriyah,Al Bukayriyah,البكيرية,qassim,26.14,43.66
+SA,badai,Al Badai,البدائع,qassim,25.98,43.73
+SA,mithnab,Al Mithnab,المذنب,qassim,25.86,44.22
+SA,riyadh_al_khabra,Riyadh Al Khabra,رياض الخبراء,qassim,26.06,43.55
+SA,hail,Hail,حائل,hail,27.52,41.7
+SA,tabuk,Tabuk,تبوك,tabuk,28.39,36.57
+SA,duba,Duba,ضباء,tabuk,27.35,35.7
+SA,wajh,Al Wajh,الوجه,tabuk,26.24,36.46
+SA,abha,Abha,أبها,asir,18.22,42.51
+SA,khamis_mushait,Khamis Mushait,خميس مشيط,asir,18.31,42.73
+SA,bisha,Bisha,بيشة,asir,20.0,42.6
+SA,dhahran_al_janub,Dhahran Al Janub,ظهران الجنوب,asir,17.66,43.5
+SA,namas,An Namas,النماص,asir,19.12,42.13
+SA,muhayil,Muhayil Asir,محايل عسير,asir,18.55,42.05
+SA,ahad_rafidah,Ahad Rafidah,أحد رفيدة,asir,18.21,42.84
+SA,jazan,Jazan,جازان,jazan,16.89,42.57
+SA,sabya,Sabya,صبيا,jazan,17.15,42.63
+SA,abu_arish,Abu Arish,أبو عريش,jazan,16.97,42.83
+SA,samtah,Samtah,صامطة,jazan,16.6,42.94
+SA,najran,Najran,نجران,najran,17.54,44.22
+SA,arar,Arar,عرعر,northern_borders,30.98,41.02
+SA,rafha,Rafha,رفحاء,northern_borders,29.63,43.5
+SA,turaif,Turaif,طريف,northern_borders,31.67,38.66
+SA,sakaka,Sakaka,سكاكا,jawf,29.97,40.21
+SA,qurayyat,Al Qurayyat,القريات,jawf,31.33,37.34
+SA,bahah,Al Bahah,الباحة,bahah,20.01,41.47
+SA,baljurashi,Baljurashi,بلجرشي,bahah,19.86,41.57
+AE,dubai,Dubai,دبي,dubai,25.17,55.27
+AE,hatta,Hatta,حتا,dubai,24.8,56.12
+AE,abu_dhabi,Abu Dhabi,أبوظبي,abu_dhabi,24.43,54.45
+AE,al_ain,Al Ain,العين,abu_dhabi,24.21,55.74
+AE,dhafra,Al Dhafra,الظفرة,abu_dhabi,23.7,53.7
+AE,ruwais,Al Ruwais,الرويس,abu_dhabi,24.09,52.7
+AE,sharjah,Sharjah,الشارقة,sharjah,25.33,55.41
+AE,khor_fakkan,Khor Fakkan,خور فكان,sharjah,25.34,56.35
+AE,kalba,Kalba,كلباء,sharjah,25.07,56.35
+AE,dhaid,Al Dhaid,الذيد,sharjah,25.28,55.88
+AE,dibba_al_hisn,Dibba Al-Hisn,دبا الحصن,sharjah,25.62,56.27
+AE,madam,Al Madam,المدام,sharjah,24.95,55.79
+AE,ajman,Ajman,عجمان,ajman,25.4,55.47
+AE,ras_al_khaimah,Ras Al Khaimah,رأس الخيمة,ras_al_khaimah,25.77,55.95
+AE,fujairah,Fujairah,الفجيرة,fujairah,25.13,56.33
+AE,dibba_al_fujairah,Dibba Al-Fujairah,دبا الفجيرة,fujairah,25.59,56.26
+AE,umm_al_quwain,Umm Al Quwain,أم القيوين,umm_al_quwain,25.55,55.55
+KW,kuwait_city,Kuwait City,مدينة الكويت,capital,29.37,47.98
+KW,shuwaikh,Shuwaikh,الشويخ,capital,29.35,47.94
+KW,rai,Al Rai,الري,farwaniya,29.31,47.94
+KW,hawalli,Hawalli,حولي,hawalli,29.33,48.03
+KW,salmiya,Salmiya,السالمية,hawalli,29.34,48.08
+KW,jabriya,Jabriya,الجابرية,hawalli,29.32,48.03
+KW,salwa,Salwa,سلوى,hawalli,29.29,48.08
+KW,bayan,Bayan,بيان,hawalli,29.3,48.05
+KW,mishref,Mishref,مشرف,hawalli,29.28,48.07
+KW,hitteen,Hitteen,حطين,hawalli,29.28,48.02
+KW,zahra,Zahra,الزهراء,hawalli,29.28,48.0
+KW,rumaithiya,Rumaithiya,الرميثية,hawalli,29.31,48.07
+KW,mubarak_al_abdullah,Mubarak Al-Abdullah,مبارك العبدالله,hawalli,29.24,48.05
+KW,farwaniya,Farwaniya,الفروانية,farwaniya,29.28,47.96
+KW,khaitan,Khaitan,خيطان,farwaniya,29.28,47.97
+KW,ardiya,Ardiya,العارضية,farwaniya,29.29,47.91
+KW,dajeej,Dajeej,الضجيج,farwaniya,29.26,47.96
+KW,jleeb,Jleeb Al-Shuyoukh,جليب الشيوخ,farwaniya,29.26,47.94
+KW,sabah_al_nasser,Sabah Al-Nasser,صباح الناصر,farwaniya,29.27,47.88
+KW,ahmadi,Ahmadi,الأحمدي,ahmadi,29.08,48.08
+KW,fahaheel,Fahaheel,الفحيحيل,ahmadi,29.08,48.13
+KW,mangaf,Mangaf,المنقف,ahmadi,29.1,48.13
+KW,mahboula,Mahboula,المهبولة,ahmadi,29.15,48.12
+KW,fintas,Fintas,الفنطاس,ahmadi,29.17,48.12
+KW,abu_halifa,Abu Halifa,أبو حليفة,ahmadi,29.13,48.13
+KW,egaila,Egaila,العقيلة,ahmadi,29.17,48.1
+KW,khiran,Khiran,الخيران,ahmadi,28.66,48.38
+KW,wafra,Wafra,الوفرة,ahmadi,28.6,48.0
+KW,jahra,Jahra,الجهراء,jahra,29.34,47.66
+KW,mubarak_al_kabeer,Mubarak Al-Kabeer,مبارك الكبير,mubarak_al_kabeer,29.19,48.08
+KW,sabah_al_salem,Sabah Al-Salem,صباح السالم,mubarak_al_kabeer,29.25,48.06
+KW,abu_fatira,Abu Fatira,أبو فطيرة,mubarak_al_kabeer,29.2,48.1
+KW,sabhan,Sabhan,صبحان,mubarak_al_kabeer,29.23,48.01
+KW,fnaitees,Fnaitees,الفنيطيس,mubarak_al_kabeer,29.22,48.09
+KW,adan,Adan,العدان,mubarak_al_kabeer,29.23,48.07

@@ -3,7 +3,7 @@
 Page kinds
   home     a site found by discovery: a company's own site (generic extraction) or a directory
            (marked directory_candidate: it needs agent rules and a person's approval, nothing is crawled)
-  contact  a contact / about page of a company site (at most 2 per site), merged by domain in the pipeline
+  contact  a contact / about page of a company site (at most 2 per site, plus one team page), merged by domain in the pipeline
   list     a list page of a rule source (sources.yaml / sources.agent.yaml); next pages queued
   detail   a company page of a rule source: fills the fields the card left empty
 """
@@ -13,7 +13,7 @@ import time
 from urllib.parse import urlencode, urljoin
 
 from harness import config, extract, robots, sources, storage
-from harness.collector import fetcher, frontier, pipeline, structured
+from harness.collector import fetcher, frontier, people, pipeline, structured
 from harness.runner import detail_link, page_params
 
 DISCOVERY_SOURCE = "web_discovery"
@@ -147,10 +147,13 @@ class Worker:
         record["source_record_id"] = site["domain"]
         if site.get("category") and empty(record.get("industry")):
             record["_category_hint"] = site["category"]   # the search category: kept apart, not a page value
+        record["decision_makers"] = people.extract(html, page.get("url") or url)
         await self.db(pipeline.stage, DISCOVERY_SOURCE, site["site_id"], provenance(record, DISCOVERY_SOURCE, url, sha, page))
         self.count("records_staged")
         self.count("companies_found")
-        for link in structured.contact_links(html, url):
+        links = structured.contact_links(html, url)
+        links += [x for x in structured.contact_links(html, url, 1, structured.TEAM_WORDS) if x not in links]
+        for link in links:
             await self.db(frontier.enqueue, site["site_id"], link, "contact", 1,
                           {"company_name": record["company_name"], "website": record.get("website")})
 
@@ -158,6 +161,9 @@ class Worker:
         meta = item.get("meta") or {}
         found = structured.extract_company(page["html"], url)
         record = {k: v for k, v in found.items() if k in ("phone", "email", "address", "city", "lat", "lon", "description")}
+        team = people.extract(page["html"], page.get("url") or url)
+        if team:
+            record["decision_makers"] = team
         if not record:
             return
         record["company_name"] = meta.get("company_name")

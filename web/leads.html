@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Matches | Jusoor</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top" data-app></header>
+<main class="wrap page" id="content"></main>
+
+<script src="app.js"></script>
+<script>
+  const PAGE = 25;
+  let ticket;
+  let shown = 0;
+
+  function bars(rows, names) {
+    const most = Math.max(...rows.map((r) => r.total));
+    return rows.map((r) => `<div class="bar"><span dir="auto">${safe(names ? names[r.name] || r.name : industryName(r.name))}</span>
+      <i style="width:${Math.max(2, 100 * r.total / most)}%"></i><b>${r.total}</b></div>`).join("");
+  }
+
+  function company(c) {
+    const website = /^https?:\/\//.test(c.website || "") ? `<a href="${safe(c.website)}" target="_blank" rel="noopener noreferrer">Website</a>` : "";
+    return `<article class="company">
+      <div><h3 dir="auto">${safe(c.company_name)}</h3>
+        <div class="badges"><span class="badge on">${safe(industryName(c.industry))}</span>
+          <span class="badge" dir="auto">${safe([c.city, COUNTRIES[c.country] || c.country].filter(Boolean).join(", "))}</span></div>
+        <p dir="auto">${safe(c.description)}</p></div>
+      <div class="contact">
+        ${c.phone ? `<a href="tel:${safe(c.phone)}">${safe(c.phone)}</a>` : ""}
+        ${c.email ? `<a href="mailto:${safe(c.email)}">${safe(c.email)}</a>` : ""}
+        ${website}</div>
+    </article>`;
+  }
+
+  async function more() {
+    const { matches } = await api(`/tickets/${ticket.ticket_id}/matches?limit=${PAGE}&offset=${shown}`);
+    document.querySelector("#list").insertAdjacentHTML("beforeend", matches.map(company).join(""));
+    shown += matches.length;
+    document.querySelector("#more").hidden = shown >= ticket.leads.total;
+  }
+
+  (async () => {
+    ticket = await latestTicket();
+    if (!ticket || !ticket.profile) return showEmpty("No matches yet", "Tell us about your company in the chat first. Then we search for companies that could buy from you.");
+    if (ticket.status === "matching") return showEmpty("We are still searching", "This takes a moment. You can follow it in the chat.");
+    if (!ticket.leads.total) return showEmpty("No company fits yet", "Try to describe your business again and name the kind of companies that buy from you.");
+    const { summary } = await api(`/tickets/${ticket.ticket_id}/matches?limit=1`);
+    document.querySelector("#content").innerHTML = `
+      <div class="page-head"><h1>Companies that could buy from you</h1></div>
+      <div class="grid" style="margin-bottom:36px">
+        <section class="card"><div class="big-number">${ticket.leads.total}</div>
+          <p>first matches for <span dir="auto">${safe(ticket.profile.company_name)}</span>, best fit first.</p></section>
+        <section class="card"><h3>By country</h3>${bars(summary.country, COUNTRIES)}</section>
+        <section class="card"><h3>By industry</h3>${bars(summary.industry.slice(0, 6))}</section>
+      </div>
+      <div id="list"></div>
+      <button class="button quiet" id="more" hidden>Show more</button>`;
+    document.querySelector("#more").onclick = more;
+    more();
+  })();
+</script>
+</body>
+</html>

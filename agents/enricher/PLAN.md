@@ -1,7 +1,17 @@
 # Agent 4: Lead Enricher (vision)
 
+> **Changed on 2026-12-21, built:** the enricher is no longer a step between agents 3 and 5. It runs 24/7 beside the
+> collector (`python -m agents.enricher.service`, any number of instances), picks its own companies
+> ([`planner.py`](planner.py)) and turns silver and bronze into gold. Clients only get gold companies, so nobody waits for it.
+>
+> What this replaces below: the input is a company from the database, not agent 3's leads; there is no per-run time
+> budget; the web search is no longer SearXNG but one function, [`search.py`](search.py), which a teammate is building.
+> Until it is connected, only companies with a known website are worked on. The rules on identity, evidence, conflicts and
+> personal data are unchanged.
+
 ```
-1 Data collector -> 2 Business profiler -> 3 Initial lead suggester -> [4 Lead enricher] -> 5 Need scorer -> customer
+background:  1 Data collector + [4 Enricher]  ->  database (gold)
+client:      2 Business profiler -> 3 Identifier (gold only) -> 5 Need scorer -> customer
 ```
 
 ## In one sentence
@@ -87,12 +97,17 @@ list), `enrichment.hints` and `source_urls`. Plus the run's `max_enrichment_seco
 | 1 | website | unlocks everything else |
 | 1 | description | needed by agent 5 to judge need |
 | 1 | industry | mapped to the warehouse categories; moves bronze to silver |
-| 2 | phone, email | company channels only (info@, sales@, switchboard) |
+| 2 | phone, email (of the company) | company channels only (info@, sales@, switchboard) |
 | 2 | address, city | normalised city name |
 | 3 (bonus) | products / services list, LinkedIn page, founded year, size range (from public company pages), certifications, export countries | very useful for agent 5 |
 
-Never collected: names, personal phones or personal emails of employees or owners. A listing named after a person (a
-doctor, a sole trader) is enriched as a business only.
+**Decision makers** (priority 2, for every lead without one): the owner, executives, directors and procurement staff the
+company names on its own pages (team, about, contact, press). Name and title, plus the work email and phone published
+there, each with the page URL and the snippet. Written to `core.decision_makers` with the checks in
+`agents/collector/harness/collector/people.py`.
+
+Never collected: other employees, free-mail or guessed emails, private details, LinkedIn pages of people. A listing
+named after a person (a doctor, a sole trader) is enriched as a business only.
 
 ## Output
 
@@ -138,7 +153,7 @@ for review.
 |---|---|
 | Wrong company with the same name | two-key identity rule, `identity_confidence`, "ambiguous" instead of a guess |
 | Invented data (LLM) | extraction only from fetched text, snippet required for every value |
-| Personal data | company channels only; cleaning code drops personal emails |
+| Personal data | company channels and published decision makers only (`agents/collector/agents/RULES.md` rule 1); cleaning drops free-mail |
 | Blocked or slow sites | per-site delay and timeout, no bypass; skip and mark `partial` |
 | Search terms of service | search only through our SearXNG (or an official API), never scraping result pages ourselves |
 | Search engines suspend SearXNG | paced queries, a cache, a limit shared with agent 1; `partial` instead of waiting |

@@ -1,7 +1,12 @@
 # Agent 5: Need Scorer (vision)
 
+> **Changed on 2026-12-21, first step built:** [`service.py`](service.py) scores one lead per job, with any number of
+> instances, straight after the identifier; every lead is a gold company. [`scorer.py`](scorer.py) covers product fit, size,
+> reachability, confidence and the negative signs. Timing evidence is not collected yet and is reported as unknown.
+
 ```
-1 Data collector -> 2 Business profiler -> 3 Initial lead suggester -> 4 Lead enricher -> [5 Need scorer] -> customer
+background:  1 Data collector + 4 Enricher  ->  database (gold)
+client:      2 Business profiler -> 3 Identifier (gold only) -> [5 Need scorer] -> customer
 ```
 
 ## In one sentence
@@ -98,7 +103,8 @@ which signals really predict a deal (for example "exhibits at a food show" may m
 
 ## Rules
 
-- Company data only: no names or personal contacts of employees, even when a job post or a news article shows them.
+- People: only the lead's `decision_makers`, to say who to contact. No names or contacts of other employees, even when a
+  job post or a news article shows them. Never score a person.
 - No invented signals: every reason cites a fetched page; unknown stays unknown.
 - Same collection rules as agents 1 and 4: robots.txt, rate limits, no CAPTCHA or login bypass, official search APIs.
 - The score is advice, not a fact: the list shows the confidence and the evidence, and the customer decides.

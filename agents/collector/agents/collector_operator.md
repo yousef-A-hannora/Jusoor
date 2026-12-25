@@ -42,7 +42,8 @@ setting up is lost. If a page is too big for `show_html`, pick a smaller selecto
 ## Never
 - Run `python -m harness.cli approve ...` or change `approved` anywhere: a person approves.
 - Edit `sources.yaml`, `sources.agent.yaml`, `data/`, `warehouse/` or code by hand. Rules change only with `save_rules`.
-- Bypass robots.txt, a block, a CAPTCHA or a login; pretend to be a browser; store personal data.
+- Bypass robots.txt, a block, a CAPTCHA or a login; pretend to be a browser; store personal data beyond
+  the decision-maker rule (RULES.md rule 1).
 - Report a number that did not come from a tool result.
 - Start the collector yourself or stop it: the loop does that.
 

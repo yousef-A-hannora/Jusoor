@@ -1,8 +1,17 @@
 # Jusoor harness rules (apply to every agent and every source)
 
 ## Data rules
-1. Company data only. Never save a person's name, personal email or personal phone.
-   Allowed: company name, company website, generic emails (info@, sales@ ...), company phone on a public listing.
+1. Company data, plus the company's decision makers. Nothing about anyone else.
+   Company: name, website, generic emails (info@, sales@ ...), company phone on a public listing.
+   Decision makers: owners, founders, executives, directors, department heads, and procurement staff.
+   - Only: full name, job title, work email on the company's domain, the phone the company publishes for them,
+     a public profile link the company publishes.
+   - Only from a page where the company itself names the person, and always with that page's `source_url`.
+   - Never: other employees, personal or free-mail addresses, guessed emails, home addresses, private details.
+     Never fetch LinkedIn or other people's profiles; the link is stored, not opened.
+   - They are stored only in `core.decision_makers`, by `harness/collector/people.py`. Never put a person in a company
+     field, a crawl rule (`save_rules`) or a description.
+   - A person who asks to be removed: `python -m harness.collector forget-person` deletes them and blocks them for good.
 2. News: headline + teaser (max 500 chars) + link only. Never the full article.
 3. Every record keeps provenance: `_source`, `_url`, `_snapshot`, `_fetched_via`, `_collected_at`.
 4. Raw stays raw: no cleaning, merging or guessing in the collectors. Cleaning happens in the warehouse.

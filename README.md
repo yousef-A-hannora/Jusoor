@@ -6,31 +6,52 @@ A company tells Jusoor what it does: by its website, a short description, or a r
 buy from it, finds those companies in its own database of more than 1.27 million businesses, and returns a list of leads
 with contact details, the reason each lead fits, and the link every piece of data came from.
 
-Five agents work in a chain. Each one does one job and hands a structured result to the next.
+The system has two sides that meet in one PostgreSQL database:
+
+- **The background side** works 24/7 and knows nothing about clients. The collector finds companies, the enricher
+  completes the ones with missing data until they are gold, and the embedder prepares every gold company for search.
+- **The client side** answers a client's ticket. The profiler, the identifier and the need scorer pass it to each other
+  through a message queue, and use only gold companies, so the client never waits for missing data to be collected.
 
 ```mermaid
-flowchart LR
-    W["Open data, directories,<br/>company websites"] --> A1
-    A1["1 · Collector<br/>builds the company database"] --> DB[("Companies<br/>gold · silver · bronze")]
-    C["Client: website,<br/>CSV or text"] --> A2["2 · Profiler<br/>who is the client?"]
-    A2 -- CompanyProfile --> A3["3 · Identifier<br/>who could buy?"]
-    DB --> A3
-    A3 -- "leads + missing fields" --> A4["4 · Enricher<br/>fill the gaps"]
-    A4 -- "complete leads" --> A5["5 · Need scorer<br/>who needs it now?"]
-    A5 --> R["Ranked leads<br/>for the client"]
-    A3 -. "too few leads: new sites to crawl" .-> A1
-    A4 -. "proven fields go back" .-> DB
+flowchart TB
+    subgraph BG["Background, 24/7"]
+        direction LR
+        W["Open data, directories,<br/>company websites"] --> A1["1 · Collector"]
+        A1 --> P["Pipeline<br/>clean, merge, grade"]
+        A4["4 · Enricher × N<br/>completes silver and bronze"] -- "proven fields" --> P
+        E["Embedder<br/>gold companies"]
+    end
+    subgraph PG["PostgreSQL"]
+        direction LR
+        DB[("Companies<br/>gold · silver · bronze")]
+        Q[["Message queue<br/>work.jobs"]]
+        T[("Users, profiles,<br/>tickets, leads")]
+    end
+    subgraph CL["Client's ticket"]
+        direction LR
+        API["API"] -- profile --> A2["2 · Profiler"]
+        A2 -- match --> A3["3 · Identifier<br/>gold only"]
+        A3 -- "score, one per lead" --> A5["5 · Need scorer × N"]
+        F["Follow-up"] -- score --> A5
+    end
+    P --> DB
+    DB -- "incomplete companies" --> A4
+    P -- "embed: became gold" --> E
+    E -- follow_up --> F
+    DB -- gold --> A3
+    A5 --> T
+    T --> API
+    CL <-. "every arrow between agents is a job here" .-> Q
 ```
 
-| # | Agent | Question it answers | Status | Code |
-|---|---|---|---|---|
-| 1 | Collector | Which companies exist, and what do we know about them? | Built, runs 24/7 | [`agents/collector/`](agents/collector) |
-| 2 | Profiler | Who is the client, what does it sell, to whom? | Built | [`agents/profiler/`](agents/profiler) |
-| 3 | Identifier | Which companies could buy from the client? | Built | [`agents/identifier/`](agents/identifier) |
-| 4 | Enricher | What is missing about each lead, and can we prove it from the web? | Designed | [spec](agents/enricher/PLAN.md) |
-| 5 | Need scorer | Which leads need the client's offering now, and why? | Designed | [spec](agents/scorer/PLAN.md) |
-
-Agents 1, 2 and 3 already run together as one workflow: [`workflow/run_workflow.py`](workflow/run_workflow.py).
+| # | Agent | Question it answers | Runs as | Status | Code |
+|---|---|---|---|---|---|
+| 1 | Collector | Which companies exist, and what do we know about them? | `collector`, 24/7 | Built | [`agents/collector/`](agents/collector) |
+| 4 | Enricher | What is missing about a company, and can we prove it from the web? | `enricher` × N, 24/7 | Built for companies with a website; the web search is not connected yet | [`agents/enricher/`](agents/enricher) |
+| 2 | Profiler | Who is the client, what does it sell, to whom? | `ticket-worker` | Built | [`agents/profiler/`](agents/profiler) |
+| 3 | Identifier | Which gold companies could buy from the client? | `ticket-worker` | Built | [`agents/identifier/`](agents/identifier) |
+| 5 | Need scorer | Which leads need the client's offering, and why? | `scorer` × N | First version: fit, size, contact; timing signals are next | [`agents/scorer/`](agents/scorer) |
 
 ---
 
@@ -48,11 +69,59 @@ better for the next client.
 
 | Level | Rule | Use |
 |---|---|---|
-| Gold | contact (phone or email) + industry + description | ready to contact |
-| Silver | contact + industry | contactable, needs a description |
-| Bronze | anything else that passed cleaning | needs enrichment first |
+| Gold | contact (phone or email) + industry + description | the leads of every client |
+| Silver | contact + industry | the enricher looks for a description |
+| Bronze | anything else that passed cleaning | the enricher looks for what is missing |
 
-A company only moves up: when a later source adds the missing fields, it is promoted.
+A company only moves up: when a later source or the enricher adds the missing fields, it is promoted. Clients get gold
+companies only.
+
+---
+
+## How a ticket works
+
+1. The client opens a ticket (`POST /tickets`) and gets its ID at once. The API only saves it and puts a job in the queue.
+2. The **profiler** builds the client's profile. If something is unclear the ticket becomes `needs_input` with questions,
+   and goes on after `POST /tickets/{id}/answers`.
+3. The **identifier** saves a search plan and the gold companies that fit, and puts one `score` job per lead.
+4. Any number of **scorers** take these jobs. Leads show in `GET /tickets/{id}/leads` as they are scored, best first.
+5. When all of them are scored the ticket is `done`. For 90 days after that, a company that becomes gold and fits the
+   saved search plan is scored and added as a new lead (`?only_new=true`).
+
+Ticket states: `queued` → `profiling` → (`needs_input`) → `matching` → `scoring` → `done`, or `failed` / `cancelled`.
+
+## How the agents talk
+
+The message queue is one table, `work.jobs`, in the same PostgreSQL ([`shared/mq.py`](shared/mq.py)). A message holds a
+kind and an ID, never the data. There is no broker to run, and an agent saves its result and sends the next message in one
+transaction, so one cannot happen without the other.
+
+| Job | Put by | Done by | Result |
+|---|---|---|---|
+| `profile` | API | ticket-worker | profile, then `match`; or questions |
+| `match` | profiler | ticket-worker | leads, then one `score` each |
+| `score` | identifier, follow-up | scorer × N | need score and reasons |
+| `enrich` | enricher's planner | enricher × N | a record for the pipeline |
+| `embed` | pipeline, when a company is gold | embedder | vector, then `follow_up` |
+| `follow_up` | embedder | ticket-worker | new leads for tickets it fits, then `score` |
+
+- **Many instances:** `FOR UPDATE SKIP LOCKED` gives each instance a different job. Start more to go faster.
+- **A worker that dies** loses its job after 10 minutes and another one takes it. After 3 attempts the job is `failed`; one
+  failed lead never keeps a ticket open.
+- **Shared pace:** `work.limits` holds one speed limit (and a daily cap) per outside service for all instances together.
+
+## The schema
+
+| Schema | Holds | Created by |
+|---|---|---|
+| `core`, `analytics`, `staging`, `crawl`, `meta` | companies and their sources, crawling | [`agents/collector/schema/collector_pg.sql`](agents/collector/schema/collector_pg.sql) |
+| `core.enrichments`, `core.enrichment_state` | every value the enricher found with its page and quote; what was tried and when to try again | same file |
+| `work` | `jobs` (the queue), `limits` (shared pace) | same file |
+| `app` | `users`, `sessions`, `profiles`, `tickets`, `ticket_leads`, `lead_feedback` | [`shared/db/sql/app.sql`](shared/db/sql/app.sql) |
+| `core.company_embeddings` | one vector per gold company (needs pgvector) | [`shared/db/sql/embeddings.sql`](shared/db/sql/embeddings.sql) |
+
+Only the collector's pipeline writes to `core.companies`. `python -m shared.db.setup` creates everything and is safe to repeat.
+Design and reasons (Arabic): [`docs/system-design-v2-ar.html`](docs/system-design-v2-ar.html).
 
 ---
 
@@ -61,7 +130,7 @@ A company only moves up: when a later source adds the missing fields, it is prom
 ### 1. Collector: builds the company database
 
 **Role.** Collects company data from open datasets, business directories and company websites, cleans it into one
-schema, merges the same company across sources, and grades it gold, silver or bronze. It feeds agent 3.
+schema, merges the same company across sources, and grades it gold, silver or bronze.
 
 **How it works**
 - **Bulk sources:** open datasets and APIs (Overture Maps, Foursquare open places, OpenStreetMap, GLEIF, Wikidata) and
@@ -81,7 +150,7 @@ schema, merges the same company across sources, and grades it gold, silver or br
 - **Storage:** PostgreSQL (`core.companies`, views `gold/silver/bronze.companies`, `analytics.company_sources` with the
   source URL of every record).
 
-**Output.** About 1.27 million companies today (6,911 gold, 452,340 silver, 816,460 bronze), growing every hour.
+**Output.** About 1.28 million companies (7,512 gold, 452,383 silver, 817,083 bronze on 2026-12-21), growing every hour.
 
 More: [`agents/collector/README.md`](agents/collector/README.md), [`agents/collector/AGENTS.md`](agents/collector/AGENTS.md).
 
@@ -106,89 +175,110 @@ service_provider, software, contractor, trader, other), `offerings` with evidenc
 
 ### 3. Identifier: finds companies that could buy
 
-**Role.** Matches the profile against the company database and returns a short list of leads across all three levels,
-with the reason for each and the fields agent 4 must fill.
+**Role.** Matches the profile against the gold companies and returns the ones that could buy, with the reason for each.
 
 **How it works**
 - Expands the profile into 5 to 8 downstream buyer industries and English + Arabic keywords (LLM, or the profile's own
   segments offline). A glass maker, for example, sells to mirror shops, food and beverage, automotive, furniture and
   construction.
-- Searches gold, silver and bronze, ranking by keyword hits, home country first, then the target countries, then contact
-  completeness.
-- Scores each candidate for product fit and location; with an LLM it also gives competitors and consumer shops a fit of 0.
-- Fills a 50% gold / 25% silver / 25% bronze quota, borrowing from other levels when one runs short.
+- **Searches by meaning.** Each buyer type ("hotels", "مصانع أغذية") becomes a vector, and pgvector finds the nearest gold
+  companies in the client's countries. Arabic and English meet in the same space. Code: [`search.py`](agents/identifier/search.py).
+- Takes one company per buyer type in turn, so every type is represented, and drops those below a lowest similarity: a
+  client can get fewer leads than asked for.
+- When the embedding API does not answer it falls back to matching by words ([`matcher.py`](agents/identifier/matcher.py)).
+  The command line workflow and leads added to a ticket later still use the words.
+- In a ticket the LLM writes the search plan only; the need scorer judges the leads.
 
-**Output.** `LeadMatchResponse`: leads with company data, `source_urls`, `explanation`, and `fields_for_agent3` (the
-missing fields for enrichment).
+**Output.** The ticket's leads, each with the buyer type it fits and `fit_score` (the similarity, 0.3 to about 0.6).
 
-**Planned: hybrid retrieval.** The keyword search (`LIKE`) is to become two searches merged with Reciprocal Rank
-Fusion. The first is Postgres full-text search, with English and Arabic stemming and weighted by industry, then name,
-then description. The second is an embedding search with an open multilingual model in pgvector, so that Arabic and
-English terms with the same meaning match. Filtering and ranking stay as they are. Plan, order of work and how each step
-is measured: [`agents/identifier/PLAN.md`](agents/identifier/PLAN.md#enhancement-hybrid-retrieval-full-text-search--embeddings).
+**The embedding model** was chosen on our own data: 20 buyer queries (10 English, 10 Arabic) over 7,713 gold companies,
+the first 10 results of each judged by Claude without seeing the model (524 judgments, [`benchmark/`](agents/embedder/benchmark)).
 
-### 4. Enricher: fills the gaps, with proof (designed)
+| Model | Right in the first 10 | English | Arabic | nDCG@10 | Vector size |
+|---|---|---|---|---|---|
+| **EmbeddingGemma 300M** (used) | **82%** | 73% | 90% | 0.85 | 768 |
+| multilingual-e5-large | 74% | 67% | 81% | 0.81 | 1024 |
+| BGE-M3 | 70% | 58% | 81% | 0.77 | 1024 |
+| plain word matching | 48% | 35% | 61% | 0.56 | |
 
-**Role.** For each lead missing data, searches the web and returns every field it can prove: website, description,
-industry, company phone and email, address, plus products and size when public.
+The judgments were not checked by a person, and 20 queries are few: the lead of EmbeddingGemma is clear, the order of the other two is not. All
+models fail on "food factories that need packaging" (they return packaging makers), so the search uses short buyer types.
+Repeat it with `python -m agents.embedder.compare_models` (needs `numpy`). Another model needs its own `MIN_SIMILARITY` in
+[`model.py`](agents/embedder/model.py) and its vector size in `embeddings.sql`.
+
+### 4. Enricher: turns incomplete companies into gold
+
+**Role.** Works 24/7 on the database, beside the collector, and not in a client's request. It completes companies until
+they are gold, with proof for every value.
 
 **How it works**
-- Finds the official website first, searching through the project's self-hosted **SearXNG** (no paid search API;
-  several engines per query, JSON results; the same SearXNG the collector uses), with English and Arabic queries and
-  the phone number as the strongest key. Queries are paced and cached so the engines do not suspend it.
-- Accepts a result as the same company only when two of name, city, phone, domain and industry agree; otherwise marks
-  it "ambiguous" instead of guessing.
-- Extracts fields with an LLM that may only use the fetched text; every value carries its URL and snippet.
-- Works within a time budget and returns unfinished leads as `partial`.
-- Writes proven fields back to the database, so bronze becomes silver and silver becomes gold for the next client.
+- **Order of work** ([`planner.py`](agents/enricher/planner.py)): first the industries and countries of clients who got
+  fewer leads than they asked for; then bronze companies that only miss an industry; then silver and bronze B2B companies
+  with a website. Restaurants, shops and clinics are left for later.
+- **Reads the company's own website** (home, contact, team) with the collector's code: robots.txt, one shared pace per
+  site, and a blocked site is left alone.
+- **Checks it is the right company:** the page must show its name, phone or city, or the result is `ambiguous` and
+  nothing is saved.
+- **Proof:** structured data first; an LLM only for a missing industry or description, and its answer is refused when the
+  quote it gives is not in the page. Every value is kept with its page and quote in `core.enrichments`.
+- **One writer:** the record goes to the collector's pipeline with the company's ID, so a company that gets a website stays
+  the same company. A website that already belongs to another company is kept as a conflict for a person.
+- **Starts as a trial:** 200 companies, whose records wait in `staging.records`. After a person checks them and sets
+  `JUSOOR_ENRICHER_APPROVED=1` it goes on with all.
+
+**Not connected yet:** the search for companies without a website. It is one function,
+[`search_company`](agents/enricher/search.py).
 
 Spec: [`agents/enricher/PLAN.md`](agents/enricher/PLAN.md)
 
-### 5. Need scorer: who needs it now (designed)
+### 5. Need scorer: who needs it now
 
-**Role.** Agent 3 answers "could this company buy?". Agent 5 answers "does it need it, and is now a good time?", and
-ranks the final list.
+**Role.** Agent 3 answers "could this company buy?". Agent 5 answers "does it need it?", and ranks the list.
 
-**How it works**
-- Translates the client's offerings into what a company that needs them looks like (a packaging maker looks for companies
-  that fill liquids into bottles).
-- Looks for evidence: product fit, growth (new factory, new line), new products, hiring, tenders, trade-show presence,
-  regulation, size; and negative signs (makes it in-house, competitor, inactive).
-- Gives a `need_score` from 0 to 100 with a readable breakdown, a "why now" line, a suggested pitch, and a link for
-  every reason. Bands: hot (75+), warm (50 to 74), later.
-- Learns from what the client reports back (contacted, meeting, deal, not interested) and re-weights the signals.
+**How it works today**
+- One job is one lead, so more instances finish a ticket sooner.
+- `need_score` from 0 to 100 from product fit (35), size (15), ways to contact (10) and how much is known (10), minus up to 40
+  for a competitor or a consumer shop. Bands: hot (75+), warm (50 to 74), later.
+- With an LLM, every reason carries a quote from the company's text; a reason whose quote is not there is not shown.
+  Without a key the identifier's keyword fit is used.
+- What is not known is listed as unknown and left out of the total, not counted as zero.
+
+**Next:** the timing part (30): growth, hiring, tenders, exhibitions; and learning from what the client reports back
+(`POST /leads/{id}/feedback` already saves it).
 
 Spec: [`agents/scorer/PLAN.md`](agents/scorer/PLAN.md)
 
 ---
 
-## The workflow today (agents 1 → 2 → 3)
+## One client from the command line
 
-[`workflow/run_workflow.py`](workflow/run_workflow.py) takes a client and runs it through the built agents:
+[`workflow/run_workflow.py`](workflow/run_workflow.py) runs agents 2 and 3 once, without
+tickets, users or scoring. Useful to try a client or a change in the matcher:
 
 1. **Profiler** reads the client's website, a CSV row, or a text description and builds the `CompanyProfile`.
-2. **Identifier** matches it against the collector's live PostgreSQL database (the team's matcher, unchanged, through a
-   small Postgres adapter).
+2. **Identifier** matches it against the collector's live PostgreSQL database (gold companies, through a small
+   Postgres adapter).
 3. **Collector** feedback: if a client gets fewer leads than requested, the workflow searches for more company sites in
    the buyer categories and queues them for the running collector.
 
 It writes `workflow/output/<client>/profile.json`, `leads.json` and `summary.md` (ignored by git: company data).
 
-| Sample client | Input | Profile found | Leads (gold / silver / bronze) |
+| Sample client | Input | Profile found | Gold companies that fit (at most 1,000 asked) |
 |---|---|---|---|
-| Elsewedy Electric | live website | Electrical Equipment, manufacturer, Egypt | 10 / 7 / 3 |
-| Delta Pallets & Timber | [CSV](workflow/samples/clients.csv) | Wood & Timber, manufacturer, Egypt | 7 / 8 / 5 |
-| Najd Food Packaging | [CSV](workflow/samples/clients.csv) | Plastics & Packaging, manufacturer, Saudi Arabia | 8 / 8 / 4 |
-| Kuwaiti industrial detergents | [text](workflow/samples/client_description.txt) | Chemicals, manufacturer, Kuwait | 6 / 8 / 6 |
+| Elsewedy Electric | live website | Electrical Equipment, manufacturer, Egypt | 897 |
+| Delta Pallets & Timber | [CSV](workflow/samples/clients.csv) | Wood & Timber, manufacturer, Egypt | 290 |
+| Najd Food Packaging | [CSV](workflow/samples/clients.csv) | Plastics & Packaging, manufacturer, Saudi Arabia | 175 |
+| Kuwaiti industrial detergents | [text](workflow/samples/client_description.txt) | Chemicals, manufacturer, Kuwait | 495 |
 
-These runs used the offline profiler (no LLM key at the time). With `OPENROUTER_API_KEY` set, the workflow switches to
+Measured on 2026-12-21, before competitors are left out. These runs used the offline profiler and keyword matching (no LLM). With `OPENROUTER_API_KEY` set, the workflow switches to
 the LLM profiler and LLM lead scoring.
 
 ---
 
 ## Repository layout
 
-One folder per agent. Agents do not import each other's internals: they exchange the schemas in `shared/schemas/`.
+One folder per agent. The agents exchange the schemas in `shared/schemas/` and the jobs in the queue. The enricher also
+uses the collector's page reading and cleaning code, so both follow the same rules.
 
 ```
 Jusoor/
@@ -200,21 +290,31 @@ Jusoor/
 │   │   ├── deploy/               docker-compose: PostgreSQL + SearXNG
 │   │   └── schema/ scripts/ docs/ tests/
 │   ├── profiler/             2 · scraper, LLM extractor, offline extractor, PLAN.md
-│   ├── identifier/           3 · matcher, prompts, samples, PLAN.md
-│   ├── enricher/             4 · PLAN.md (designed)
-│   └── scorer/               5 · PLAN.md (designed)
+│   ├── identifier/           3 · search (meaning), matcher (words), prompts, PLAN.md
+│   ├── enricher/             4 · service, planner, enricher, search (one function to fill in), PLAN.md
+│   ├── embedder/             service: a vector per gold company; comparison of the models
+│   └── scorer/               5 · service, scorer, PLAN.md
 ├── shared/
 │   ├── schemas/              the contracts: CompanyProfile, LeadMatchResponse ...
-│   ├── db/                   lead repositories: collector Postgres, DuckDB, SQLite
+│   ├── db/                   setup.py and sql/ (schema); lead repositories: Postgres, DuckDB, SQLite
+│   ├── mq.py                 the message queue
+│   ├── service.py            the loop every service runs
+│   ├── tickets.py            tickets, leads, feedback
+│   ├── llm.py                one JSON answer from the LLM
 │   └── config.py             settings from .env
-├── workflow/                 agents 1 → 2 → 3 in one run
-│   ├── run_workflow.py       the order of the steps
+├── workflow/
+│   ├── ticket_worker.py      service: profiler, identifier, follow-up
+│   ├── run_workflow.py       one client from the command line
 │   ├── inputs.py             website / text / CSV
 │   ├── feedback.py           too few leads: new sites for the collector
 │   ├── report.py             summary.md
 │   └── samples/
-├── api/                      FastAPI: main.py, routes.py
-├── tests/                    the agents together
+├── api/                      FastAPI: main.py, tickets.py, auth.py, routes.py
+├── web/                      the website: plain HTML pages, one style.css, one app.js
+├── run_local.py              website, API, ticket worker and embedder in one process
+├── docker-compose.yml        the work environment in one command
+├── deploy/                   docker-compose and Dockerfile of the whole system
+├── tests/                    the agents and services together
 ├── .env.example
 └── requirements.txt
 ```
@@ -235,20 +335,102 @@ Jusoor/
 
 ## Getting started
 
-**Requirements:** Python 3.13+, Docker (for the collector's PostgreSQL and SearXNG), an
-[OpenRouter](https://openrouter.ai/keys) key for the LLM features (optional for the workflow).
+### The work environment, in one command
+
+You need only [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Compose 2.23.1 or newer) and Git. This
+starts the database with 7,713 gold companies and their vectors, the website, the API, the profiler and the identifier.
+
+1. Get the code:
+
+   ```bash
+   git clone https://github.com/yousef-A-hannora/Jusoor.git
+   cd Jusoor
+   ```
+
+2. Make your settings file (PowerShell and bash) and set `EMBED_API_KEY` in it. `OPENROUTER_API_KEY` is optional:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+3. Put `jusoor_vectors.dump`, shared inside the team, in the folder `data/`. It holds company contacts: never commit it.
+
+4. Start everything ([`docker-compose.yml`](docker-compose.yml)). The first time takes a few minutes:
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+5. Open http://localhost:8000 and create an account. The API docs are at http://localhost:8000/docs.
+
+Check that the vectors arrived (7713):
 
 ```bash
-git clone https://github.com/yousef-A-hannora/Jusoor.git
-cd Jusoor
+docker compose exec postgres psql -U jusoor -d jusoor -c "select count(*) from core.company_embeddings"
+```
+
+| Task | Command |
+|---|---|
+| See what it is doing | `docker compose logs -f web` |
+| Use your edits in the Python code | `docker compose restart web` (pages in `web/` need only a refresh) |
+| After a change in `requirements.txt` | `docker compose up -d --build` |
+| Stop, keeping the data | `docker compose down` |
+| **Delete the local database** and load the dump again | `docker compose down -v`, then `docker compose up -d` |
+
+- **The database is empty?** The dump is loaded only when the database is created. Put it in `data/`, then use the last row.
+- **A port is taken?** Set `DEV_WEB_PORT` (8000) or `DEV_PG_PORT` (5436) in `.env`.
+- **Database address** for other tools: `postgresql://jusoor:jusoor@127.0.0.1:5436/jusoor`, only from your computer.
+- **Without `EMBED_API_KEY`** the identifier matches by words, not by meaning.
+
+To share a newer copy of the data (without users and tickets):
+
+```bash
+docker compose exec postgres sh -c "pg_dump -U jusoor -d jusoor -Fc -N app -N work --no-owner -f /tmp/vectors.dump"
+docker compose cp postgres:/tmp/vectors.dump data/jusoor_vectors.dump
+```
+
+### Without Docker for the code, and the other services
+
+Python 3.13+, Docker for PostgreSQL and SearXNG.
+
+```bash
 python -m venv .venv
 .venv\Scripts\activate            # Linux / macOS: source .venv/bin/activate
 pip install -r requirements.txt
 pip install -r agents/collector/requirements.txt
-cp .env.example .env              # fill in your own values; never commit .env
+docker compose up -d postgres     # and JUSOOR_PG_DSN=postgresql://jusoor:jusoor@127.0.0.1:5436/jusoor in .env
+python -m shared.db.setup
+python run_local.py               # http://localhost:8000
 ```
 
-**Collector database** (agent 1):
+**The whole system** (all services, on one server; 4 GB of RAM or more):
+
+```bash
+docker build -t jusoor/scrapling:0.5.3 <path to the Scrapling source>
+docker build -t jusoor/harness:1.0 agents/collector
+cp deploy/.env.example deploy/.env      # set POSTGRES_PASSWORD, SEARXNG_SECRET, OPENROUTER_API_KEY
+docker compose -f deploy/docker-compose.yml build
+docker compose -f deploy/docker-compose.yml up -d
+docker compose -f deploy/docker-compose.yml up -d --scale scorer=3 --scale enricher=2   # more instances
+```
+
+To keep a database made with `agents/collector/deploy`: stop that stack and its collector, make a backup, then set
+`PG_VOLUME` in `deploy/.env` to its volume.
+
+Do not start the enricher while a collector from an older copy of this repository writes to the same database: its
+pipeline does not know the enricher's records and would add the companies a second time.
+
+**One service at a time**, from the repository root with `JUSOOR_PG_DSN` set:
+
+```bash
+python -m shared.db.setup               # create or update the schema
+python -m workflow.ticket_worker
+python -m agents.scorer.service         # as many as needed
+python -m agents.enricher.service
+python -m agents.embedder.service
+```
+
+**Collector database only** (agent 1):
 
 ```bash
 cd agents/collector
@@ -258,7 +440,7 @@ python -m harness.collector init        # create the schema
 python -m harness.collector run --minutes 60
 ```
 
-**Workflow** (agents 1 → 2 → 3), from the repository root with `JUSOOR_PG_DSN` set:
+**One client from the command line**, from the repository root with `JUSOOR_PG_DSN` set:
 
 ```bash
 python -m workflow.run_workflow --website https://example.com
@@ -266,21 +448,35 @@ python -m workflow.run_workflow --csv workflow/samples/clients.csv
 python -m workflow.run_workflow --text workflow/samples/client_description.txt --leads 1000
 ```
 
-**API** (agents 2 and 3):
+**API**:
 
 ```bash
-uvicorn api.main:app --reload --port 8000     # docs at http://localhost:8000/docs
+uvicorn api.main:app --reload --port 8000     # website at http://localhost:8000, API docs at /docs
 ```
+
+**Website** (`web/`, served by the API): `index.html` (home), `login.html` (sign up and log in), `chat.html` (the
+profiler), `profile.html` (business profile), `leads.html` (the identifier's matches), `candidates.html` (final candidates:
+"coming soon" until the need scorer is ready).
 
 | Method and path | Purpose |
 |---|---|
-| `GET /health/live` | liveness check |
-| `POST /input/{user_id}` | profile a company (website, description, domain, products) |
-| `GET /leads/stats` | companies per level |
-| `POST /leads/match` | leads for a `CompanyProfile` (`total_leads`, `use_llm`) |
+| `POST /auth/register`, `POST /auth/login` | account; login returns a bearer token (14 days) |
+| `POST /tickets` | open a ticket: `{"company": {"website_url": ..., "company_description": ...}, "target_leads": 100}` |
+| `GET /tickets/{id}` | status, questions, profile, number of leads scored |
+| `POST /tickets/{id}/answers` | answers to the profiler's questions |
+| `GET /tickets/latest` | the newest ticket of this client |
+| `GET /tickets/{id}/matches` | the identifier's companies before scoring, with counts per country and industry |
+| `GET /tickets/{id}/leads` | scored leads, best first (`only_new`, `limit`, `offset`) |
+| `POST /tickets/{id}/cancel` | stop a ticket |
+| `POST /leads/{id}/feedback` | contacted, replied, meeting, quote, deal, not_interested |
+| `GET /health/live`, `GET /leads/stats` | liveness; companies per level |
+| `POST /leads/match` | gold leads for a `CompanyProfile`, without a ticket |
+
+`POST /input/{user_id}` is gone: it stopped the server to ask questions in the terminal. A ticket does the same through the API.
 
 Environment variables: `OPENROUTER_API_KEY`, `PROFILE_MODEL`, `LEADS_MODEL`, `LEADS_DB_PATH`,
-`SCRAPLING_INTERNAL_REQUESTS` (0 or 1), `JUSOOR_PG_DSN`. `LEADS_DB_PATH` is a `.duckdb` file, or the collector's
+`SCRAPLING_INTERNAL_REQUESTS` (0 or 1), `JUSOOR_PG_DSN`, `SCORER_MODEL`, `SCORER_SLOTS`, `ENRICHER_SLOTS`,
+`ENRICHER_TRIAL`, `JUSOOR_ENRICHER_APPROVED`, `EMBED_API_KEY`, `EMBED_API_URL`, `EMBED_MODEL`. `LEADS_DB_PATH` is a `.duckdb` file, or the collector's
 Postgres (`postgresql://...`) to give the API the same live data as the workflow. Keys live only in `.env`, which git ignores.
 
 ---
@@ -288,6 +484,8 @@ Postgres (`postgresql://...`) to give the API the same live data as the workflow
 ## Checks
 
 ```bash
+# the queue, tickets, scorer, enricher, embedder and follow-up (an EMPTY test database, wiped; pgvector for the vectors)
+JUSOOR_TEST_PG_DSN=postgresql://jusoor:<password>@127.0.0.1:5434/jusoor_test python -m tests.test_services
 # agents 1 + 2 + 3 together: profiler, identifier on the collector schema, collector feedback, workflow files
 # (needs an EMPTY test database: it is wiped and rebuilt)
 JUSOOR_TEST_PG_DSN=postgresql://jusoor:<password>@127.0.0.1:5434/jusoor_test python -m tests.test_workflow
@@ -304,8 +502,10 @@ No LLM is used in the checks, so the results are repeatable.
 
 ## Data rules
 
-- Company data only: no names, personal phones or personal emails of employees or owners.
+- Company data, plus decision makers (owners, executives, directors, procurement): name, title, work email and phone,
+  only as the company itself publishes them, each with its source URL. No other employees, free-mail or guessed
+  addresses, and no LinkedIn scraping. Anyone who asks is removed for good (`python -m harness.collector forget-person`).
 - Every record keeps the URL it came from.
 - robots.txt respected, our own User-Agent, at least 2 seconds between requests to one site.
 - No bypassing blocks, CAPTCHAs, logins or paywalls: a blocked site is recorded and left alone.
-- A person approves every new data source before it runs in full.
+- A person approves every new data source, and the enricher, before it runs in full.

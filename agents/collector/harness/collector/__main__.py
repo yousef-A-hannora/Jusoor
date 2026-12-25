@@ -9,7 +9,7 @@ import sys
 import time
 
 from harness import config
-from harness.collector import db, discovery, migrate, supervisor
+from harness.collector import db, discovery, migrate, people, supervisor
 
 
 def main(argv=None):
@@ -36,12 +36,18 @@ def main(argv=None):
     rp = sub.add_parser("reprocess-discovery", help="rebuild companies found by search since a time from their raw "
                                                      "pages with the current cleaning rules")
     rp.add_argument("--since", required=True, help="e.g. 2026-12-19 or 2026-12-19T14:00+02:00")
+    fp = sub.add_parser("forget-person", help="a decision maker asked to be removed: delete and never store again")
+    fp.add_argument("--company-key", required=True, help="core.companies.company_key, e.g. d:example.com|EG")
+    fp.add_argument("--name", required=True)
     args = parser.parse_args(argv)
 
     conn = db.connect()
     if args.command == "init":
         db.init_schema(conn)
         print("schema ready")
+    elif args.command == "forget-person":
+        db.init_schema(conn)
+        print("rows deleted: " + str(people.forget(conn, args.company_key, args.name)) + " (request saved)")
     elif args.command == "migrate":
         db.init_schema(conn)
         started = time.time()

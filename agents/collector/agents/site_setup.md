@@ -29,7 +29,8 @@ Same names everywhere: MCP server `jusoor` (`python -m harness.server`), or the 
 `trade_license_no`, `website`, `domain`, `email`, `phone`, `company_stage`, `head_count`, `description`,
 `source_record_id` (the site's own id for the company, if shown). `source_url` is set by the harness.
 Plus one helper field for the company-page link (e.g. `detail_url`), named in `detail.link_field`.
-Company data only: never a person's name, a personal email or a personal mobile.
+Company fields only: never put a person's name, email or mobile in a rule. Decision makers are collected by code
+from the companies' own sites (RULES.md rule 1), not by crawl rules.
 
 ## New site
 1. `inspect_url` on the first list page.

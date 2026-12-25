@@ -167,7 +167,7 @@ else:
     from harness.collector import db, discovery  # noqa: E402
 
     conn = db.connect(DSN)
-    for schema in ("crawl", "staging", "core", "gold", "silver", "bronze", "analytics", "meta", "discovery"):
+    for schema in ("app", "work", "crawl", "staging", "core", "gold", "silver", "bronze", "analytics", "meta", "discovery"):
         conn.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE")
     db.init_schema(conn)
 
@@ -214,6 +214,10 @@ else:
     check(cands and all(c.source_urls for c in cands), "every candidate keeps its collector source_url")
     check(cands and all(c.tier == "golden" for c in cands), "tier matches the level view")
 
+    for person, title, group in (("Sara Fahad", "General Manager", "executive"), ("Omar Saleh", "Purchasing Manager", "procurement")):
+        conn.execute("""INSERT INTO core.decision_makers (company_key, name_key, full_name, job_title, role_group, source, source_url)
+                        SELECT company_key, %s, %s, %s, %s, 'web_discovery', 'https://x.example/team' FROM core.companies""",
+                     (person.lower().replace(" ", ""), person, title, group))
     p = profile_of(kw_text).profile
     matcher = LeadMatcherAgent(repository=repo, api_key="")
     resp = run(matcher.match(p, total_leads=8, use_llm=False))
@@ -227,6 +231,9 @@ else:
     check(all(in_db.get(lead.id) == tier_level[lead.tier] for lead in resp.leads),
           "every lead is a real company in the collector's database, at its real level")
     check(all(lead.explanation for lead in resp.leads), "every lead has an explanation")
+    check(resp.leads and all([d.full_name for d in lead.decision_makers] == ["Omar Saleh", "Sara Fahad"]
+                             and lead.decision_makers[0].source_url for lead in resp.leads),
+          "every lead carries its decision makers with their source, procurement first")
     check(all(isinstance(lead.fields_for_agent3, list) for lead in resp.leads), "missing fields listed for agent 4")
     silver_leads = [lead for lead in resp.leads if lead.tier == "silver"]
     check(all("email" in lead.fields_for_agent3 for lead in silver_leads), "a lead with no email lists 'email' as missing")
@@ -247,8 +254,13 @@ else:
     check(leads.total_returned == len(leads.leads), "leads.json validates against the identifier's schema")
     check(all(fold_cat != "chemicals" for fold_cat in (fold(lead.category) for lead in leads.leads)),
           "offline: companies in the client's own category (competitors) are left out")
-    check(summary["competitors_left_out"] >= 1, "the summary counts the competitors left out")
+    check(not any("Rival" in lead.company_name for lead in big.leads),
+          "competitors score below the lowest fit: not returned even when there is room")
+    check(big.leads and all(lead.tier == "golden" for lead in big.leads), "leads come from gold only")
+    every = run(LeadMatcherAgent(repository=repo, api_key="", tiers=LeadMatcherAgent.ALL_TIERS).match(p, 40, use_llm=False))
+    check({lead.tier for lead in every.leads} >= {"golden", "silver"}, "tiers=ALL_TIERS still searches the other levels")
     check(summary["company_name"] in (folder / "summary.md").read_text(encoding="utf-8"), "summary.md names the client")
+    check("Omar Saleh (Purchasing Manager)" in (folder / "summary.md").read_text(encoding="utf-8"), "summary.md shows who to contact")
 
     nothing = run(w.run_one("empty", CompanyInput(company_description="hello there"), args, repo, lambda m: None))
     check(nothing["status"] == "needs_input" and nothing["questions"],

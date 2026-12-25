@@ -1,0 +1,54 @@
+industry_id,name_en,name_ar,segment
+construction,Construction & Contracting,مقاولات وإنشاءات,b2b
+building_materials,Building Materials,مواد بناء,b2b
+food_manufacturing,Food Manufacturing,تصنيع أغذية,b2b
+food_distribution,Food & Beverage Distribution,توزيع أغذية ومشروبات,b2b
+medical_supplies,Medical Supplies & Equipment,مستلزمات وأجهزة طبية,b2b
+pharma,Pharmaceuticals,أدوية,b2b
+logistics,Logistics & Shipping,شحن ونقل وتخزين,b2b
+it_services,IT Services & Software,برمجيات وخدمات تقنية,b2b
+electronics_hardware,Electronics & IT Hardware,إلكترونيات وأجهزة,b2b
+telecom,Telecommunications,اتصالات,b2b
+marketing,Marketing & Advertising,تسويق وإعلان,b2b
+media,Media & Publishing,إعلام ونشر,b2b
+real_estate,Real Estate,عقارات,b2b
+industrial_machinery,Industrial Machinery,آلات ومعدات صناعية,b2b
+manufacturing,Manufacturing (general),تصنيع عام,b2b
+plastics_packaging,Plastics & Packaging,بلاستيك وتغليف,b2b
+chemicals,Chemicals,كيماويات,b2b
+electrical,Electrical Equipment,معدات كهربائية,b2b
+hvac,HVAC & Refrigeration,تكييف وتبريد,b2b
+furniture_interiors,Furniture & Interiors,أثاث وديكور,b2b
+textiles,Textiles & Garments,منسوجات وملابس,b2b
+automotive,Automotive,سيارات وقطع غيار,b2b
+education_training,Education & Training,تعليم وتدريب,b2b
+catering_events,Hospitality & Catering,ضيافة وتموين وفعاليات,b2b
+security,Safety & Security,أمن وسلامة,b2b
+cleaning_maintenance,Cleaning & Maintenance,نظافة وصيانة,b2b
+printing_paper,Printing & Paper,طباعة وورق,b2b
+energy,"Oil, Gas & Energy",نفط وغاز وطاقة,b2b
+utilities,Water & Utilities,مياه ومرافق,b2b
+metals,Metals & Steel,معادن وحديد,b2b
+wood,Wood & Timber,أخشاب,b2b
+agriculture,Agriculture,زراعة,b2b
+professional_services,Professional Services,خدمات مهنية واستشارات,b2b
+legal,Legal Services,خدمات قانونية,b2b
+finance,Finance & Insurance,تمويل وبنوك وتأمين,b2b
+trade_wholesale,Trade & Wholesale,تجارة وجملة,b2b
+household_goods,Gifts & Household Goods,هدايا وأدوات منزلية,b2b
+office_general,Offices (activity not stated),مكاتب بدون نشاط محدد,b2b
+restaurants_cafes,Restaurants & Cafes,مطاعم وكافيهات,local
+hotels,Hotels & Lodging,فنادق وإقامة,local
+food_retail,Food Retail,محلات أغذية,local
+fashion_retail,Fashion Retail,محلات ملابس وأزياء,local
+general_retail,Retail (other),تجزئة أخرى,local
+pharmacies,Pharmacies,صيدليات,local
+healthcare,Hospitals & Clinics,مستشفيات وعيادات,local
+beauty,Beauty & Personal Care,تجميل وعناية شخصية,local
+fitness_sports,Fitness & Sports,رياضة ولياقة,local
+entertainment,Arts & Entertainment,فنون وترفيه,local
+travel,Travel & Tourism,سفر وسياحة,local
+fuel_stations,Fuel Stations,محطات وقود,local
+personal_services,Personal & Home Services,خدمات شخصية ومنزلية,local
+public_places,Public Places & Government,أماكن عامة وجهات حكومية,public
+unknown,Unknown,غير محدد,unknown

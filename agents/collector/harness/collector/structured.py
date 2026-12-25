@@ -1,6 +1,6 @@
 """Generic company extraction from any page: JSON-LD, microdata, OpenGraph, tel:/mailto: links.
 Works on sites with no written rules. Returns contract field names (schema/companies.sql); the pipeline
-cleans them. People are never records: a schema.org Person is ignored."""
+cleans them. A schema.org Person is never a company record: decision makers are read by people.py."""
 
 import html as htmllib
 import json
@@ -32,6 +32,8 @@ GENERIC_MAILBOXES = {
     "tenders", "quotation", "quotes", "rfq", "feedback", "webmaster",
 }
 CONTACT_WORDS = re.compile(r"contact|about|who-we-are|company-profile|اتصل|تواصل|من-نحن|من نحن|عن الشركة|عنا", re.I)
+TEAM_WORDS = re.compile(r"\b(our-?\s?team|leadership|management-?\s?team|board-of-directors|board of directors)\b|"
+                        r"فريق-العمل|فريق العمل|مجلس-الإدارة|مجلس الإدارة", re.I)
 # A site that calls itself a directory / list of companies (title or site name)
 DIRECTORY_WORDS = re.compile(r"\bdirectory\b|\byellow ?pages\b|\bbusiness listings?\b|\bcompanies list\b|"
                              r"\blist of companies\b|\bconstruction companies\b|\bb2b marketplace\b|دليل|الصفحات الصفراء|"
@@ -243,8 +245,8 @@ def extract_company(html, url):
     return result
 
 
-def contact_links(html, url, limit=2):
-    """Contact / about pages on the same site, at most `limit`."""
+def contact_links(html, url, limit=2, words=CONTACT_WORDS):
+    """Contact / about pages on the same site (or the pages `words` matches), at most `limit`."""
     doc = parse(html)
     if doc is None:
         return []
@@ -255,7 +257,7 @@ def contact_links(html, url, limit=2):
         if urlparse(href).netloc.lower() != host or href.rstrip("/") == url.rstrip("/") or "/cdn-cgi/" in href:
             continue                                # /cdn-cgi/: Cloudflare's email-protection links, not pages
         label = (anchor.text_content() or "") + " " + href
-        if CONTACT_WORDS.search(label) and href not in found and urlparse(href).scheme in ("http", "https"):
+        if words.search(label) and href not in found and urlparse(href).scheme in ("http", "https"):
             found.append(href)
             if len(found) >= limit:
                 break

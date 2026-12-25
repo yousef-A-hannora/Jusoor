@@ -1,10 +1,12 @@
 """staging.records -> core.companies, one writer. For each record: clean, key, merge with the company
-already there (keep company_id, fill only empty fields), link the source, recompute the level, log a level change."""
+already there (keep company_id, fill only empty fields), link the source, recompute the level, log a level change.
+A company that is gold gets an `embed` job (work.jobs) when it is new or its text changed."""
 
 import json
+import os
 
 from harness import sources
-from harness.collector import clean
+from harness.collector import clean, people
 
 FIELDS = ["normalized_name", "company_name", "country", "city", "industry", "cr_or_700_number", "trade_license_no",
           "domain", "website", "email", "phone", "company_stage", "head_count", "description", "address", "lat", "lon",
@@ -13,6 +15,8 @@ FIELDS = ["normalized_name", "company_name", "country", "city", "industry", "cr_
 
 LEVEL_RANK = {"bronze": 0, "silver": 1, "gold": 2}
 DISCOVERY_SOURCE = "web_discovery"          # company sites found by search (worker.DISCOVERY_SOURCE)
+ENRICHER_SOURCE = "agent4_enrichment"       # agents/enricher: records carry _company_id
+EMBEDDED = ("company_name", "industry", "description", "city")     # what agents/embedder reads
 
 
 def merged(old, new):
@@ -34,6 +38,36 @@ def merged(old, new):
     return out
 
 
+def find_company(conn, rec, company_id=None):
+    """The company a record belongs to, locked, or None for a new one.
+
+    The key of a company without a website is made from its name, and changes once it has a domain. So a record of the
+    enricher says which company it is about (company_id), and any record with a domain also finds the company that got
+    this domain from the enricher and still has its name key. Without this, both would create the company twice."""
+    if company_id is not None:
+        return conn.execute("SELECT * FROM core.companies WHERE company_id = %s FOR UPDATE", (company_id,)).fetchone()
+    old = conn.execute("SELECT * FROM core.companies WHERE company_key = %s FOR UPDATE", (rec["company_key"],)).fetchone()
+    if old is None and rec.get("domain"):
+        old = conn.execute("""SELECT * FROM core.companies WHERE domain = %s AND country = %s AND company_key LIKE 'n:%%'
+                              ORDER BY company_id LIMIT 1 FOR UPDATE""", (rec["domain"], rec["country"])).fetchone()
+    return old
+
+
+def drop_taken_domain(conn, rec, old, source_url):
+    """The enricher found a website that another company already has: probably the same company twice. Never merged
+    automatically: the domain is left out and kept as a conflict for a person."""
+    if not rec.get("domain") or old["domain"]:
+        return
+    other = conn.execute("SELECT company_id FROM core.companies WHERE domain = %s AND country = %s AND company_id <> %s",
+                         (rec["domain"], old["country"], old["company_id"])).fetchone()
+    if other:
+        conn.execute("""INSERT INTO core.enrichments (company_id, field, value, source_url, snippet, confidence, status)
+                        VALUES (%s, 'website', %s, %s, %s, 0, 'conflict') ON CONFLICT DO NOTHING""",
+                     (old["company_id"], rec["domain"], source_url or "https://" + rec["domain"],
+                      "company " + str(other["company_id"]) + " already has this domain"))
+        rec["domain"], rec["website"] = None, None
+
+
 def process_one(conn, row):
     raw = row["record"]
     rec, reasons = clean.to_company(raw)
@@ -45,8 +79,14 @@ def process_one(conn, row):
                      (row["record_id"], source, str(raw.get("company_name") or "")[:300], raw.get("country"),
                       "; ".join(reasons), source_url))
         return "rejected"
+    old = find_company(conn, rec, raw.get("_company_id"))
+    if old is None and raw.get("_company_id") is not None:
+        return "company_gone"
+    if old is not None:
+        rec["company_key"] = old["company_key"]
+        if raw.get("_company_id") is not None:
+            drop_taken_domain(conn, rec, old, source_url)
     key = rec["company_key"]
-    old = conn.execute("SELECT * FROM core.companies WHERE company_key = %s FOR UPDATE", (key,)).fetchone()
     if old is None:
         columns = FIELDS + ["company_key", "data_level", "outreach_readiness"]
         conn.execute("INSERT INTO core.companies (" + ", ".join(columns) + ") VALUES ("
@@ -66,19 +106,38 @@ def process_one(conn, row):
             result = "up_" + now["data_level"]
         else:
             result = "merged"
+    queue_embedding(conn, key, old)
     inserted = conn.execute(
         """INSERT INTO analytics.company_sources (company_key, source, source_record_id, collected_at, source_url)
            VALUES (%s, %s, %s, %s, %s) ON CONFLICT DO NOTHING RETURNING company_key""",
         (key, source, rec["source_record_id"], rec.get("collected_at"), source_url)).fetchone()
     if inserted and old is not None:
         conn.execute("UPDATE core.companies SET source_count = source_count + 1 WHERE company_key = %s", (key,))
+    people.save(conn, rec, raw.get("decision_makers"), source, raw.get("_url") or source_url)
     return result
+
+
+def queue_embedding(conn, key, old):
+    """A gold company that is new, just became gold or changed its text: agents/embedder makes its vector, then the
+    follow-up looks for clients it fits."""
+    now = conn.execute("SELECT * FROM core.companies WHERE company_key = %s", (key,)).fetchone()
+    if now["data_level"] != "gold":
+        return
+    if old is None or old["data_level"] != "gold" or any(old[f] != now[f] for f in EMBEDDED):
+        conn.execute("INSERT INTO work.jobs (kind, key, priority) VALUES ('embed', %s, 5) ON CONFLICT DO NOTHING",
+                     (str(now["company_id"]),))
+
+
+def enricher_approved():
+    """A person sets JUSOOR_ENRICHER_APPROVED=1 after checking the enricher's trial records."""
+    return os.environ.get("JUSOOR_ENRICHER_APPROVED") == "1"
 
 
 def held_sources():
     """Agent rules a person has not approved (harness/pipeline.py gated_sources): their trial rows are kept in
-    staging, never put in the company tables, until the source is approved."""
-    return {sid for sid, spec in sources.load_sources().items() if isinstance(spec, dict) and sources.trial_only(spec)}
+    staging, never put in the company tables, until the source is approved. The same for the enricher."""
+    held = {sid for sid, spec in sources.load_sources().items() if isinstance(spec, dict) and sources.trial_only(spec)}
+    return held if enricher_approved() else held | {ENRICHER_SOURCE}
 
 
 def process(conn, limit=2000, held=None):
@@ -110,8 +169,12 @@ def stage(conn, source, site_id, record):
 
 def reprocess_discovery(conn, since, held=None):
     """Run the pages of company sites found by search (web_discovery) through the current cleaning rules again.
-    Only companies first seen at or after `since` whose only source is web_discovery (never older warehouse rows);
+    Only companies first seen at or after `since` whose only source is web_discovery (never older warehouse rows),
+    and never one that is in a client's ticket or was enriched, because rebuilding gives a new company_id;
     their rows are rebuilt from the raw pages in staging.records, so the level may go down as well as up."""
+    in_ticket = ""
+    if conn.execute("SELECT to_regclass('app.ticket_leads') AS t").fetchone()["t"]:
+        in_ticket = "AND NOT EXISTS (SELECT 1 FROM app.ticket_leads l WHERE l.company_id = co.company_id)"
     with conn.transaction():
         keys = [r["company_key"] for r in conn.execute(
             """SELECT co.company_key FROM core.companies co
@@ -119,7 +182,10 @@ def reprocess_discovery(conn, since, held=None):
                  AND EXISTS (SELECT 1 FROM analytics.company_sources s
                              WHERE s.company_key = co.company_key AND s.source = %s)
                  AND NOT EXISTS (SELECT 1 FROM analytics.company_sources s
-                                 WHERE s.company_key = co.company_key AND s.source <> %s)""",
+                                 WHERE s.company_key = co.company_key AND s.source <> %s)
+                 AND NOT EXISTS (SELECT 1 FROM core.enrichment_state e WHERE e.company_id = co.company_id)
+                 AND NOT EXISTS (SELECT 1 FROM core.enrichments e WHERE e.company_id = co.company_id)
+               """ + in_ticket,
             (since, DISCOVERY_SOURCE, DISCOVERY_SOURCE)).fetchall()]
         if not keys:
             return {"companies": 0}
@@ -129,6 +195,7 @@ def reprocess_discovery(conn, since, held=None):
             "SELECT DISTINCT source_record_id FROM analytics.company_sources WHERE company_key = ANY(%s)", (keys,))]
         conn.execute("DELETE FROM analytics.level_changes WHERE company_key = ANY(%s)", (keys,))
         conn.execute("DELETE FROM analytics.company_sources WHERE company_key = ANY(%s)", (keys,))
+        conn.execute("DELETE FROM core.decision_makers WHERE company_key = ANY(%s)", (keys,))
         conn.execute("DELETE FROM core.companies WHERE company_key = ANY(%s)", (keys,))
         records = conn.execute("""UPDATE staging.records SET processed_at = NULL, result = NULL
                                   WHERE source = %s AND record->>'source_record_id' = ANY(%s)""",
