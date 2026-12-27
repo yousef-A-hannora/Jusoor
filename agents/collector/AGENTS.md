@@ -58,4 +58,5 @@ every run is compared with the baseline: when the site changes the source is mar
 until an agent repairs the rules and a person approves again.
 
 ## Tests (no internet, no model, temporary folders)
-`python -m tests.test_dynamic_source`, `python -m tests.test_pipeline`, `python -m tests.test_ingest`, `python -m tests.test_agent`
+`python -m tests.test_dynamic_source`, `python -m tests.test_pipeline`, `python -m tests.test_ingest`, `python -m tests.test_agent`,
+`python -m tests.test_collector`, `python -m tests.test_directory_import`, `python -m tests.test_yello`

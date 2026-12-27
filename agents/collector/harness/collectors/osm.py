@@ -31,6 +31,11 @@ COUNTRIES = ["EG", "SA", "AE", "KW"]
 
 AMENITY = "restaurant|cafe|fast_food|pharmacy|clinic|hospital|dentist|doctors|bank|fuel|car_rental|marketplace"
 BUILDING = "industrial|warehouse|commercial|office|retail"
+# part "places": hotels, industrial sites, schools and sport centres, which the first query does not ask for
+TOURISM = "hotel|hostel|motel|guest_house|apartment|resort"
+AMENITY_PLACES = ("school|college|university|kindergarten|driving_school|language_school|training|veterinary|car_wash|"
+                  "money_transfer|bureau_de_change|events_venue|conference_centre|cinema|ice_cream|food_court")
+LEISURE = "fitness_centre|sports_centre|resort|water_park|marina"
 
 
 def query_body(code, output):
@@ -51,6 +56,19 @@ def query_body(code, output):
     )
 
 
+def places_body(code, output):
+    return (
+        '[out:json][timeout:900];\n'
+        'area["ISO3166-1"="' + code + '"][admin_level=2]->.a;\n'
+        '(\n'
+        '  nwr["name"]["tourism"~"^(' + TOURISM + ')$"](area.a);\n'
+        '  nwr["name"]["landuse"="industrial"](area.a);\n'
+        '  nwr["name"]["amenity"~"^(' + AMENITY_PLACES + ')$"](area.a);\n'
+        '  nwr["name"]["leisure"~"^(' + LEISURE + ')$"](area.a);\n'
+        ');\n' + output
+    )
+
+
 def ask(body):
     status = 0
     data = {}
@@ -63,7 +81,8 @@ def ask(body):
 
 
 def kind_of(tags):
-    for key in ["shop", "office", "craft", "industrial", "company", "healthcare", "amenity", "man_made", "building"]:
+    for key in ["shop", "office", "craft", "industrial", "company", "healthcare", "amenity", "man_made", "building",
+                "tourism", "leisure", "landuse"]:
         if key in tags:
             return key + "=" + tags[key]
     return ""
@@ -83,12 +102,14 @@ def count_all():
     return {"counts": counts}
 
 
-def run(countries=None):
+def run(countries=None, part="businesses"):
+    """part: "businesses" (the first query) or "places" (hotels, industrial sites, schools, sport centres)."""
+    body = {"businesses": query_body, "places": places_body}[part]
     if countries is None:
         countries = COUNTRIES
     summary = {"source": SOURCE, "countries": {}, "rows": 0, "errors": []}
     for code in countries:
-        status, data = ask(query_body(code, "out center tags;"))
+        status, data = ask(body(code, "out center tags;"))
         if status != 200:
             summary["errors"].append(code + ": status " + str(status) + " " + str(data.get("error", ""))[:200])
             continue

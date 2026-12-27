@@ -110,7 +110,9 @@ class Worker:
             return
         if page["error"] or page["status"] != 200 or not page["html"]:
             reason = page["error"] or ("status " + str(page["status"]))
-            if item["attempts"] < 2 and not page["status"] in (404, 410):
+            # our own network was down for a moment (no answer from any server): not the page's fault, try more often
+            tries = 10 if "could not resolve host" in str(page["error"]).lower() else 2
+            if item["attempts"] < tries and not page["status"] in (404, 410):
                 await self.db(frontier.requeue, item["item_id"])     # a slow site often answers later
             else:
                 await self.db(frontier.finish, item["item_id"], "failed", reason)
