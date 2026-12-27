@@ -42,7 +42,8 @@ You don't have to fill every column. **Leave a cell empty when you don't know**:
 
 ## 2. Rules (a row breaking them is cleaned or rejected)
 
-1. **Company data only.** No person names, personal emails or personal mobiles. Don't send columns
+1. **Company data only in these files.** No person names, personal emails or personal mobiles: decision makers are
+   collected from the companies' own sites (`agents/RULES.md` rule 1), not from submissions. Don't send columns
    like contact person, owner name, employee list or LinkedIn profiles of people. Columns that are
    not in the table above are **dropped and never stored**.
 2. **No freemail.** gmail / hotmail / yahoo / outlook / university addresses are dropped (they can

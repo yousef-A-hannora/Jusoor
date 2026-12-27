@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jusoor v2: تصميم النظام</title>
+<style>
+:root{--bg:#fbfaf7;--card:#fff;--ink:#1d2623;--mute:#5d6965;--line:#dcdfd9;--acc:#0f6e56;--soft:#e4f2ec;--warm:#fbf0dc;--warmink:#6b4208}
+@media(prefers-color-scheme:dark){:root{--bg:#151917;--card:#1d2320;--ink:#e6ebe8;--mute:#a0aca7;--line:#36403b;--acc:#6fcbad;--soft:#1b3a30;--warm:#3b2d14;--warmink:#f0cd8d}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.85 "Segoe UI",Tahoma,"Noto Sans Arabic",sans-serif}
+main{max-width:940px;margin:auto;padding:40px 20px 80px}
+h1{font-size:30px;line-height:1.4;margin:0 0 6px}
+h2{font-size:22px;margin:52px 0 12px;padding-top:16px;border-top:1px solid var(--line)}
+h3{font-size:17px;margin:26px 0 6px}
+p,ul,ol{margin:8px 0}li{margin:4px 0}
+.mute{color:var(--mute)}
+code{direction:ltr;unicode-bidi:isolate;font:.88em Consolas,monospace;background:var(--soft);padding:1px 5px;border-radius:4px}
+pre{direction:ltr;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;overflow:auto;font:13px/1.6 Consolas,monospace}
+pre code{background:none;padding:0;font:inherit}
+.tw{overflow-x:auto;margin:12px 0}
+table{border-collapse:collapse;width:100%;background:var(--card);font-size:15px}
+th,td{border:1px solid var(--line);padding:8px 11px;text-align:right;vertical-align:top}
+th{background:var(--soft)}
+.note{background:var(--warm);color:var(--warmink);border-radius:8px;padding:12px 16px;margin:14px 0}
+.note code{background:transparent;padding:0}
+.lane{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:12px 0}
+.lane>b{display:block;margin-bottom:10px}
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.box{background:var(--soft);border-radius:8px;padding:8px 13px;line-height:1.5}
+.box small{display:block;color:var(--mute)}
+.box.db{background:var(--warm);color:var(--warmink)}.box.db small{color:inherit}
+.ar{color:var(--acc);font-weight:700}
+</style>
+</head>
+<body><main>
+
+<h1>Jusoor v2: تصميم النظام</h1>
+<p class="mute">21 ديسمبر 2026 · الحالة: مقترح، محتاج موافقة قبل أي كود · الأرقام من الـ database الحية في نفس اليوم</p>
+
+<p><b>الفكرة في سطرين:</b> طلب العميل يبقى ticket، ويتقيّم فوراً على الشركات الـ gold الجاهزة. والـ Enricher يخرج من طريق العميل ويشتغل 24/7، يكمّل بيانات الشركات ويقرّبها من الـ gold. كل ما شركة تبقى gold وتناسب طلب عميل، تتقيّم وتوصله كـ lead جديد.</p>
+
+<p><b>الحالة (21 ديسمبر 2026):</b> التصميم اتنفّذ في الكود. الـ schema الفعلي في <code>shared/db/sql/</code> و<code>agents/collector/schema/collector_pg.sql</code>، ولو فيه اختلاف عن الصفحة دي فالكود هو المرجع: اتضاف جدول <code>app.sessions</code> للدخول، وحد يومي في <code>work.limits</code>. لسه ناقص: البحث عن الشركات اللي من غير website، والبحث بالمعنى جوه الـ Identifier، وإشارات التوقيت في الـ Scorer.</p>
+<h2>1. المشكلة والهدف</h2>
+<ul>
+<li>الـ workflow الحالي بيمشي بالترتيب. لو ركّبنا عليه الـ Enricher والـ Need scorer زي ما هما في الـ plans، العميل هيستنى بحث عميق لكل شركة: حوالي 10 ساعات لـ 500 شركة لو واحدة ورا التانية، على 74 ثانية للشركة.</li>
+<li>مفيش مكان نحفظ فيه العملاء وبروفايلاتهم ونتايجهم. النتايج النهارده ملفات على الجهاز.</li>
+</ul>
+<p><b>الهدف:</b> أول نتايج للعميل خلال دقايق، شغل يتوزع على instances كتير، ومفيش شغل يضيع لو service وقعت.</p>
+<p><b>بره النطاق دلوقتي:</b> الدفع والاشتراكات، إرسال رسايل للشركات، Kubernetes، وطريقة البحث نفسها (زميلنا شغال عليها).</p>
+<p class="mute">رقم الـ 74 ثانية هو المثال اللي في plan الـ Enricher، مش قياس. كل تقديرات الوقت هنا مبنية عليه وهتتحدث بعد التجربة.</p>
+
+<h2>2. الصورة الكاملة</h2>
+<div class="lane"><b>المسار السريع: العميل مستني</b>
+<div class="flow"><span class="box">API<small>يفتح ticket</small></span><span class="ar">←</span><span class="box">Profiler<small>مين العميل؟</small></span><span class="ar">←</span><span class="box">Identifier<small>يدوّر في الـ gold بس</small></span><span class="ar">←</span><span class="box">Need scorer ×N<small>مين محتاج دلوقتي؟</small></span><span class="ar">←</span><span class="box">النتايج<small>تظهر أول بأول</small></span></div></div>
+<div class="lane"><b>المسار الخلفي: شغال 24/7</b>
+<div class="flow"><span class="box">Collector<small>شركات جديدة</small></span><span class="ar">+</span><span class="box">Enricher ×N<small>يكمّل الناقص</small></span><span class="ar">←</span><span class="box">Pipeline<small>ينضف ويحدد الـ level</small></span><span class="ar">←</span><span class="box db">core.companies<small>gold / silver / bronze</small></span><span class="ar">←</span><span class="box">Embedder<small>vector لكل gold</small></span></div></div>
+<div class="lane"><b>الوصلة بينهم</b>
+<div class="flow"><span class="box">شركة بقت gold</span><span class="ar">←</span><span class="box">Follow-up<small>تناسب ticket عميل؟</small></span><span class="ar">←</span><span class="box">Need scorer</span><span class="ar">←</span><span class="box">lead جديد للعميل</span></div></div>
+
+<div class="tw"><table>
+<tr><th>Service</th><th>المسؤولية</th><th>Instances كبداية</th></tr>
+<tr><td><code>api</code></td><td>الحسابات، فتح الـ tickets، عرض النتايج. مفيش شغل طويل جوه الـ request</td><td>1</td></tr>
+<tr><td><code>ticket-worker</code></td><td>Profiler وIdentifier في الخلفية، والـ follow-up</td><td>1</td></tr>
+<tr><td><code>scorer</code></td><td>تقييم شركة لعميل معين</td><td>2</td></tr>
+<tr><td><code>enricher</code></td><td>إكمال بيانات شركة، من غير ما يعرف حاجة عن العملاء</td><td>1، كل واحد 10 شركات في نفس الوقت</td></tr>
+<tr><td><code>collector</code></td><td>زي ما هو، ومعاه الـ pipeline: الوحيد اللي بيكتب في <code>core.companies</code></td><td>1</td></tr>
+<tr><td><code>embedder</code></td><td>يعمل embedding لكل شركة تبقى gold، ويحدثه لو بياناتها اتغيرت</td><td>1</td></tr>
+<tr><td><code>postgres</code></td><td>البيانات والـ queue</td><td>1</td></tr>
+</table></div>
+<p>كلهم في نفس الـ repo، وكل service لها container ونقطة تشغيل. ده بيدينا تشغيل وتوسيع مستقل من غير تكلفة repos منفصلة.</p>
+
+<h2>3. رحلة الـ ticket</h2>
+<ol>
+<li>العميل يبعت website أو وصف. الـ API يعمل ticket ويرجّع <code>ticket_id</code> فوراً.</li>
+<li>الـ Profiler يبني البروفايل. لو فيه حاجة ناقصة، الـ ticket تبقى <code>needs_input</code> والأسئلة تظهر للعميل، بدل ما السيرفر يستنى حد يكتب في الـ terminal زي النهارده (<code>api/routes.py</code>).</li>
+<li>الـ Identifier يحوّل البروفايل لخطة بحث (قطاعات ودول وكلمات)، ويدوّر في <b>الـ gold بس</b>: بالكلمات وبالمعنى (embeddings).</li>
+<li>كل النتايج تتحفظ في <code>ticket_leads</code> بالترتيب، وتدخل queue التقييم فوراً.</li>
+<li>الـ ticket تبقى <code>done</code> لما كل الشركات توصل لحالة نهائية.</li>
+<li>لمدة 90 يوم بعدها، أي شركة جديدة تبقى gold وتناسب خطة البحث المحفوظة تتقيّم وتظهر كـ «lead جديد».</li>
+</ol>
+
+<div class="tw"><table>
+<tr><th></th><th>الحالات</th></tr>
+<tr><td>Ticket</td><td><code>queued</code> ثم <code>profiling</code> ثم <code>matching</code> ثم <code>scoring</code> ثم <code>done</code>. وممكن <code>needs_input</code> أو <code>failed</code> أو <code>cancelled</code></td></tr>
+<tr><td>Lead</td><td><code>to_score</code> ثم <code>scored</code>، أو <code>failed</code></td></tr>
+</table></div>
+
+<h3>كام lead هيطلع للعميل؟</h3>
+<p>الـ gold النهارده 7,457 شركة: 2,923 الإمارات، 2,106 السعودية، 1,487 مصر، 941 الكويت. القطاعات الواسعة فيها عدد كويس، والضيقة قليلة:</p>
+<div class="tw"><table>
+<tr><th>القطاع</th><th>الكل</th><th>مصر</th><th>السعودية</th><th>الإمارات</th><th>الكويت</th></tr>
+<tr><td>مقاولات</td><td>362</td><td>64</td><td>139</td><td>104</td><td>55</td></tr>
+<tr><td>بلاستيك وتغليف</td><td>157</td><td>43</td><td>40</td><td>64</td><td>10</td></tr>
+<tr><td>تصنيع أغذية</td><td>110</td><td>37</td><td>27</td><td>27</td><td>19</td></tr>
+<tr><td>أدوية</td><td>80</td><td>22</td><td>24</td><td>23</td><td>11</td></tr>
+</table></div>
+<p>يعني عميل بيبيع لمصانع الأغذية والأدوية في مصر هيلاقي حوالي 59 شركة، مش 1000. فالنظام يرجّع العدد المناسب فعلاً من غير ما يكمّل بشركات مش مناسبة، ويقول للعميل إن القايمة بتكبر. ولو العدد أقل من المطلوب، القطاعات والدول دي تترفع أولويتها في الـ Enricher.</p>
+
+<h2>4. التواصل بين الـ agents</h2>
+<p>الـ agents ما بتكلمش بعض مباشرة. كل واحد يكتب نتيجته في الـ database ويحط مهمة للي بعده في <code>work.jobs</code>، <b>في نفس الـ transaction</b>. الرسالة IDs بس، والبيانات تتقرا من مكانها.</p>
+
+<div class="tw"><table>
+<tr><th>المهمة</th><th>مين يحطها</th><th>مين ينفذها</th><th>الـ key</th></tr>
+<tr><td><code>profile</code></td><td>API</td><td>ticket-worker</td><td><code>ticket_id</code></td></tr>
+<tr><td><code>match</code></td><td>Profiler</td><td>ticket-worker</td><td><code>ticket_id</code></td></tr>
+<tr><td><code>score</code></td><td>Identifier أو Follow-up</td><td>scorer</td><td><code>lead_id</code></td></tr>
+<tr><td><code>enrich</code></td><td>المخطط الدوري</td><td>enricher</td><td><code>company_id</code></td></tr>
+<tr><td><code>embed</code></td><td>Pipeline، لما شركة تبقى gold أو بياناتها تتغير</td><td>embedder</td><td><code>company_id</code></td></tr>
+<tr><td><code>follow_up</code></td><td>Embedder</td><td>ticket-worker</td><td><code>company_id</code></td></tr>
+</table></div>
+
+<h3>سحب المهمة</h3>
+<pre><code id="claim">UPDATE work.jobs
+SET state = 'running', attempts = attempts + 1,
+    worker = $2, lease_until = now() + interval '10 minutes'
+WHERE job_id = (
+    SELECT job_id FROM work.jobs
+    WHERE kind = $1 AND attempts &lt; 3 AND run_after &lt;= now()
+      AND (state = 'queued' OR (state = 'running' AND lease_until &lt; now()))
+    ORDER BY priority, rank, job_id
+    LIMIT 1 FOR UPDATE SKIP LOCKED)
+RETURNING *;</code></pre>
+<ul>
+<li><b>مفيش تكرار في السحب:</b> <code>SKIP LOCKED</code> بيخلي كل instance تاخد مهمة مختلفة. الـ collector شغال بنفس الأسلوب.</li>
+<li><b>لو instance وقعت:</b> المهمة ترجع بعد 10 دقايق. المهام الأطول تجدد المهلة وهي شغالة. بعد 3 محاولات تبقى <code>failed</code>.</li>
+<li><b>المهمة ممكن تتنفذ مرتين</b> في حالة نادرة، فكل كتابة لازم تكون upsert. والـ worker يقفل المهمة بس لو لسه بتاعته (نفس <code>worker</code> و<code>attempts</code>).</li>
+<li><b>عدل بين العملاء:</b> الترتيب بالـ <code>rank</code> يخلي أفضل شركة عند كل عميل تتقيّم قبل الشركة رقم 2 عند أي عميل.</li>
+<li><b>مفيش connection مفتوحة</b> أثناء انتظار الـ LLM أو المواقع، لأن الـ Postgres عندنا حده 60 connection.</li>
+</ul>
+
+<h3>ليه Postgres؟</h3>
+<div class="tw"><table>
+<tr><th>البديل</th><th>الميزة</th><th>ليه مش هو</th></tr>
+<tr><td><b>Postgres queue (المختار)</b></td><td>الحالة والمهمة يتحفظوا مع بعض، ومفيش service جديدة</td><td>مش مناسب لآلاف المهام في الثانية، وإحنا بعيد جداً عن ده</td></tr>
+<tr><td>Redis / RabbitMQ</td><td>أسرع ومعمول للـ queues</td><td>service زيادة، والـ queue والـ database ممكن يختلفوا لو حاجة وقعت</td></tr>
+<tr><td>HTTP مباشر</td><td>أبسط في الأول</td><td>لو service وقعت الشغل يضيع، ومش مناسب لمهام بتاخد دقايق</td></tr>
+</table></div>
+
+<h2>5. الـ Enricher: شغال 24/7</h2>
+<ol>
+<li>يسحب شركة، ويشوف إيه الناقص عشان تبقى gold: contact وindustry وdescription.</li>
+<li>لو عندها website، يقراه. لو لأ، يستخدم بحث زميلنا من خلال function واحدة متفق عليها.</li>
+<li>يتأكد إنها نفس الشركة: لازم دليلين على الأقل يتفقوا (اسم، مدينة، تليفون، domain، industry). غير كده تبقى <code>ambiguous</code>.</li>
+<li>الـ LLM يستخرج البيانات من النص اللي اتقرا بس، وكل قيمة معاها الرابط والجملة اللي جت منها.</li>
+<li>يكتب في <code>staging.records</code>، والـ pipeline يكمّل. اللي ما نلاقيش عنه حاجة نجربه تاني بعد 90 يوم.</li>
+</ol>
+<pre><code>async def search_company(name, country, city, phone) -> list[SearchResult]   # url, title, snippet</code></pre>
+
+<h3>ترتيب الشغل</h3>
+<div class="tw"><table>
+<tr><th>#</th><th>المجموعة</th><th>العدد</th><th>المطلوب</th><th>محتاج البحث؟</th></tr>
+<tr><td>1</td><td>قطاعات ودول طلبها عملاء وطلع فيها gold أقل من المطلوب</td><td>حسب الطلب</td><td>أي ناقص</td><td>أحياناً</td></tr>
+<tr><td>2</td><td>bronze عندها contact وdescription</td><td>9,901</td><td>تحديد الـ industry بس</td><td>لا</td></tr>
+<tr><td>3</td><td>silver B2B عندها website</td><td>58,387</td><td>الـ description</td><td>لا</td></tr>
+<tr><td>4</td><td>bronze عندها website</td><td>23,573</td><td>حسب الناقص</td><td>لا</td></tr>
+<tr><td>5</td><td>silver B2B ليها email على domain الشركة</td><td>7,599</td><td>تأكيد الموقع ثم الـ description</td><td>لا</td></tr>
+<tr><td>6</td><td>silver B2B من غير website</td><td>68,745</td><td>بحث كامل</td><td>أيوه</td></tr>
+<tr><td>7</td><td>bronze عندها contact بس</td><td>141,034</td><td>بحث كامل</td><td>أيوه</td></tr>
+</table></div>
+<p>الـ bronze اللي من غير contact ولا website (642,477) ما ندخلهاش دلوقتي. والـ silver من غير B2B (مطاعم، محلات) تيجي بعد المجموعة 7. المخطط الدوري يقرا خطط البحث في الـ tickets المفتوحة والمتابعة، ويحط كام ألف مهمة في المرة، مش الكل.</p>
+<p>المجموعات 2 و3 و4 حوالي 92 ألف شركة: حوالي <b>8 أيام</b> بـ instance واحدة (10 شركات في نفس الوقت)، أو <b>أقل من 3 أيام</b> بتلاتة.</p>
+
+<div class="note"><b>لازم يتصلح قبل تشغيل الـ Enricher:</b> الـ pipeline بيدمج بالـ <code>company_key</code>، والـ key بيتبني من الـ domain لو موجود، ومن الاسم لو مش موجود. فلو الـ Enricher لقى website لشركة متسجلة بالاسم (320,146 silver كده)، الـ key يتغير والـ pipeline يعمل <b>شركة مكررة</b> بدل ما يكمّل القديمة. الحل: سجلات الـ Enricher تحمل <code>company_id</code>، والـ pipeline يدمج بيه مباشرة. ولو الـ domain موجود عند شركة تانية، تتسجل للمراجعة وما تتدمجش لوحدها.</div>
+
+<h3>الـ embedding</h3>
+<ul>
+<li>للـ gold بس، من الاسم والـ industry والـ description والمدينة. العدد صغير، فالبناء والبحث خفاف، ويكبر مع الـ gold.</li>
+<li>service منفصلة بعد الـ Pipeline مش جوه الـ Enricher، لأن الـ Collector كمان بيجيب شركات gold جاهزة.</li>
+<li>موديل مفتوح متعدد اللغات يشتغل عندنا (مثلاً <code>multilingual-e5-small</code>)، عشان «منظفات» تلاقي «detergents». وده محتاج تغيير الـ image لـ <code>pgvector/pgvector:pg17-trixie</code>.</li>
+</ul>
+
+<h2>6. الـ Need scorer</h2>
+<ul>
+<li>ياخد البروفايل وشركة واحدة، ويطلع score من 100 وband وأسباب بمصادرها.</li>
+<li><b>المرحلة الأولى:</b> product fit والحجم وسهولة التواصل، من البيانات اللي عندنا، من غير بحث. ده يخليه سريع.</li>
+<li><b>إشارات التوقيت</b> (توسعات، توظيف، مناقصات) تيجي بعدين لأفضل 50 lead بس، لما البحث يجهز. مفيش جدول إشارات في الـ Postgres النهارده. لحد وقتها التوقيت يظهر «غير معروف» وما يتحسبش صفر.</li>
+<li>النتيجة خاصة بالعميل. أما بيانات الشركة فمشتركة، وتستفيد منها كل الـ tickets.</li>
+</ul>
+
+<h2>7. الـ database</h2>
+<p>نفس الـ Postgres، وschemas جديدة جنب بيانات الـ collector:</p>
+<pre><code id="ddl">CREATE SCHEMA app;
+CREATE SCHEMA work;
+
+CREATE TABLE app.users (
+    user_id       UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    email         TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    name          TEXT,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE app.profiles (              -- a new row for every version
+    profile_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id    UUID NOT NULL REFERENCES app.users,
+    version    INTEGER NOT NULL,
+    profile    JSONB NOT NULL,           -- CompanyProfile
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (user_id, version)
+);
+
+CREATE TABLE app.tickets (
+    ticket_id    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id      UUID NOT NULL REFERENCES app.users,
+    profile_id   UUID REFERENCES app.profiles,
+    status       TEXT NOT NULL DEFAULT 'queued' CHECK (status IN
+                 ('queued','profiling','needs_input','matching','scoring','done','failed','cancelled')),
+    input        JSONB NOT NULL,         -- what the client sent
+    session      JSONB,                  -- profiler session and open questions
+    search_plan  JSONB,                  -- segments, countries, terms: used again by follow_up
+    target_leads INTEGER NOT NULL DEFAULT 1000 CHECK (target_leads BETWEEN 1 AND 1000),
+    error        TEXT,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    finished_at  TIMESTAMPTZ,
+    watch_until  TIMESTAMPTZ             -- new leads are added until this date
+);
+
+CREATE TABLE app.ticket_leads (
+    lead_id     BIGSERIAL PRIMARY KEY,
+    ticket_id   UUID NOT NULL REFERENCES app.tickets,
+    company_id  INTEGER NOT NULL REFERENCES core.companies,
+    rank        INTEGER NOT NULL,
+    explanation TEXT,                    -- why it fits (Identifier)
+    state       TEXT NOT NULL CHECK (state IN ('to_score','scored','failed')),
+    first_batch BOOLEAN NOT NULL,        -- false: became gold after the first result
+    need_score  INTEGER CHECK (need_score BETWEEN 0 AND 100),
+    band        TEXT CHECK (band IN ('hot','warm','later')),
+    reasons     JSONB,                   -- breakdown and reasons with source_url
+    scored_at   TIMESTAMPTZ,
+    UNIQUE (ticket_id, company_id)
+);
+
+CREATE TABLE app.lead_feedback (
+    lead_id    BIGINT NOT NULL REFERENCES app.ticket_leads,
+    outcome    TEXT NOT NULL CHECK (outcome IN
+               ('contacted','replied','meeting','quote','deal','not_interested')),
+    note       TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE core.enrichments (          -- every value with its proof, shared by all clients
+    enrichment_id BIGSERIAL PRIMARY KEY,
+    company_id    INTEGER NOT NULL REFERENCES core.companies,
+    field         TEXT NOT NULL,
+    value         TEXT NOT NULL,
+    source_url    TEXT NOT NULL,
+    snippet       TEXT NOT NULL,
+    confidence    REAL NOT NULL CHECK (confidence BETWEEN 0 AND 1),
+    status        TEXT NOT NULL CHECK (status IN ('accepted','conflict')),
+    found_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (company_id, field, value, source_url)
+);
+
+CREATE TABLE core.enrichment_state (
+    company_id  INTEGER PRIMARY KEY REFERENCES core.companies,
+    result      TEXT NOT NULL CHECK (result IN ('enriched','partial','not_found','ambiguous','blocked')),
+    last_try_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    next_try_at TIMESTAMPTZ
+);
+
+CREATE EXTENSION IF NOT EXISTS vector;
+CREATE TABLE core.company_embeddings (   -- gold companies only
+    company_id INTEGER PRIMARY KEY REFERENCES core.companies ON DELETE CASCADE,
+    model      TEXT NOT NULL,
+    text_hash  TEXT NOT NULL,            -- embed again when the text changes
+    embedding  halfvec(384) NOT NULL
+);
+CREATE INDEX company_embeddings_hnsw ON core.company_embeddings USING hnsw (embedding halfvec_cosine_ops);
+
+CREATE TABLE work.jobs (
+    job_id      BIGSERIAL PRIMARY KEY,
+    kind        TEXT NOT NULL CHECK (kind IN ('profile','match','score','enrich','embed','follow_up')),
+    key         TEXT NOT NULL,           -- ticket_id, lead_id or company_id
+    priority    INTEGER NOT NULL DEFAULT 5,
+    rank        INTEGER NOT NULL DEFAULT 0,
+    state       TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued','running','done','failed')),
+    attempts    INTEGER NOT NULL DEFAULT 0,
+    worker      TEXT,
+    lease_until TIMESTAMPTZ,
+    run_after   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    error       TEXT,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX jobs_open  ON work.jobs (kind, key) WHERE state IN ('queued','running');
+CREATE INDEX        jobs_claim ON work.jobs (kind, priority, rank, job_id) WHERE state IN ('queued','running');
+
+CREATE TABLE work.limits (               -- one shared pace per outside service
+    name     TEXT PRIMARY KEY,           -- search, llm:scorer, llm:enricher
+    every    INTERVAL NOT NULL,            -- time between two calls
+    next_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);</code></pre>
+<ul>
+<li><code>jobs_open</code> يضمن مهمة مفتوحة واحدة من كل نوع لكل شركة. ولو مهمتها موجودة بأولوية أقل، نرفع أولويتها.</li>
+<li>الـ Follow-up يقارن كل gold جديدة بخطط البحث (<code>search_plan</code>) بتاعة الـ tickets اللي لسه في مدة المتابعة، ولو مناسبة يضيفها. الـ <code>UNIQUE</code> يمنع إضافتها مرتين.</li>
+<li>أمر <code>reprocess_discovery</code> الحالي بيمسح شركات ويعملها من جديد بـ ID مختلف. الربط هنا هيمنع المسح لو الشركة في ticket، فالأمر لازم يتعدل ويتخطى الشركات دي.</li>
+<li>بيانات صُنّاع القرار (الشغل الجاري في <code>people.py</code>) تتقرا من مكانها وما تتنسخش في الـ tickets، عشان طلب المسح يمسحها من كل حتة.</li>
+</ul>
+
+<h2>8. الـ API</h2>
+<div class="tw"><table>
+<tr><th>Endpoint</th><th>الوظيفة</th></tr>
+<tr><td><code>POST /auth/register</code> و <code>POST /auth/login</code></td><td>حساب العميل</td></tr>
+<tr><td><code>POST /tickets</code></td><td>يفتح ticket ويرجّع الـ ID فوراً</td></tr>
+<tr><td><code>GET /tickets/{id}</code></td><td>الحالة، التقدم، والأسئلة لو فيه</td></tr>
+<tr><td><code>POST /tickets/{id}/answers</code></td><td>رد العميل على الأسئلة</td></tr>
+<tr><td><code>GET /tickets/{id}/leads</code></td><td>النتايج، بفلتر للـ leads الجديدة</td></tr>
+<tr><td><code>POST /tickets/{id}/cancel</code></td><td>إلغاء</td></tr>
+<tr><td><code>POST /leads/{id}/feedback</code></td><td>اتواصل، اجتماع، صفقة</td></tr>
+</table></div>
+<p>كل عميل يشوف الـ tickets بتاعته بس، والتحقق ده في كل endpoint. الواجهة تسأل عن الحالة كل كام ثانية، فمش محتاجين WebSocket دلوقتي.</p>
+
+<h2>9. التشغيل والتوسيع</h2>
+<ul>
+<li><b>الزيادة:</b> <code>docker compose up -d --scale enricher=3 --scale scorer=4</code></li>
+<li><b>الحد المشترك:</b> كل الـ instances تاخد دورها من <code>work.limits</code>. الـ scorer له حد LLM منفصل، عشان الـ Enricher ما يعطلش عميل مستني.</li>
+<li><b>المواقع:</b> ثانيتين بين كل request لنفس الموقع، مشتركة مع الـ collector عن طريق <code>crawl.sites</code>، مع احترام robots.txt ومن غير تخطي أي block.</li>
+<li><b>الـ LLM:</b> الإعداد الحالي <code>openrouter/free</code> مش مناسب لشغل 24/7. محتاجين موديل مدفوع بسقف صرف يومي، والـ Enricher يقف لما يوصله.</li>
+<li><b>الـ RAM:</b> الـ VPS المخطط 4 GB. Postgres والـ collector والـ services الجديدة مع بعض هيكونوا على الحافة، فأقترح 8 GB، أو Enricher واحد بس على الـ 4 GB.</li>
+<li><b>نتابع:</b> عدد المهام المستنية وأقدم مهمة، نسبة الفشل، وقت أول نتيجة للعميل، الشركات اللي بقت gold في اليوم، وتكلفة الـ LLM لكل شركة.</li>
+</ul>
+
+<div class="tw"><table>
+<tr><th>لو حصل</th><th>النتيجة</th></tr>
+<tr><td>Enricher وقع</td><td>العميل مش هيحس، والمهمة ترجع للـ queue</td></tr>
+<tr><td>Scorer وقع</td><td>الباقيين يكملوا، والمهمة ترجع بعد المهلة</td></tr>
+<tr><td>البحث وقف</td><td>الـ Enricher يكمل على الشركات اللي عندها website</td></tr>
+<tr><td>تقييم شركة فشل 3 مرات</td><td>الـ lead تبقى <code>failed</code> والـ ticket تكمل</td></tr>
+<tr><td>Postgres وقع</td><td>كله يقف لحد ما يرجع، من غير ضياع. محتاجين backup يومي</td></tr>
+</table></div>
+
+<h2>10. خطة التنفيذ</h2>
+<div class="tw"><table>
+<tr><th>#</th><th>المرحلة</th><th>تعتبر خلصت لما</th></tr>
+<tr><td>1</td><td>الـ schema والـ queue</td><td>4 workers يسحبوا 1000 مهمة من غير تكرار، وworker يتقفل في النص والمهمة ترجع</td></tr>
+<tr><td>2</td><td>الـ API والـ tickets، والـ Embedder للـ gold الحالية، مع Profiler وIdentifier في الخلفية</td><td>عميل يفتح ticket ويرد على سؤال ويشوف القايمة</td></tr>
+<tr><td>3</td><td>الـ Need scorer على الـ gold</td><td>ticket توصل <code>done</code> وكل سبب معاه رابط</td></tr>
+<tr><td>4</td><td>إصلاح الدمج بالـ <code>company_id</code>، ثم Enricher للي عندها website</td><td>تجربة 100 شركة B2B: نقيس الوقت والتكلفة والدقة، ومفيش شركات مكررة</td></tr>
+<tr><td>5</td><td>موافقة شخص، ثم تشغيل 24/7 والـ follow-up</td><td>شركة تبقى gold وتظهر لوحدها كـ lead جديد</td></tr>
+<tr><td>6</td><td>توصيل بحث زميلنا</td><td>تجربة 100 شركة من غير website</td></tr>
+<tr><td>7</td><td>إشارات التوقيت والتعلم من رد العميل</td><td>ترتيب أفضل من المرحلة 3 على نفس العينة</td></tr>
+</table></div>
+<p>المراحل 3 و4 مستقلين بعد المرحلة 2، فممكن اتنين من الفريق يشتغلوا عليهم في نفس الوقت. وخطوة الموافقة في المرحلة 5 لأن قواعد المشروع بتطلب موافقة شخص قبل تشغيل أي source جديد بالكامل.</p>
+
+<h2>11. القرارات</h2>
+<div class="tw"><table>
+<tr><th>القرار</th><th>من مين</th></tr>
+<tr><td>شغل بالـ tickets، والـ gold تروح للـ scorer مباشرة</td><td>طلبك</td></tr>
+<tr><td>Enricher وNeed scorer كـ services منفصلة، بـ instances كتير</td><td>طلبك</td></tr>
+<tr><td>الـ Enricher بره الـ workflow و24/7</td><td>فكرتك</td></tr>
+<tr><td>البحث يتوصل بعدين من شغل زميلنا</td><td>قرارك</td></tr>
+<tr><td>Postgres كـ queue</td><td>اقتراحي</td></tr>
+<tr><td>الـ ticket تبقى <code>done</code> بعد تقييم النتايج، وتستقبل leads جديدة لمدة 90 يوم</td><td>اقتراحي</td></tr>
+<tr><td>الـ Identifier يدوّر في الـ gold بس</td><td>قرارك</td></tr>
+<tr><td>embedding للشركة بعد ما بياناتها تكمل</td><td>فكرتك</td></tr>
+<tr><td>الـ Embedder service منفصلة بعد الـ Pipeline</td><td>اقتراحي</td></tr>
+<tr><td>مقارنة الـ gold الجديدة بخطط بحث العملاء (Follow-up)</td><td>اقتراحي</td></tr>
+<tr><td>ترتيب مجموعات الـ Enricher</td><td>اقتراحي</td></tr>
+</table></div>
+
+<h3>لسه محتاج إجابة</h3>
+<ul>
+<li>طريقة البحث الجديدة تستحمل كام request في نفس الوقت؟ (زميلنا)</li>
+<li>أنهي موديل LLM وكام الميزانية اليومية؟ نحددها بعد تجربة المرحلة 4.</li>
+</ul>
+
+</main></body></html>

@@ -17,8 +17,8 @@ INSTRUCTIONS = """Jusoor data harness (B2B leads in EG, SA, AE, KW). Full playbo
 New site: inspect_url -> show_html -> test_extract (list page) -> inspect_url + show_html + test_detail (one company
 page) -> save_rules (contract: company) -> run_source (trial pages) -> verify_source -> field_coverage -> fix -> report.
 Repair: source_health -> read_rejected -> show_html on the newest pages -> save_rules -> trial run again.
-Rules: change sources only with save_rules (never edit files); a person approves full runs; company data only (no
-personal names/emails/phones); never bypass blocks or CAPTCHAs; respect robots.txt; write selectors only from HTML you
+Rules: change sources only with save_rules (never edit files); a person approves full runs; company fields only (no
+people in crawl rules: decision makers are collected by code, RULES.md rule 1); never bypass blocks or CAPTCHAs; respect robots.txt; write selectors only from HTML you
 saw with show_html; report numbers from tool output, never from memory."""
 
 server = MCPServer(name="jusoor", title="Jusoor data harness", instructions=INSTRUCTIONS, version="1.0")

@@ -984,3 +984,1649 @@ findlawyer_ae:
   signal: directory
   country: AE
   approved: false
+niche9ar_price_ksa_com:
+  extract:
+    mode: selectors
+    item_selector: article.citadela-article
+    fields:
+      company_name:
+        css: .post-title::text
+      city:
+        css: .item-data.location .values a::text
+      address:
+        css: .item-data.address .values::text
+      detail_url:
+        css: .item-title a::attr(href)
+        absolute: true
+    required:
+    - company_name
+  urls:
+  - https://niche9ar.price-ksa.com/loc/%d8%ac%d8%af%d8%a9/
+  - https://niche9ar.price-ksa.com/loc/%d8%a7%d9%84%d8%b1%d9%8a%d8%a7%d8%b6/
+  - https://niche9ar.price-ksa.com/loc/%d8%a7%d9%84%d8%af%d9%85%d8%a7%d9%85/
+  - https://niche9ar.price-ksa.com/loc/%d8%aa%d8%a8%d9%88%d9%83/
+  - https://niche9ar.price-ksa.com/cat/%d9%85%d8%b5%d9%86%d8%b9-%d9%85%d9%84%d8%a7%d8%a8%d8%b3-%d8%b1%d9%8a%d8%a7%d8%b6%d9%8a%d8%a9-%d8%a7%d9%84%d8%b3%d8%b9%d9%88%d8%af%d9%8a%d8%a9/
+  detail:
+    link_field: detail_url
+    fields:
+      phone:
+        css: a.phone::attr(href)
+        regex: tel:(.+)
+      website:
+        css: a[itemprop='url']::attr(href)
+      address:
+        css: meta[itemprop='address']::attr(content)
+      email:
+        css: a[href^='mailto:']::attr(href)
+        regex: mailto:(.+)
+  contract: company
+  dedupe_key: detail_url
+  title: Niche9ar Saudi Arabia business directory (https://niche9ar.price-ksa.com)
+  signal: directory
+  country: SA
+  approved: false
+kandal_sa:
+  extract:
+    mode: selectors
+    item_selector: a.group.lux-glass
+    fields:
+      company_name:
+        css: h3::text
+      city:
+        css: span:has(i.fa-location-dot)::text
+      industry:
+        css: div.mt-2.flex.flex-wrap.gap-2 span::text
+      detail_url:
+        css: ::attr(href)
+        absolute: true
+    required:
+    - company_name
+  urls:
+  - https://kandal.sa/stores
+  pagination:
+    param: page
+    first: 1
+    step: 1
+    max_pages: 50
+    skip_first_param: true
+  detail:
+    link_field: detail_url
+    fields:
+      phone:
+        css: a[href^='tel:']::attr(href)
+        regex: tel:(.+)
+      website:
+        css: a.bg-white.px-5.py-3::attr(href)
+      lat:
+        css: script[type='application/ld+json']::text
+        regex: '"latitude":([0-9.]+)'
+      lon:
+        css: script[type='application/ld+json']::text
+        regex: '"longitude":([0-9.]+)'
+      description:
+        css: script[type='application/ld+json']::text
+        regex: '"description":"([^"]{20,})"'
+  contract: company
+  dedupe_key: detail_url
+  title: Kandal Saudi store and business directory (https://kandal.sa)
+  signal: directory
+  country: SA
+  approved: false
+afdal_sherka_com:
+  extract:
+    mode: selectors
+    item_selector: article.hp-listing
+    fields:
+      company_name: a.alr-c__name::text
+      city: div.alr-c__city::text
+      description: p.alr-c__desc::text
+      detail_url:
+        css: a.alr-c__name::attr(href)
+        absolute: true
+      source_record_id:
+        css: a.alr-c__name::attr(href)
+        absolute: true
+    required:
+    - company_name
+  urls:
+  - https://afdal-sherka.com/companies/listing/
+  pagination:
+    param: paged
+    first: 1
+    step: 1
+    skip_first_param: true
+    max_pages: 70
+  detail:
+    link_field: detail_url
+    fields:
+      company_name: h1.hp-listing__title span::text
+      industry:
+        css: .alr-lp-meta::text
+        regex: ^(.+?)\s*·
+      city:
+        css: .alr-lp-meta::text
+        regex: ·\s*(.+)$
+      description: '#sec-about p.alr-lead::text'
+      phone:
+        css: '#sec-contact a[href^=''tel:'']::attr(href), #sec-contact a[href^=''https://wa.me'']::attr(href)'
+        regex: (?:tel:|wa\.me/)\+?([0-9]+)
+      address:
+        css: '#sec-contact li'
+        regex: العنوان:\s*(.+)
+      lat:
+        css: '#sec-map iframe::attr(src)'
+        regex: q=([-0-9.]+),
+      lon:
+        css: '#sec-map iframe::attr(src)'
+        regex: q=[-0-9.]+,([-0-9.]+)
+  contract: company
+  dedupe_key: detail_url
+  title: afdal-sherka.com Saudi home-services company directory
+  signal: directory
+  country: SA
+  approved: false
+emarketing_sa:
+  extract:
+    mode: selectors
+    item_selector: a.seo-link-card
+    fields:
+      company_name: span::text
+      detail_url:
+        css: ::attr(href)
+        absolute: true
+      source_record_id:
+        css: ::attr(href)
+        absolute: true
+        regex: providers/([^/]+)/$
+    required:
+    - company_name
+  urls:
+  - https://emarketing.sa/providers/
+  detail:
+    link_field: detail_url
+    fields:
+      company_name: h1::text
+      city: .p-fact b::text
+      phone:
+        css: a[data-contact='phone_click']::attr(href)
+        regex: tel:(.+)
+      website:
+        css: a[data-contact='website_click']::attr(href)
+        absolute: true
+      description: '#provider-about p::text'
+  contract: company
+  dedupe_key: detail_url
+  title: emarketing.sa Saudi marketing services provider directory
+  signal: directory
+  country: SA
+  approved: false
+publishersglobal_com:
+  extract:
+    mode: selectors
+    item_selector: .entity-card
+    fields:
+      company_name: .entity-card-name::text
+      city:
+        css: .entity-card-meta::text
+        regex: ^([^,]+),
+      source_record_id:
+        css: .entity-card-name::attr(href)
+        regex: /publisher-profile/([0-9]+)$
+      detail_url:
+        css: .entity-card-name::attr(href)
+        absolute: true
+    required:
+    - company_name
+    - detail_url
+    - source_record_id
+  urls:
+  - https://www.publishersglobal.com/directory/egypt/media/book-publishers
+  - https://www.publishersglobal.com/directory/egypt/media/audiovisual-publishers
+  - https://www.publishersglobal.com/directory/egypt/media/digital-content-publishers
+  - https://www.publishersglobal.com/directory/egypt/media/journal-publishers
+  - https://www.publishersglobal.com/directory/eg/media/magazine-publishers
+  detail:
+    link_field: detail_url
+    fields:
+      description: main main .space-y-3 p::text
+      industry:
+        css: title::text
+        regex: (Publishing) company
+      city:
+        css: main main .mb-6 p::text
+        regex: ^([^,]+),
+      country:
+        css: main main .mb-6 p::text
+        regex: ', ([A-Za-z ]+)$'
+      phone:
+        css: script[type='application/ld+json']::text
+        regex: '"telephone":"([^"]+)"'
+    max_per_page: 10
+  contract: company
+  dedupe_key: source_record_id
+  title: PublishersGlobal Egypt publishers directory (https://www.publishersglobal.com)
+  signal: directory
+  country: EG
+  approved: false
+enterpriseleague_com:
+  extract:
+    mode: selectors
+    item_selector: table tbody tr
+    fields:
+      company_name: td:nth-child(1) a[href^='/company/'] p::text
+      detail_url:
+        css: td:nth-child(1) a[href^='/company/']::attr(href)
+        absolute: true
+      source_record_id:
+        css: td:nth-child(1) a[href^='/company/']::attr(href)
+        regex: /company/([^/?#]+)
+      city:
+        css: td:nth-child(2) p::text
+        regex: ^([^,]+),
+      country:
+        css: td:nth-child(2) p::text
+        regex: ',\s*([^,]+)$'
+      industry: td:nth-child(3) span::text
+      head_count: td:nth-child(4) p::text
+      website:
+        css: td:nth-child(5) a::attr(href)
+        absolute: true
+    required:
+    - company_name
+    - detail_url
+  urls:
+  - https://enterpriseleague.com/directory/storage/ae
+  - https://enterpriseleague.com/directory/transportation-services/ae
+  - https://enterpriseleague.com/directory/logistics/ae
+  - https://enterpriseleague.com/directory/shipping-and-delivery/ae
+  - https://enterpriseleague.com/directory/removal-and-moving-services/ae
+  pagination:
+    param: page
+    first: 1
+    step: 1
+    skip_first_param: true
+    max_pages: 20
+  detail:
+    link_field: detail_url
+    max_per_page: 10
+    fields:
+      company_name: h1
+      city: '#facts li:nth-of-type(3) p:nth-of-type(2)::text'
+      head_count: '#facts li:nth-of-type(2) p:nth-of-type(1) span::text'
+      description: '#about p.MuiTypography-body3::text'
+      website:
+        css: a[aria-label='Visit Website']::attr(href)
+        absolute: true
+        regex: ^[^?]+
+      industry: .MuiChip-label::text
+  contract: company
+  dedupe_key: detail_url
+  title: Enterprise League B2B company directory - UAE categories (https://enterpriseleague.com)
+  signal: directory
+  country: AE
+  approved: false
+ksainfopages_com:
+  extract:
+    mode: selectors
+    item_selector: div.list-view-item
+    fields:
+      company_name: h3 a::text
+      phone:
+        css: span[id^='show_'] a[href^='tel:']::attr(href)
+        regex: tel:(.+)
+      address: h5::text
+      source_record_id:
+        css: span[id^='hide_']::attr(id)
+        regex: hide_(.+)
+    required:
+    - company_name
+    - source_record_id
+  urls:
+  - https://www.ksainfopages.com/honeywell-dealers
+  - https://www.ksainfopages.com/barcode-systems-dealers
+  - https://www.ksainfopages.com/firewall-solutions-dealers
+  - https://www.ksainfopages.com/network-solution-dealers
+  - https://www.ksainfopages.com/wifi-solution-dealers
+  - https://www.ksainfopages.com/data-backup-solution-dealers
+  - https://www.ksainfopages.com/data-storage-solution-dealers
+  - https://www.ksainfopages.com/unified-communication-dealers
+  - https://www.ksainfopages.com/nas-storage-dealers
+  - https://www.ksainfopages.com/honeywell-printers-dealers
+  - https://www.ksainfopages.com/honeywell-cctv-camera-dealers
+  contract: company
+  dedupe_key: company_name
+  title: KSA Info Pages B2B dealers directory - Saudi Arabia (https://www.ksainfopages.com)
+  signal: directory
+  country: SA
+  approved: false
+certifiedtranslationksa_com:
+  extract:
+    mode: selectors
+    item_selector: div.wsus__featured_single
+    fields:
+      company_name: h2 a::text
+      detail_url:
+        css: h2 a::attr(href)
+        absolute: true
+      city: span.list-location a::text
+    required:
+    - company_name
+  urls:
+  - https://www.certifiedtranslationksa.com/listing-category/%D9%85%D9%83%D8%AA%D8%A8-%D8%AA%D8%B1%D8%AC%D9%85%D8%A9-%D9%85%D8%B9%D8%AA%D9%85%D8%AF-%D8%A7%D9%84%D8%B1%D9%8A%D8%A7%D8%B6
+  - https://www.certifiedtranslationksa.com/listing-category/%D9%85%D9%83%D8%AA%D8%A8-%D8%AA%D8%B1%D8%AC%D9%85%D8%A9-%D9%85%D8%B9%D8%AA%D9%85%D8%AF-%D9%81%D9%8A-%D8%A7%D9%84%D8%B3%D8%B9%D9%88%D8%AF%D9%8A%D8%A9
+  - https://www.certifiedtranslationksa.com/listing-category/%D9%85%D9%83%D8%AA%D8%A8-%D8%AA%D8%B1%D8%AC%D9%85%D8%A9-%D9%85%D8%B9%D8%AA%D9%85%D8%AF-%D9%81%D9%8A-%D8%A7%D9%84%D8%AF%D9%85%D8%A7%D9%85
+  - https://www.certifiedtranslationksa.com/listing-category/%D9%85%D9%83%D8%AA%D8%A8-%D8%AA%D8%B1%D8%AC%D9%85%D8%A9-%D9%85%D8%B9%D8%AA%D9%85%D8%AF-%D9%81%D9%8A-%D9%85%D9%83%D8%A9
+  - https://www.certifiedtranslationksa.com/listing-category/%D9%85%D9%83%D8%AA%D8%A8-%D8%AA%D8%B1%D8%AC%D9%85%D8%A9-%D9%85%D8%B9%D8%AA%D9%85%D8%AF-%D9%81%D9%8A-%D8%A7%D9%84%D8%AE%D8%A8%D8%B1
+  pagination:
+    param: page
+    first: 1
+    step: 1
+    skip_first_param: true
+    max_pages: 10
+  detail:
+    link_field: detail_url
+    fields:
+      phone:
+        css: a[href^='callto:']::attr(href)
+        regex: callto:(.+)
+      address: div.listing_det_side_address p:not(.whatsapp)::text
+      industry: ol.breadcrumb li:nth-of-type(3) a::text
+      description: div.listing_det_text > p
+    max_per_page: 30
+  contract: company
+  dedupe_key: detail_url
+  title: Certified Translation KSA directory - translation offices in Saudi Arabia
+    (https://www.certifiedtranslationksa.com)
+  signal: directory
+  country: SA
+  approved: false
+businessfinderuae_com:
+  extract:
+    mode: selectors
+    item_selector: a.card
+    fields:
+      company_name: h3::text
+      detail_url:
+        css: ::attr(href)
+        absolute: true
+    required:
+    - company_name
+  urls:
+  - https://businessfinderuae.com/ar/suppliers/transport-companies
+  pagination:
+    param: page
+    first: 1
+    step: 1
+    skip_first_param: true
+    max_pages: 30
+  detail:
+    link_field: detail_url
+    fields:
+      city: dl.facts dd:nth-of-type(3)::text
+      industry: dl.facts dd:nth-of-type(4)::text
+      description: article.biz > section > p::text
+      phone:
+        css: a[href^='tel:']::attr(href)
+        regex: tel:(.+)
+    max_per_page: 30
+  contract: company
+  dedupe_key: detail_url
+  title: BusinessFinder UAE supplier directory (https://businessfinderuae.com)
+  signal: directory
+  country: AE
+  approved: false
+waterfixksa_com:
+  extract:
+    mode: selectors
+    item_selector: article.cd-card
+    fields:
+      company_name: h3.cd-card__name a::text
+      city:
+        css: .cd-badge::text
+        regex: ^(?:.+? • )?(.+?) • السعودية$
+      description: p.cd-card__desc::text
+      detail_url:
+        css: h3.cd-card__name a::attr(href)
+        absolute: true
+      source_record_id:
+        css: h3.cd-card__name a::attr(href)
+        absolute: true
+        regex: companies/(.+)/$
+    required:
+    - company_name
+  urls:
+  - https://waterfixksa.com/companies/
+  pagination:
+    param: pg
+    first: 1
+    step: 1
+    skip_first_param: true
+    max_pages: 50
+  detail:
+    link_field: detail_url
+    fields:
+      phone:
+        css: a[href^='tel:']::attr(href)
+        regex: tel:(.+)
+      address: .cd-side-list div:has(strong:contains('العنوان')) span::text
+      industry:
+        css: .cd-hero__summaryRow span a::text
+        all: true
+      description: .cd-about-block p::text
+      website: a.cd-btn--secondary::attr(href)
+      email:
+        css: script::text
+        regex: '"email"\s*:\s*"([^"]+)"'
+      lat:
+        css: a[href*='google.com/maps']::attr(href)
+        regex: '!3d([0-9.]+)'
+      lon:
+        css: a[href*='google.com/maps']::attr(href)
+        regex: '!4d([0-9.]+)'
+    max_per_page: 25
+  contract: company
+  dedupe_key: source_record_id
+  title: WaterFix KSA Saudi plumbing companies directory (https://waterfixksa.com)
+  signal: directory
+  country: SA
+  approved: false
+daleelmasaed_com:
+  extract:
+    mode: selectors
+    item_selector: article.bg-surface-container-lowest
+    fields:
+      company_name: h2
+      address: span.truncate::text
+      description: p.line-clamp-2::text
+      country:
+        css: span.truncate::text
+        regex: (المملكة العربية السعودية|الإمارات العربية المتحدة|الأردن|الاردن|مصر|البحرين|عُمان|عمان|قطر|الكويت|العراق|تركيا)\s*$
+      detail_url:
+        css: a[href*='/companies/']::attr(href)
+        absolute: true
+      source_record_id:
+        css: a[href*='/companies/']::attr(href)
+        absolute: true
+        regex: /companies/(\d+)-
+    required:
+    - company_name
+  urls:
+  - https://daleelmasaed.com/companies
+  pagination:
+    param: page
+    first: 1
+    step: 1
+    skip_first_param: true
+    max_pages: 95
+  detail:
+    link_field: detail_url
+    fields:
+      city:
+        css: div:has(> dt:contains('الموقع')) > dd::text
+        regex: ^([^،]+)
+      address: div:has(> dt:contains('العنوان')) > dd::text
+      email:
+        css: dl dd[dir='ltr']::text
+        regex: \S+@\S+
+      country:
+        css: script[type='application/ld+json']::text
+        regex: '"addressCountry"\s*:\s*"([^"]+)"'
+      description: div.description-markdown
+      industry:
+        css: section:has(h2:contains('خدماتنا')) span.inline-flex::text
+        all: true
+    max_per_page: 12
+  contract: company
+  dedupe_key: source_record_id
+  title: Daleel Masaed elevator companies directory (https://daleelmasaed.com)
+  signal: directory
+  approved: false
+mobileappdaily_com:
+  extract:
+    mode: selectors
+    item_selector: div.company-card.company-card-compact
+    fields:
+      company_name: h3.company-name a::text
+      source_record_id: h3.company-name a::attr(data-company_id)
+      detail_url:
+        css: h3.company-name a::attr(href)
+        absolute: true
+      website:
+        css: a.view_website_btn::attr(href)
+        absolute: true
+      city:
+        css: button.leave_query::attr(data-company_location)
+        regex: ^([^,]+)
+      industry:
+        css: .company-overview-bars .company-stat-row:last-child .company-stat-value::text
+        regex: ^[0-9]+%\s*(.+)$
+      head_count: .company-footer-item[title='Employee Size'] .company-footer-value::text
+      description: .company-overview-col p.mb0
+    required:
+    - company_name
+  urls:
+  - https://www.mobileappdaily.com/directory/ecommerce-app-development-companies/sa
+  detail:
+    link_field: detail_url
+    fields:
+      description: '#about .ques_wrapper > p'
+      phone:
+        css: a.call-num::attr(href)
+        regex: tel:(.+)
+      website:
+        css: a.view_website_btn::attr(href)
+        absolute: true
+      address: '[class*=''location''] p::text'
+  contract: company
+  dedupe_key: detail_url
+  title: MobileAppDaily company directory (Saudi Arabia)
+  signal: Companies listed in the MobileAppDaily Saudi Arabia directory pages
+  country: SA
+  approved: false
+riyadquran_com:
+  extract:
+    mode: selectors
+    item_selector: article.acard
+    fields:
+      company_name: h3.acard-name a::text
+      detail_url:
+        css: h3.acard-name a::attr(href)
+        absolute: true
+      city: .acard-where span::text
+      phone:
+        css: a[href^='tel:']::attr(href)
+        regex: tel:(.+)
+      source_record_id:
+        css: article.acard::attr(data-rq-assoc)
+    required:
+    - company_name
+  urls:
+  - https://riyadquran.com/place/%D8%A7%D9%84%D8%B3%D8%B9%D9%88%D8%AF%D9%8A%D8%A9/
+  detail:
+    link_field: detail_url
+    fields:
+      phone:
+        css: a[href^='tel:']::attr(href)
+        regex: tel:(.+)
+      website:
+        css: section[data-rq-view] a[href^='http']:not([href*='riyadquran.com']):not([href*='wa.me']):not([href*='google']):not([href*='youtube']):not([href*='x.com']):not([href*='twitter']):not([href*='facebook']):not([href*='t.me'])::attr(href)
+      trade_license_no:
+        css: .tags .tag
+        regex: ترخيص (.+)
+      city:
+        css: section[data-rq-view]::attr(data-rq-where)
+      description:
+        css: .acard-about::text
+  contract: company
+  dedupe_key: detail_url
+  title: رياض القرآن — دليل جمعيات تحفيظ القرآن في السعودية
+  signal: directory of Quran memorization associations/centers in Saudi Arabia with
+    phones, websites and license numbers
+  country: SA
+  approved: false
+knowksa_com:
+  extract:
+    mode: selectors
+    item_selector: a.kx-item
+    fields:
+      company_name: h3::text
+      city: .kx-cty::text
+      industry: .kx-kick > span:first-child::text
+      detail_url:
+        css: a::attr(href)
+        absolute: true
+    required:
+    - company_name
+  urls:
+  - https://knowksa.com/cities/riyadh/
+  - https://knowksa.com/cities/jeddah/
+  - https://knowksa.com/cities/makkah/
+  - https://knowksa.com/cities/madinah/
+  - https://knowksa.com/cities/taif/
+  - https://knowksa.com/cities/abha/
+  - https://knowksa.com/cities/dammam/
+  detail:
+    link_field: detail_url
+    fields:
+      phone:
+        css: a.kl-btn-p::attr(href)
+        regex: tel:(.+)
+      address: .kl-clamp::text
+  contract: company
+  dedupe_key: detail_url
+  title: KnowKSA Saudi Arabia business directory
+  signal: Saudi companies listed on KnowKSA city pages (name, city, category, detail
+    page with phone and address)
+  country: SA
+  approved: false
+kw_dalilie_com:
+  extract:
+    mode: selectors
+    item_selector: article.ad-directory-card
+    fields:
+      company_name: h3 a::text
+      industry: a.ad-card-category::text
+      city: .ad-card-meta span::text
+      description: p::text
+      detail_url:
+        css: h3 a::attr(href)
+        absolute: true
+    required:
+    - company_name
+  urls:
+  - https://kw.dalilie.com/all-listings
+  pagination:
+    param: page
+    first: 1
+    step: 1
+    max_pages: 20
+    skip_first_param: true
+  detail:
+    link_field: detail_url
+    fields:
+      company_name: .listing-title-row h1::text
+      phone:
+        css: a.contact-action.call::attr(href)
+        regex: tel:(.+)
+      source_record_id: span.listing-category-pill::text
+      industry: a.listing-category-pill::text
+      address: .listing-meta-item strong::text
+  contract: company
+  dedupe_key: detail_url
+  title: Dalilie Kuwait services and company directory (https://kw.dalilie.com)
+  signal: directory
+  country: KW
+  approved: false
+enfpaper_com:
+  extract:
+    mode: selectors
+    item_selector: table.enf-list-table tbody tr
+    fields:
+      company_name: td:first-child a::text
+      detail_url:
+        css: td:first-child a::attr(href)
+        absolute: true
+    required:
+    - company_name
+  urls:
+  - https://www.enfpaper.com/directory/mrf/Egypt
+  - https://www.enfpaper.com/directory/plant/Egypt
+  detail:
+    link_field: detail_url
+    fields:
+      company_name: h1::text
+      address: td[itemprop='address']::text
+      website: a[itemprop='url']::attr(href)
+      description: .enf-section-body-content.blue::text
+  contract: company
+  dedupe_key: detail_url
+  title: ENF Recycling Egypt directory - paper MRFs and recycling plants (https://www.enfpaper.com)
+  signal: directory
+  country: EG
+  approved: false
+wowinsaudi_com:
+  extract:
+    mode: selectors
+    item_selector: div.listing-card-container-nl
+    fields:
+      company_name: h2.listing-title-nl::text
+      address: p.listing-location-nl::text
+      industry: span.listing-category-tag-nl::text
+      lat: ::attr(data-latitude)
+      lon: ::attr(data-longitude)
+      detail_url:
+        css: a.listing-details-nl::attr(href)
+        absolute: true
+    required:
+    - company_name
+  urls:
+  - https://wowinsaudi.com/listing-category/spa/
+  - https://wowinsaudi.com/region/riyadh/
+  pagination:
+    param: paged
+    first: 1
+    step: 1
+    skip_first_param: true
+    max_pages: 20
+  detail:
+    link_field: detail_url
+    max_per_page: 20
+    fields:
+      phone:
+        css: '#listing-overview a.listing-links[href^=''tel:'']::text'
+        regex: ^\s*(.+?)\s*$
+      website:
+        css: a.listing-website::attr(href)
+      address:
+        css: a.listing-address::text
+        regex: ^\s*(.+?)\s*$
+      city:
+        css: '#listing-overview a[href*=''/region/'']::text'
+      industry:
+        css: '#listing-overview li.feature-has-icon a::text'
+      description:
+        css: meta[name='description']::attr(content)
+  contract: company
+  dedupe_key: detail_url
+  title: Wow In Saudi business directory
+  signal: Saudi Arabia business listings (spas, hotels, furnished apartments, travel)
+    with phones, addresses and coordinates
+  country: SA
+  approved: false
+aqarsky_com:
+  extract:
+    mode: selectors
+    item_selector: article.developer-card
+    fields:
+      company_name: h3.developer-card__name::text
+      detail_url:
+        css: a.developer-card__link::attr(href)
+        absolute: true
+    required:
+    - company_name
+  urls:
+  - https://aqarsky.com/developer-list/
+  detail:
+    link_field: detail_url
+    fields:
+      company_name: h1.developer-single-title::text
+      description: .entry-content > p:first-of-type
+  contract: company
+  dedupe_key: detail_url
+  title: Aqarsky real estate developer directory (Egypt)
+  signal: listed real estate development company in Egypt
+  country: EG
+  approved: false
+tijara_me:
+  extract:
+    mode: selectors
+    item_selector: li.tj-listing-tile
+    fields:
+      company_name: .tj-tile-name::text
+      detail_url:
+        css: a::attr(href)
+        absolute: true
+      source_record_id:
+        css: a::attr(href)
+        regex: ([^/?#]+)/?$
+    required:
+    - company_name
+  urls:
+  - https://www.tijara.me/ecommerce-service-providers/payment-gateways
+  - https://www.tijara.me/ecommerce-service-providers/e-marketing
+  - https://www.tijara.me/ecommerce-service-providers/web-design
+  - https://www.tijara.me/ecommerce-service-providers/photography
+  - https://www.tijara.me/ecommerce-service-providers/domains-and-hosting
+  - https://www.tijara.me/ecommerce-service-providers/accounting-tax
+  - https://www.tijara.me/ecommerce-service-providers/crm
+  - https://www.tijara.me/ecommerce-service-providers/shipping-providers
+  - https://www.tijara.me/ecommerce-service-providers/e-commerce-platforms
+  pagination:
+    param: page
+    first: 1
+    step: 1
+    max_pages: 3
+    skip_first_param: true
+  detail:
+    link_field: detail_url
+    fields:
+      company_name: h1::text
+      email:
+        css: a[href^='mailto:']::attr(href)
+        regex: mailto:(.+)
+      website: ul.tj-contact li a:not([href^='mailto:'])::attr(href)
+      industry: ol.tj-crumbs li:nth-child(3) a::text
+      country: .tj-contact .tj-country-code::text
+  contract: company
+  dedupe_key: source_record_id
+  title: Tijara.me ecommerce service providers directory (https://www.tijara.me)
+  signal: directory of ecommerce service providers (shipping, payment gateways, marketing,
+    web design) with contact email and website
+  approved: false
+connect_grdd_net:
+  extract:
+    mode: selectors
+    item_selector: a[data-analytics-cta-id='hub_operator_card']
+    fields:
+      company_name: h3::text
+      city: div.text-sm.break-words::text
+      description: div.text-muted-foreground::text
+      detail_url:
+        css: ::attr(href)
+        absolute: true
+      source_record_id:
+        css: ::attr(href)
+        regex: /gnet/([^/?#]+)
+    required:
+    - company_name
+  urls:
+  - https://connect.grdd.net/location/kuwait-city
+  detail:
+    link_field: detail_url
+    max_per_page: 10
+    fields:
+      company_name: h1::text
+      phone: a[data-analytics-contact-method='phone']::text
+      website:
+        css: a[data-analytics-contact-method='website']::attr(href)
+        absolute: true
+      email:
+        css: script[type='application/ld+json']::text
+        regex: '"email":"([^"]+)"'
+      address:
+        css: script[type='application/ld+json']::text
+        regex: '"streetAddress":"([^"]+)"'
+      city:
+        css: script[type='application/ld+json']::text
+        regex: '"addressLocality":"([^"]+)"'
+      lat:
+        css: script[type='application/ld+json']::text
+        regex: '"latitude":"([^"]+)"'
+      lon:
+        css: script[type='application/ld+json']::text
+        regex: '"longitude":"([^"]+)"'
+      description:
+        css: script[type='application/ld+json']:nth-of-type(3)::text
+        regex: '"description":"([^"]+)"'
+  contract: company
+  dedupe_key: source_record_id
+  title: GNet Connect ground transportation operators (Kuwait City)
+  signal: directory
+  country: KW
+  approved: false
+ar_enfpaper_com:
+  extract:
+    mode: selectors
+    item_selector: table.enf-list-table tbody tr
+    fields:
+      company_name: td:first-of-type a::text
+      detail_url:
+        css: td:first-of-type a::attr(href)
+        absolute: true
+      source_record_id:
+        css: td:first-of-type a::attr(href)
+        regex: ^/([^/?]+)
+      head_count: td:nth-of-type(2)::text
+    required:
+    - company_name
+    - detail_url
+  urls:
+  - https://ar.enfpaper.com/directory/mrf/Saudi-Arabia
+  - https://ar.enfpaper.com/directory/mrf/Egypt
+  - https://ar.enfpaper.com/directory/mrf/Kuwait
+  - https://ar.enfpaper.com/directory/mrf/UAE
+  - https://ar.enfpaper.com/directory/plant/Saudi-Arabia
+  - https://ar.enfpaper.com/directory/plant/Egypt
+  - https://ar.enfpaper.com/directory/plant/UAE
+  detail:
+    link_field: detail_url
+    fields:
+      website: a[itemprop='url']::attr(href)
+      address: td[itemprop='address']::text
+      country:
+        css: img[data-src*='flags/']::attr(data-src)
+        regex: flags/([A-Za-z]{2})
+    max_per_page: 30
+  contract: company
+  dedupe_key: detail_url
+  title: ENF Recycling company directory, Arabic edition (https://ar.enfpaper.com)
+  signal: directory
+  approved: false
+guidesaudi_com:
+  extract:
+    mode: selectors
+    item_selector: url
+    fields:
+      detail_url: loc::text
+    required:
+    - detail_url
+  urls:
+  - https://guidesaudi.com/sitemap/guidesaudi/sitemap-item-4.xml
+  - https://guidesaudi.com/sitemap/guidesaudi/sitemap-item-1.xml
+  - https://guidesaudi.com/sitemap/guidesaudi/sitemap-item-2.xml
+  - https://guidesaudi.com/sitemap/guidesaudi/sitemap-item-3.xml
+  detail:
+    link_field: detail_url
+    fields:
+      company_name: h1.ds-item__title::text
+      industry: a.ds-item__category::text
+      phone: a.ds-item__call span[dir="ltr"]::text
+      address:
+        css: script[type="application/ld+json"]::text
+        regex: '"streetAddress":"((?:[^"\\]|\\.)+)"'
+      city:
+        css: script[type="application/ld+json"]::text
+        regex: '"addressRegion":"((?:[^"\\]|\\.)+)"'
+      lat:
+        css: script[type="application/ld+json"]::text
+        regex: '"latitude":([\d.]+)'
+      lon:
+        css: script[type="application/ld+json"]::text
+        regex: '"longitude":([\d.]+)'
+    max_per_page: 50000
+  contract: company
+  dedupe_key: detail_url
+  title: Guide Saudi business directory (guidesaudi.com, about 105,000 businesses)
+  signal: directory
+  country: SA
+  approved: true
+saudidir_com:
+  extract:
+    mode: selectors
+    item_selector: url
+    fields:
+      detail_url: loc::text
+    required:
+    - detail_url
+  urls:
+  - https://saudidir.com/sitemaps/companies-en-1.xml
+  - https://saudidir.com/sitemaps/companies-en-2.xml
+  - https://saudidir.com/sitemaps/companies-en-3.xml
+  detail:
+    link_field: detail_url
+    fields:
+      company_name: h1::text
+      description:
+        css: script[type="application/ld+json"]::text
+        regex: '#business".*?"description":"((?:[^"\\]|\\.)+)"'
+      website:
+        css: script[type="application/ld+json"]::text
+        regex: '#business".*?"url":"(https?://(?!saudidir\.com)[^"]+)"'
+      phone:
+        css: script[type="application/ld+json"]::text
+        regex: '#business".*?"telephone":"([^"]+)"'
+      email:
+        css: script[type="application/ld+json"]::text
+        regex: '#business".*?"email":"([^"]+)"'
+      address:
+        css: script[type="application/ld+json"]::text
+        regex: '#business".*?"streetAddress":"((?:[^"\\]|\\.)+)"'
+      city:
+        css: script[type="application/ld+json"]::text
+        regex: '#business".*?"addressLocality":"((?:[^"\\]|\\.)+)"'
+      lat:
+        css: script[type="application/ld+json"]::text
+        regex: '#business".*?"latitude":([\d.]+)'
+      lon:
+        css: script[type="application/ld+json"]::text
+        regex: '#business".*?"longitude":([\d.]+)'
+      industry:
+        css: script[type="application/ld+json"]::text
+        regex: '#business".*?"knowsAbout":\["((?:[^"\\]|\\.)+)"'
+    max_per_page: 50000
+  contract: company
+  dedupe_key: detail_url
+  title: Saudi Directory (saudidir.com, about 14,800 companies)
+  signal: directory
+  country: SA
+  approved: true
+dalileg_com:
+  extract:
+    mode: selectors
+    item_selector: url
+    fields:
+      detail_url: loc::text
+    required:
+    - detail_url
+  urls:
+  - https://dalileg.com/sitemap-factories-rich-1.xml
+  - https://dalileg.com/sitemap-factories-mid-1.xml
+  - https://dalileg.com/sitemap-factories-thin-1.xml
+  - https://dalileg.com/sitemap-factories-thin-2.xml
+  - https://dalileg.com/sitemap-factories-thin-3.xml
+  - https://dalileg.com/sitemap-factories-thin-4.xml
+  - https://dalileg.com/sitemap-factories-thin-5.xml
+  detail:
+    link_field: detail_url
+    fields:
+      company_name: h1::text
+      phone:
+        css: script[type="application/ld+json"]::text
+        regex: '"@type":"Organization".*?"telephone":"([^"]+)"'
+      address:
+        css: script[type="application/ld+json"]::text
+        regex: '"streetAddress":"((?:[^"\\]|\\.)+)"'
+      city:
+        css: script[type="application/ld+json"]::text
+        regex: '"addressLocality":"((?:[^"\\]|\\.)+)"'
+      industry: .info-item a[href*="/activities/"]::text
+      description: .fstore-activity::attr(title)
+    max_per_page: 50000
+  contract: company
+  dedupe_key: detail_url
+  title: Dalileg Egyptian factories directory (dalileg.com, about 32,000 factories)
+  signal: directory
+  country: EG
+  approved: true
+kuwait_tl:
+  extract:
+    mode: selectors
+    item_selector: url
+    fields:
+      detail_url: loc::text
+    required:
+    - detail_url
+  urls:
+  - https://kuwait.tl/post-sitemap-2010-01.xml
+  - https://kuwait.tl/post-sitemap-2010-02.xml
+  - https://kuwait.tl/post-sitemap-2010-03.xml
+  - https://kuwait.tl/post-sitemap-2010-04.xml
+  - https://kuwait.tl/post-sitemap-2010-05.xml
+  - https://kuwait.tl/post-sitemap-2010-06.xml
+  - https://kuwait.tl/post-sitemap-2010-07.xml
+  - https://kuwait.tl/post-sitemap-2010-08.xml
+  - https://kuwait.tl/post-sitemap-2010-09.xml
+  - https://kuwait.tl/post-sitemap-2010-10.xml
+  - https://kuwait.tl/post-sitemap-2010-11.xml
+  - https://kuwait.tl/post-sitemap-2010-12.xml
+  - https://kuwait.tl/post-sitemap-2011-01.xml
+  - https://kuwait.tl/post-sitemap-2011-02.xml
+  - https://kuwait.tl/post-sitemap-2011-03.xml
+  - https://kuwait.tl/post-sitemap-2011-04.xml
+  - https://kuwait.tl/post-sitemap-2011-05.xml
+  - https://kuwait.tl/post-sitemap-2011-06.xml
+  - https://kuwait.tl/post-sitemap-2011-07.xml
+  - https://kuwait.tl/post-sitemap-2011-08.xml
+  - https://kuwait.tl/post-sitemap-2011-09.xml
+  - https://kuwait.tl/post-sitemap-2011-10.xml
+  - https://kuwait.tl/post-sitemap-2011-11.xml
+  - https://kuwait.tl/post-sitemap-2011-12.xml
+  - https://kuwait.tl/post-sitemap-2012-01.xml
+  - https://kuwait.tl/post-sitemap-2012-02.xml
+  - https://kuwait.tl/post-sitemap-2012-03.xml
+  - https://kuwait.tl/post-sitemap-2012-04.xml
+  - https://kuwait.tl/post-sitemap-2012-05.xml
+  - https://kuwait.tl/post-sitemap-2012-06.xml
+  - https://kuwait.tl/post-sitemap-2012-07.xml
+  - https://kuwait.tl/post-sitemap-2012-08.xml
+  - https://kuwait.tl/post-sitemap-2012-09.xml
+  - https://kuwait.tl/post-sitemap-2012-10.xml
+  - https://kuwait.tl/post-sitemap-2012-11.xml
+  - https://kuwait.tl/post-sitemap-2012-12.xml
+  - https://kuwait.tl/post-sitemap-2020-10.xml
+  - https://kuwait.tl/post-sitemap-2020-11.xml
+  - https://kuwait.tl/post-sitemap-2021-01.xml
+  - https://kuwait.tl/post-sitemap-2021-04.xml
+  - https://kuwait.tl/post-sitemap-2022-01.xml
+  - https://kuwait.tl/post-sitemap-2026-11.xml
+  detail:
+    link_field: detail_url
+    fields:
+      company_name: h1::text
+      phone:
+        css: a.phone-hero-link::attr(href)
+        regex: tel:(.+)
+      industry: .listing-tags a::text
+    max_per_page: 50000
+  contract: company
+  dedupe_key: detail_url
+  title: Kuwait TL business directory (kuwait.tl)
+  signal: directory
+  country: KW
+  approved: true
+yellowpages_uae_com:
+  extract:
+    mode: selectors
+    item_selector: url
+    fields:
+      detail_url: loc::text
+    required:
+    - detail_url
+  urls:
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-1.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-10.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-11.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-12.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-13.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-14.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-15.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-16.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-17.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-18.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-19.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-2.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-20.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-21.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-22.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-23.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-24.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-25.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-26.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-27.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-28.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-29.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-3.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-30.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-31.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-32.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-33.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-34.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-35.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-36.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-37.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-38.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-39.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-4.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-40.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-41.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-42.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-43.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-44.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-45.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-46.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-47.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-48.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-49.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-5.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-50.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-51.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-52.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-53.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-54.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-55.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-56.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-57.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-58.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-59.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-6.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-60.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-61.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-62.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-63.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-64.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-65.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-66.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-67.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-68.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-69.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-7.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-70.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-71.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-72.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-73.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-74.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-75.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-76.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-77.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-78.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-79.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-8.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-80.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-81.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-82.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-83.xml
+  - https://www.yellowpages-uae.com/sitemap/profile/profile-9.xml
+  detail:
+    link_field: detail_url
+    fields:
+      company_name: h1
+      phone:
+        css: a[id^="lblPhone-"]::attr(href)
+        regex: tel:(.+)
+      city:
+        css: body
+        regex: 'City : (.+?) (?:P\.O Box|Phone|Mobile|Products|Website|Update|Brands)'
+      address:
+        css: body
+        regex: 'Location : (.+?) City : '
+      lat:
+        css: a[href*="maps/dir"]::attr(href)
+        regex: destination=([\d.]+),
+      lon:
+        css: a[href*="maps/dir"]::attr(href)
+        regex: destination=[\d.]+,([\d.]+)
+      website:
+        css: button.listing_button[data-url]::attr(data-url)
+        regex: ^(?:https?:/+)?(.+?)/*$
+    max_per_page: 50000
+  contract: company
+  dedupe_key: detail_url
+  title: Yellow Pages UAE (yellowpages-uae.com, about 83,000 company pages)
+  signal: directory
+  country: AE
+  approved: true
+cargoyellowpages_com:
+  extract:
+    mode: selectors
+    item_selector: div.vcard
+    fields:
+      company_name: h2 a.url::text
+      address: .street-address::text
+      phone: div.td01::text
+      detail_url:
+        css: a.url::attr(href)
+        absolute: true
+      source_record_id:
+        css: img[src*='st_img.php']::attr(src)
+        regex: id=(\d+)
+    required:
+    - company_name
+    - detail_url
+  urls:
+  - https://www.cargoyellowpages.com/en/saudi-arabia/al-_malaz/
+  - https://www.cargoyellowpages.com/en/saudi-arabia/al-batha/
+  - https://www.cargoyellowpages.com/en/saudi-arabia/al-khobar/
+  - https://www.cargoyellowpages.com/en/saudi-arabia/al_khobar/
+  - https://www.cargoyellowpages.com/en/saudi-arabia/alkhober/
+  - https://www.cargoyellowpages.com/en/saudi-arabia/dammam/
+  - https://www.cargoyellowpages.com/en/saudi-arabia/dammam/page_02.html
+  - https://www.cargoyellowpages.com/en/saudi-arabia/dammam/page_03.html
+  - https://www.cargoyellowpages.com/en/saudi-arabia/dammam/page_04.html
+  - https://www.cargoyellowpages.com/en/saudi-arabia/dhahran/
+  - https://www.cargoyellowpages.com/en/saudi-arabia/gassim/
+  - https://www.cargoyellowpages.com/en/saudi-arabia/hafer-albatin/
+  - https://www.cargoyellowpages.com/en/saudi-arabia/hail/
+  - https://www.cargoyellowpages.com/en/saudi-arabia/hofuf/
+  - https://www.cargoyellowpages.com/en/saudi-arabia/jeddah/
+  - https://www.cargoyellowpages.com/en/saudi-arabia/jeddah/page_02.html
+  - https://www.cargoyellowpages.com/en/saudi-arabia/jeddah/page_03.html
+  - https://www.cargoyellowpages.com/en/saudi-arabia/jeddah/page_04.html
+  - https://www.cargoyellowpages.com/en/saudi-arabia/jeddah/page_05.html
+  - https://www.cargoyellowpages.com/en/saudi-arabia/jubail/
+  - https://www.cargoyellowpages.com/en/saudi-arabia/malaz/
+  - https://www.cargoyellowpages.com/en/saudi-arabia/ras-tanura/
+  - https://www.cargoyellowpages.com/en/saudi-arabia/riyadh/
+  - https://www.cargoyellowpages.com/en/saudi-arabia/riyadh/page_02.html
+  - https://www.cargoyellowpages.com/en/saudi-arabia/riyadh/page_03.html
+  - https://www.cargoyellowpages.com/en/saudi-arabia/riyadh/page_04.html
+  - https://www.cargoyellowpages.com/en/saudi-arabia/sharafiya/
+  - https://www.cargoyellowpages.com/en/saudi-arabia/tabuk/
+  - https://www.cargoyellowpages.com/en/saudi-arabia/yanbu/
+  detail:
+    link_field: detail_url
+    max_per_page: 30
+    fields:
+      company_name: .compa::text
+      address:
+        css: span.address::text
+        regex: :\s*(.+)
+      city:
+        css: span.address::text
+        regex: :\s*([^,]+)
+      phone: '#Contacts span:not(.yellow):not([style])'
+      website:
+        css: div.branches a[href^='http']::attr(href)
+        absolute: true
+      industry:
+        css: span.activ::text
+        regex: ([^,]+)
+      description: div.w100p span[style]
+      source_record_id:
+        css: img[src*='st_img.php']::attr(src)
+        regex: id=(\d+)
+  contract: company
+  dedupe_key: detail_url
+  title: CargoYellowPages Saudi Arabia freight forwarders & logistics directory
+  signal: directory
+  country: SA
+  approved: false
+engeg_com:
+  extract:
+    mode: selectors
+    item_selector: article.egc-card
+    fields:
+      company_name: h3.egc-card__name::text
+      city: span.egc-tag--gov::text
+      address: div.egc-addr::text
+      phone: a.egc-phone span::text
+      industry: span.egc-tag:not(.egc-tag--type):not(.egc-tag--gov)::text
+    required:
+    - company_name
+  urls:
+  - https://engeg.com/companies-directory/
+  pagination:
+    param: pg
+    first: 1
+    step: 1
+    skip_first_param: true
+    max_pages: 850
+  contract: company
+  dedupe_key: company_name
+  title: EngEg Egyptian companies directory (https://engeg.com)
+  signal: directory
+  country: EG
+  approved: false
+worldceramicindustries_com:
+  extract:
+    mode: selectors
+    item_selector: table#coTable tbody tr[data-country='egypt'], table#coTable tbody
+      tr[data-country='saudi-arabia'], table#coTable tbody tr[data-country='uae']
+    fields:
+      company_name: td a b::text
+      industry: td span::text
+      website:
+        css: a.btn.gold::attr(href)
+        absolute: true
+      detail_url:
+        css: a.btn::attr(href)
+        absolute: true
+    required:
+    - company_name
+  urls:
+  - https://worldceramicindustries.com/companies/
+  detail:
+    link_field: detail_url
+    fields:
+      country:
+        css: .co-meta .co-box:has(b:contains(Country)) a::text
+        regex: ([A-Za-z][A-Za-z .'-]+)$
+      city:
+        css: .co-meta .co-box:has(b:contains(City)) span::text
+      industry:
+        css: .co-meta .co-box:has(b:contains(Role)) span::text
+      website:
+        css: .co-meta .co-box:has(b:contains(Official)) a::attr(href)
+      description: .co-body p::text
+    max_per_page: 141
+  contract: company
+  dedupe_key: detail_url
+  title: WorldCeramicIndustries.com ceramic companies directory - Egypt, Saudi Arabia,
+    UAE (5 manufacturers with profile pages)
+  signal: ceramic manufacturers/exporters in Egypt, Saudi Arabia and UAE with website,
+    city and description
+  country: EG
+  approved: false
+teamtweaks_com:
+  extract:
+    mode: selectors
+    item_selector: h3.wp-block-heading
+    fields:
+      company_name:
+        css: strong::text, ::text
+        regex: ^\d+\.\s*(.+)$
+    required:
+    - company_name
+  urls:
+  - https://www.teamtweaks.com/blog/digital-marketing-agency-in-uae/
+  contract: company
+  dedupe_key: company_name
+  title: 'Team Tweaks blog list: top digital marketing agencies in UAE'
+  signal: directory
+  country: AE
+  approved: false
+syaanh_net:
+  extract:
+    mode: selectors
+    item_selector: .matrix-row
+    fields:
+      company_name: .pro-name-title::text
+      source_record_id: ::attr(data-id)
+      city: ::attr(data-pro-city)
+      phone: ::attr(data-pro-phone)
+      address: .coverage-text::text
+      description: .pro-desc-sub::text
+    required:
+    - company_name
+    - phone
+  urls:
+  - https://syaanh.net/sa/riyadh/washing-machine-repair/
+  - https://syaanh.net/sa/riyadh/ac-maintenance/
+  - https://syaanh.net/sa/riyadh/aluminum-pvc-windows-doors/
+  - https://syaanh.net/sa/riyadh/plumbing-leak-detection/
+  - https://syaanh.net/sa/riyadh/electrical-repair/
+  - https://syaanh.net/sa/kharj/washing-machine-repair/
+  - https://syaanh.net/sa/kharj/ac-maintenance/
+  - https://syaanh.net/sa/kharj/aluminum-pvc-windows-doors/
+  - https://syaanh.net/sa/kharj/plumbing-leak-detection/
+  - https://syaanh.net/sa/kharj/electrical-repair/
+  - https://syaanh.net/sa/makkah/washing-machine-repair/
+  - https://syaanh.net/sa/makkah/ac-maintenance/
+  - https://syaanh.net/sa/makkah/aluminum-pvc-windows-doors/
+  - https://syaanh.net/sa/makkah/plumbing-leak-detection/
+  - https://syaanh.net/sa/makkah/electrical-repair/
+  - https://syaanh.net/sa/jeddah/washing-machine-repair/
+  - https://syaanh.net/sa/jeddah/ac-maintenance/
+  - https://syaanh.net/sa/jeddah/aluminum-pvc-windows-doors/
+  - https://syaanh.net/sa/jeddah/plumbing-leak-detection/
+  - https://syaanh.net/sa/jeddah/electrical-repair/
+  - https://syaanh.net/sa/taif/washing-machine-repair/
+  - https://syaanh.net/sa/taif/ac-maintenance/
+  - https://syaanh.net/sa/taif/aluminum-pvc-windows-doors/
+  - https://syaanh.net/sa/taif/plumbing-leak-detection/
+  - https://syaanh.net/sa/taif/electrical-repair/
+  - https://syaanh.net/sa/dammam/washing-machine-repair/
+  - https://syaanh.net/sa/dammam/ac-maintenance/
+  - https://syaanh.net/sa/dammam/aluminum-pvc-windows-doors/
+  - https://syaanh.net/sa/dammam/plumbing-leak-detection/
+  - https://syaanh.net/sa/dammam/electrical-repair/
+  - https://syaanh.net/sa/ahsa/washing-machine-repair/
+  - https://syaanh.net/sa/ahsa/ac-maintenance/
+  - https://syaanh.net/sa/ahsa/aluminum-pvc-windows-doors/
+  - https://syaanh.net/sa/ahsa/plumbing-leak-detection/
+  - https://syaanh.net/sa/ahsa/electrical-repair/
+  - https://syaanh.net/sa/jubail/washing-machine-repair/
+  - https://syaanh.net/sa/jubail/ac-maintenance/
+  - https://syaanh.net/sa/jubail/aluminum-pvc-windows-doors/
+  - https://syaanh.net/sa/jubail/plumbing-leak-detection/
+  - https://syaanh.net/sa/jubail/electrical-repair/
+  - https://syaanh.net/sa/qatif/washing-machine-repair/
+  - https://syaanh.net/sa/qatif/ac-maintenance/
+  - https://syaanh.net/sa/qatif/aluminum-pvc-windows-doors/
+  - https://syaanh.net/sa/qatif/plumbing-leak-detection/
+  - https://syaanh.net/sa/qatif/electrical-repair/
+  - https://syaanh.net/sa/madinah/washing-machine-repair/
+  - https://syaanh.net/sa/madinah/ac-maintenance/
+  - https://syaanh.net/sa/madinah/aluminum-pvc-windows-doors/
+  - https://syaanh.net/sa/madinah/plumbing-leak-detection/
+  - https://syaanh.net/sa/madinah/electrical-repair/
+  - https://syaanh.net/sa/yanbu/washing-machine-repair/
+  - https://syaanh.net/sa/yanbu/ac-maintenance/
+  - https://syaanh.net/sa/yanbu/aluminum-pvc-windows-doors/
+  - https://syaanh.net/sa/yanbu/plumbing-leak-detection/
+  - https://syaanh.net/sa/yanbu/electrical-repair/
+  - https://syaanh.net/sa/buraidah/washing-machine-repair/
+  - https://syaanh.net/sa/buraidah/ac-maintenance/
+  - https://syaanh.net/sa/buraidah/aluminum-pvc-windows-doors/
+  - https://syaanh.net/sa/buraidah/plumbing-leak-detection/
+  - https://syaanh.net/sa/buraidah/electrical-repair/
+  - https://syaanh.net/sa/onaizah/washing-machine-repair/
+  - https://syaanh.net/sa/onaizah/ac-maintenance/
+  - https://syaanh.net/sa/onaizah/aluminum-pvc-windows-doors/
+  - https://syaanh.net/sa/onaizah/plumbing-leak-detection/
+  - https://syaanh.net/sa/onaizah/electrical-repair/
+  - https://syaanh.net/sa/abha/washing-machine-repair/
+  - https://syaanh.net/sa/abha/ac-maintenance/
+  - https://syaanh.net/sa/abha/aluminum-pvc-windows-doors/
+  - https://syaanh.net/sa/abha/plumbing-leak-detection/
+  - https://syaanh.net/sa/abha/electrical-repair/
+  - https://syaanh.net/sa/tabuk/washing-machine-repair/
+  - https://syaanh.net/sa/tabuk/ac-maintenance/
+  - https://syaanh.net/sa/tabuk/aluminum-pvc-windows-doors/
+  - https://syaanh.net/sa/tabuk/plumbing-leak-detection/
+  - https://syaanh.net/sa/tabuk/electrical-repair/
+  - https://syaanh.net/sa/hail/washing-machine-repair/
+  - https://syaanh.net/sa/hail/ac-maintenance/
+  - https://syaanh.net/sa/hail/aluminum-pvc-windows-doors/
+  - https://syaanh.net/sa/hail/plumbing-leak-detection/
+  - https://syaanh.net/sa/hail/electrical-repair/
+  - https://syaanh.net/sa/arar/washing-machine-repair/
+  - https://syaanh.net/sa/arar/ac-maintenance/
+  - https://syaanh.net/sa/arar/aluminum-pvc-windows-doors/
+  - https://syaanh.net/sa/arar/plumbing-leak-detection/
+  - https://syaanh.net/sa/arar/electrical-repair/
+  - https://syaanh.net/sa/jazan/washing-machine-repair/
+  - https://syaanh.net/sa/jazan/ac-maintenance/
+  - https://syaanh.net/sa/jazan/aluminum-pvc-windows-doors/
+  - https://syaanh.net/sa/jazan/plumbing-leak-detection/
+  - https://syaanh.net/sa/jazan/electrical-repair/
+  - https://syaanh.net/sa/najran/washing-machine-repair/
+  - https://syaanh.net/sa/najran/ac-maintenance/
+  - https://syaanh.net/sa/najran/aluminum-pvc-windows-doors/
+  - https://syaanh.net/sa/najran/plumbing-leak-detection/
+  - https://syaanh.net/sa/najran/electrical-repair/
+  - https://syaanh.net/sa/baha/washing-machine-repair/
+  - https://syaanh.net/sa/baha/ac-maintenance/
+  - https://syaanh.net/sa/baha/aluminum-pvc-windows-doors/
+  - https://syaanh.net/sa/baha/plumbing-leak-detection/
+  - https://syaanh.net/sa/baha/electrical-repair/
+  - https://syaanh.net/sa/sakaka/washing-machine-repair/
+  - https://syaanh.net/sa/sakaka/ac-maintenance/
+  - https://syaanh.net/sa/sakaka/aluminum-pvc-windows-doors/
+  - https://syaanh.net/sa/sakaka/plumbing-leak-detection/
+  - https://syaanh.net/sa/sakaka/electrical-repair/
+  contract: company
+  dedupe_key: phone
+  title: Syaanh Saudi Arabia repair-technician and service-center directory (https://syaanh.net)
+  signal: directory
+  country: SA
+  approved: false
+afdlhost_com:
+  extract:
+    mode: selectors
+    item_selector: div.place-card-wrapper
+    fields:
+      company_name:
+        css: h3.place-card-listing-title a::text
+      detail_url:
+        css: a.place-card-listing-title-link::attr(href)
+        absolute: true
+      industry:
+        css: .place-card-listing-badge::text
+      source_record_id:
+        css: div.place-card-wrapper::attr(data-id)
+    required:
+    - company_name
+  urls:
+    template: https://afdlhost.com/kuwait/{pg}
+    vars:
+      pg:
+      - kuwait-capital/
+      - kuwait-capital/page/2/
+      - kuwait-capital/page/3/
+      - kuwait-capital/page/4/
+      - kuwait-capital/page/5/
+      - kuwait-capital/page/6/
+      - kuwait-capital/page/7/
+      - kuwait-capital/page/8/
+      - kuwait-capital/page/9/
+      - kuwait-capital/page/10/
+      - kuwait-capital/page/11/
+      - kuwait-capital/page/12/
+      - kuwait-capital/page/13/
+      - kuwait-capital/page/14/
+      - kuwait-capital/page/15/
+      - kuwait-capital/page/16/
+      - kuwait-capital/page/17/
+      - kuwait-capital/page/18/
+      - kuwait-capital/page/19/
+      - kuwait-capital/page/20/
+      - kuwait-capital/page/21/
+      - kuwait-capital/page/22/
+      - kuwait-capital/page/23/
+      - kuwait-capital/page/24/
+      - kuwait-capital/page/25/
+      - kuwait-capital/page/26/
+      - kuwait-capital/page/27/
+      - kuwait-capital/page/28/
+      - kuwait-capital/page/29/
+      - kuwait-capital/page/30/
+      - kuwait-capital/page/31/
+      - kuwait-capital/page/32/
+      - kuwait-capital/page/33/
+      - kuwait-capital/page/34/
+      - kuwait-capital/page/35/
+      - kuwait-capital/page/36/
+      - kuwait-capital/page/37/
+      - kuwait-capital/page/38/
+      - farwaniya/
+      - farwaniya/page/2/
+      - farwaniya/page/3/
+      - farwaniya/page/4/
+      - farwaniya/page/5/
+      - farwaniya/page/6/
+      - farwaniya/page/7/
+      - farwaniya/page/8/
+      - farwaniya/page/9/
+      - farwaniya/page/10/
+      - farwaniya/page/11/
+      - farwaniya/page/12/
+      - farwaniya/page/13/
+      - farwaniya/page/14/
+      - farwaniya/page/15/
+      - farwaniya/page/16/
+      - farwaniya/page/17/
+      - farwaniya/page/18/
+      - farwaniya/page/19/
+      - farwaniya/page/20/
+      - farwaniya/page/21/
+      - farwaniya/page/22/
+      - farwaniya/page/23/
+      - farwaniya/page/24/
+      - farwaniya/page/25/
+      - farwaniya/page/26/
+      - farwaniya/page/27/
+      - farwaniya/page/28/
+      - ahmadi/
+      - jahra/
+      - hawalli/
+      - mubarak-al-kabeer/
+  detail:
+    link_field: detail_url
+    fields:
+      phone:
+        css: .ultra-contact-item:has(.ultra-contact-label:contains('الهاتف')) .ultra-contact-value
+          a::attr(href)
+        regex: tel:(.+)
+      website:
+        css: .ultra-contact-item:has(.ultra-contact-label:contains('الموقع')) .ultra-contact-value
+          a::attr(href)
+        absolute: true
+      address:
+        css: .ultra-contact-item:has(.ultra-contact-label:contains('العنوان')) .ultra-contact-value::text
+      city:
+        css: a.ultra-badge[href*='/kuwait/']::text
+  contract: company
+  dedupe_key: source_record_id
+  title: Afdlhost Gulf business directory - Kuwait (https://afdlhost.com)
+  signal: directory
+  country: KW
+  approved: false
+uae_shipping_net:
+  extract:
+    mode: selectors
+    item_selector: article.directory-home-listing
+    fields:
+      company_name: strong::text
+      city: small::text
+      detail_url:
+        css: a.directory-home-listing__link::attr(href)
+        absolute: true
+    required:
+    - company_name
+  urls:
+  - https://www.uae-shipping.net/ar/directory-ar/location/united-arab-emirates-ar/abu-dhabi-ar
+  - https://www.uae-shipping.net/ar/directory-ar/location/united-arab-emirates-ar/dubai-ar
+  - https://www.uae-shipping.net/ar/directory-ar/location/united-arab-emirates-ar/sharjah-ar
+  - https://www.uae-shipping.net/ar/directory-ar/location/united-arab-emirates-ar/ajman-ar
+  - https://www.uae-shipping.net/ar/directory-ar/location/united-arab-emirates-ar/fujairah-ar
+  - https://www.uae-shipping.net/ar/directory-ar/location/united-arab-emirates-ar/ras-al-khaimah-ar
+  pagination:
+    param: page
+    first: 1
+    step: 1
+    skip_first_param: true
+    max_pages: 10
+  detail:
+    link_field: detail_url
+    fields:
+      phone:
+        css: a[data-contact-action='phone']::attr(href)
+        regex: tel:(.+)
+      email:
+        css: a[data-contact-action='email']::attr(href)
+        regex: mailto:(.+)
+      website:
+        css: a[data-contact-action='website']::attr(href)
+      lat:
+        css: '#directory-company-map::attr(data-lat)'
+      lon:
+        css: '#directory-company-map::attr(data-lng)'
+      description:
+        css: section.directory-company__section .directory-richtext p
+    max_per_page: 30
+  contract: company
+  dedupe_key: detail_url
+  title: UAE Shipping Directory - maritime and shipping companies in the UAE (https://www.uae-shipping.net)
+  signal: company directory of shipping and marine services companies in the UAE
+  country: AE
+  approved: false

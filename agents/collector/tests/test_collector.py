@@ -19,7 +19,7 @@ from harness import config  # noqa: E402
 TMP = tempfile.mkdtemp(prefix="jusoor_collector_test_")
 config.SNAPSHOT_DIR = os.path.join(TMP, "snapshots")
 
-from harness.collector import clean, discovery, fetcher, structured, supervisor  # noqa: E402
+from harness.collector import clean, discovery, fetcher, people, structured, supervisor  # noqa: E402
 
 FAIL = []
 
@@ -84,6 +84,41 @@ check(fetcher.is_challenge("<html><head><title>Verify Your Access</title></head>
       "a bot check page with status 200 counts as a block")
 check(not fetcher.is_challenge(LOCAL_BUSINESS), "a company page is not a bot check")
 check(clean.clean_desc("Just another WordPress site", "X") is None, "site-builder placeholder text is not a description")
+
+# ---------------------------------------------------------------- decision makers
+for title, group in [("Founder & CEO", "owner"), ("Procurement Director", "procurement"), ("General Manager", "executive"),
+                     ("Chief Financial Officer", "executive"), ("Factory Manager", "management"), ("مدير المشتريات", "procurement"),
+                     ("المدير العام", "executive"), ("Accountant", None), ("Product Owner", None), ("Former CEO", None),
+                     ("Assistant to the CEO", None), ("HR Business Partner", None), ("Social Media Manager", None), (None, None)]:
+    check(people.role_group(title) == group, "title " + str(title) + " -> " + str(group))
+
+TEAM = '''<html><head><script type="application/ld+json">{"@graph": [
+ {"@type": "Organization", "@id": "#org", "name": "Nile Steel Co.", "url": "https://www.nilesteel.com.eg",
+  "founder": {"@type": "Person", "name": "Mona Adel"},
+  "employee": [{"@type": "Person", "name": "Karim Nabil", "jobTitle": "Procurement Manager",
+                "email": "karim@nilesteel.com.eg", "sameAs": ["https://www.linkedin.com/in/karim-n?x=1"]},
+               {"@type": "Person", "name": "Office Clerk", "jobTitle": "Clerk"}]},
+ {"@type": "Person", "name": "Hany Samir", "jobTitle": "General Manager", "worksFor": {"@id": "#org"},
+  "email": "hany.samir@gmail.com", "telephone": "01001234567"},
+ {"@type": "Person", "name": "Client Boss", "jobTitle": "CEO", "worksFor": {"@type": "Organization", "name": "Other Co"}},
+ {"@type": "Person", "name": "Blog Author", "jobTitle": "Director"}]}</script></head><body>
+ <a href="/our-team">Our team</a></body></html>'''
+got = {p["full_name"]: p for p in people.extract(TEAM, "https://nilesteel.com.eg/our-team")}
+check(set(got) == {"Mona Adel", "Karim Nabil", "Hany Samir"},
+      "decision makers of this company only (no clerk, no client's CEO, no article author): " + str(sorted(got)))
+company = {"company_name": "Nile Steel Co.", "domain": "nilesteel.com.eg", "country": "EG", "company_key": "d:nilesteel.com.eg|EG"}
+karim, hany = people.clean(got["Karim Nabil"], company), people.clean(got["Hany Samir"], company)
+check(karim["email"] == "karim@nilesteel.com.eg" and karim["profile_url"] == "https://www.linkedin.com/in/karim-n",
+      "work email on the company's domain and the published profile link kept")
+check(hany["email"] is None and hany["phone"] == "+201001234567", "gmail address dropped, published phone kept (E.164)")
+check(people.clean({"full_name": "Ali Omar", "job_title": "CEO", "email": "ali@other.com"}, company)["email"] is None,
+      "an email on another domain is dropped")
+check(people.clean({"full_name": "Admin", "job_title": "CEO"}, company) is None
+      and people.clean({"full_name": "Nile Steel Co", "job_title": "Owner"}, company) is None,
+      "one-word names and the company marked as a person are dropped")
+check(people.extract(LOCAL_BUSINESS, "https://nilesteel.com.eg/") == [], "a Person without a title is not a decision maker")
+check(structured.contact_links(TEAM, "https://nilesteel.com.eg/", 1, structured.TEAM_WORDS)
+      == ["https://nilesteel.com.eg/our-team"], "team page link found")
 
 # ---------------------------------------------------------------- JavaScript pages
 SHELL = '<html><head><script src="a.js"></script><script src="b.js"></script></head><body><div id="root"></div></body></html>'
@@ -280,7 +315,7 @@ if not DSN:
 else:
     from harness.collector import db, frontier, pipeline
     conn = db.connect(DSN)
-    for schema in ("crawl", "staging", "core", "gold", "silver", "bronze", "analytics", "meta", "discovery"):
+    for schema in ("app", "work", "crawl", "staging", "core", "gold", "silver", "bronze", "analytics", "meta", "discovery"):
         conn.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE")
     db.init_schema(conn)
     db.init_schema(conn)
@@ -355,6 +390,25 @@ else:
     check(conn.execute("SELECT count(*) AS n FROM analytics.level_changes WHERE company_id = %s", (first_id,))
           .fetchone()["n"] == 2, "level changes: new bronze, then silver")
     check(conn.execute("SELECT count(*) AS n FROM silver.companies").fetchone()["n"] == 1, "silver view")
+    # decision makers: stored with their page, refreshed not doubled, removed for good on request
+    def team_page(title):
+        pipeline.stage(conn, "web_discovery", a, {"company_name": "Nile Steel Co.", "country": "EG",
+                       "website": "https://nilesteel.com.eg", "source_record_id": "nilesteel.com.eg",
+                       "_url": "https://nilesteel.com.eg/our-team", "decision_makers": [
+                           {"full_name": "Karim Nabil", "job_title": title, "email": "karim@nilesteel.com.eg"},
+                           {"full_name": "Office Clerk", "job_title": "Clerk"}]})
+        return pipeline.process(conn)
+    team_page("Procurement Manager")
+    check("error" not in team_page("Procurement Director"), "team pages processed")
+    rows = conn.execute("SELECT * FROM core.decision_makers").fetchall()
+    check(len(rows) == 1 and rows[0]["job_title"] == "Procurement Director" and rows[0]["role_group"] == "procurement"
+          and rows[0]["source_url"] == "https://nilesteel.com.eg/our-team", "one row per person, newest title, page kept")
+    check(people.forget(conn, "d:nilesteel.com.eg|EG", "KARIM NABIL") == 1 and conn.execute(
+        "SELECT count(*) AS n FROM staging.records WHERE record::text LIKE '%Karim%'").fetchone()["n"] == 0,
+        "removal request: row and raw copy deleted")
+    team_page("Procurement Director")
+    check(conn.execute("SELECT count(*) AS n FROM core.decision_makers").fetchone()["n"] == 0,
+          "a removed person is not stored again by a later crawl")
     # trial rows of an unapproved agent source stay in staging
     pipeline.stage(conn, "trial_dir", None, {"company_name": "Trial Co", "country": "EG", "source_record_id": "t1"})
     counts3 = pipeline.process(conn, held={"trial_dir"})

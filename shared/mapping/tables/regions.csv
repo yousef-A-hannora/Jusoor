@@ -1,0 +1,54 @@
+country,region_id,name_en,name_ar
+EG,cairo,Cairo,القاهرة
+EG,giza,Giza,الجيزة
+EG,alexandria,Alexandria,الإسكندرية
+EG,qalyubia,Qalyubia,القليوبية
+EG,dakahlia,Dakahlia,الدقهلية
+EG,sharqia,Sharqia,الشرقية
+EG,gharbia,Gharbia,الغربية
+EG,monufia,Monufia,المنوفية
+EG,beheira,Beheira,البحيرة
+EG,kafr_el_sheikh,Kafr El Sheikh,كفر الشيخ
+EG,damietta,Damietta,دمياط
+EG,port_said,Port Said,بورسعيد
+EG,ismailia,Ismailia,الإسماعيلية
+EG,suez,Suez,السويس
+EG,north_sinai,North Sinai,شمال سيناء
+EG,south_sinai,South Sinai,جنوب سيناء
+EG,red_sea,Red Sea,البحر الأحمر
+EG,matrouh,Matrouh,مطروح
+EG,faiyum,Faiyum,الفيوم
+EG,beni_suef,Beni Suef,بني سويف
+EG,minya,Minya,المنيا
+EG,assiut,Assiut,أسيوط
+EG,sohag,Sohag,سوهاج
+EG,qena,Qena,قنا
+EG,luxor,Luxor,الأقصر
+EG,aswan,Aswan,أسوان
+EG,new_valley,New Valley,الوادي الجديد
+SA,riyadh,Riyadh,الرياض
+SA,makkah,Makkah,مكة المكرمة
+SA,madinah,Madinah,المدينة المنورة
+SA,eastern,Eastern Province,الشرقية
+SA,qassim,Qassim,القصيم
+SA,asir,Asir,عسير
+SA,tabuk,Tabuk,تبوك
+SA,hail,Hail,حائل
+SA,northern_borders,Northern Borders,الحدود الشمالية
+SA,jazan,Jazan,جازان
+SA,najran,Najran,نجران
+SA,bahah,Al Bahah,الباحة
+SA,jawf,Al Jawf,الجوف
+AE,dubai,Dubai,دبي
+AE,abu_dhabi,Abu Dhabi,أبوظبي
+AE,sharjah,Sharjah,الشارقة
+AE,ajman,Ajman,عجمان
+AE,ras_al_khaimah,Ras Al Khaimah,رأس الخيمة
+AE,fujairah,Fujairah,الفجيرة
+AE,umm_al_quwain,Umm Al Quwain,أم القيوين
+KW,capital,Capital (Al Asimah),العاصمة
+KW,hawalli,Hawalli,حولي
+KW,farwaniya,Farwaniya,الفروانية
+KW,ahmadi,Ahmadi,الأحمدي
+KW,jahra,Jahra,الجهراء
+KW,mubarak_al_kabeer,Mubarak Al-Kabeer,مبارك الكبير

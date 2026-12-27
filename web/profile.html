@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Business profile | Jusoor</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top" data-app></header>
+<main class="wrap page" id="content"></main>
+
+<script src="app.js"></script>
+<script>
+  const card = (title, items) => items.length ? `<section class="card"><h3>${title}</h3>${badges(items)}</section>` : "";
+
+  (async () => {
+    const ticket = await latestTicket();
+    const p = ticket && ticket.profile;
+    if (!p) return showEmpty("Your profile is not ready yet", "Tell us about your company in the chat and we will build it for you.");
+    const model = p.business_model.replace("_", " ");
+    document.querySelector("#content").innerHTML = `
+      <div class="page-head">
+        <div><h1 dir="auto">${safe(p.company_name)}</h1>
+          <div>${safe([p.primary_domain, model, p.country].filter(Boolean).join(", "))}</div></div>
+        <a class="button" href="leads.html">See my matches</a>
+      </div>
+      <div class="grid">
+        ${card("What you sell", p.offerings.map((o) => o.name))}
+        ${card("Who could buy from you", p.target_buyer_segments)}
+        ${card("Customers you mentioned", p.stated_customers)}
+        ${card("Markets", p.geography_served)}
+        ${card("Related industries", p.secondary_domains)}
+        ${card("Company size", p.size_signals)}
+      </div>
+      <p style="margin-top:26px">Something is not right? <a href="chat.html">Describe your business again</a> and we will search again.</p>`;
+  })();
+</script>
+</body>
+</html>
