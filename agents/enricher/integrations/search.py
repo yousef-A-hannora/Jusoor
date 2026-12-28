@@ -11,17 +11,6 @@ from typing import Protocol
 
 import requests
 
-SKIP_OFFICIAL_HOSTS = {
-    "google.com", "youtube.com", "wikipedia.org", "amazon.com", "amazon.ae", "amazon.sa",
-    "amazon.eg", "noon.com", "apple.com", "microsoft.com", "bing.com", "duckduckgo.com",
-    "yahoo.com", "reddit.com", "quora.com", "pinterest.com", "tiktok.com", "x.com",
-    "twitter.com", "facebook.com", "instagram.com", "linkedin.com", "github.com",
-    "medium.com", "wordpress.com", "blogspot.com", "tripadvisor.com", "booking.com",
-    "glassdoor.com", "indeed.com", "bayt.com", "wuzzuf.net", "olx.com.eg", "dubizzle.com",
-    "opensooq.com", "mapquest.com", "waze.com", "yelp.com", "trustpilot.com",
-}
-
-
 @dataclass
 class SearchHit:
     url: str

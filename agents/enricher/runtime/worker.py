@@ -5,8 +5,8 @@ import logging
 import signal
 import time
 
-from agents.enricher.pipeline import EnrichmentPipeline
-from agents.enricher.queue import PostgresJobQueue
+from agents.enricher.runtime.queue import PostgresJobQueue
+from agents.enricher.workflow.adaptive import AdaptivePipeline
 from shared.schemas.enrichment_schemas import EnrichmentJob
 
 log = logging.getLogger("jusoor.enricher.worker")
@@ -16,7 +16,7 @@ class EnrichmentWorker:
     def __init__(
         self,
         queue: PostgresJobQueue,
-        pipeline: EnrichmentPipeline,
+        pipeline: AdaptivePipeline,
         *,
         batch_size: int = 2,
         concurrency: int = 1,

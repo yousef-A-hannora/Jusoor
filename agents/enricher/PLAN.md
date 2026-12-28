@@ -1,56 +1,6 @@
-# Agent 4: Lead Enricher (v1 implemented — independent background agent)
+# Enricher design history
 
-```
-Data plane (24/7 background):
-  1 Data collector -> DB (gold / silver / bronze) <-> [4 Lead enricher (independent)]
-
-Client workflow (on-demand):
-  Client -> 2 Business profiler -> 3 Initial lead suggester -> 5 Need scorer -> customer
-                                       ▲
-                                       └── reads enriched DB
-```
-
-> **Architecture change:** Agent 4 (Enricher) is an **independent, continuously running agent** decoupled from the synchronous client workflow. It pulls Silver/Bronze records directly from the database queue (`enrich.jobs`), enriches and verifies them from the web & public Facebook pages, and promotes them (`bronze → silver → gold`) inside `core.companies` with full provenance.
-
-> **Status:** v1 implemented in [`agents/enricher/`](.) with deterministic pipeline, SearXNG search, polite HTTP + structured extraction, Scrapling (`StealthyFetcher`) Facebook fallback, bounded LLM extraction (Groq / OpenRouter), PostgreSQL queue (`enrich.*`), Gold hold-out `eval`, and random Bronze sampler. Unit tests: `py -m pytest tests/test_enricher.py -v` (8/8 passing).
-
-## Implementation Layout
-
-| Module | Role |
-|---|---|
-| `agents/enricher/__main__.py` | CLI: `eval-snapshot`, `eval`, `init`, `seed`, `run-once`, `run`, `stats` |
-| `agents/enricher/config.py` | Settings from `.env` (PG DSN, DuckDB path, SearXNG URL, Groq/OpenRouter, pacing, circuit breaker) |
-| `agents/enricher/pipeline.py` | Deterministic state machine with directory filtering and forward/reverse progressive chaining |
-| `agents/enricher/identity.py` | Two-key identity check (`name`, `city`, `phone`, `domain`, `industry`, sparse `country` key) + LLM `judge()` |
-| `agents/enricher/extractor.py` | Compact deduplicated prompt (`<= 2400` chars) + verbatim substring & Arabic-digit (`٠-٩`) verification |
-| `agents/enricher/tools/search.py` | SearXNG EN/AR search wrapper with SQLite query cache, pacing, and circuit break |
-| `agents/enricher/tools/fetcher.py` | Polite HTTP fetcher (`robots.txt`, per-domain delay) + JSON-LD / OpenGraph / `tel:` / `mailto:` parser |
-| `agents/enricher/tools/social.py` | Isolated Facebook lookup (`site:facebook.com` domain/phone/folded queries, fast-path, `StealthyFetcher`, `CircuitBreaker`) |
-| `agents/enricher/tools/normalize.py` | E.164 phone, domain/email cleaning, regex contact pre-extractor, `compute_data_level` |
-| `agents/enricher/tools/writer.py` | `DryRunWriter`, `JsonlWriter`, and `PostgresWriter` (`COALESCE` fill-empty-only, provenance, `enrich.conflicts`) |
-| `agents/enricher/queue.py` & `worker.py` | Continuous 24/7 PostgreSQL queue (`FOR UPDATE SKIP LOCKED`) with leases, retries, and graceful shutdown |
-| `agents/enricher/eval.py` | Stratified Gold hold-out benchmark (`silver`, `bronze-website`, `bronze-hard`) with cached LLM-as-judge |
-| `agents/enricher/enrich_sample.py` | Random Bronze dry-run sampler outputting a before/after JSON report |
-
-## CLI Quick Reference
-
-```powershell
-# Freeze stratified Gold benchmark snapshot from DuckDB (read-only)
-py -m agents.enricher eval-snapshot --size 100 --seed 42
-
-# Dry-run Gold hold-out evaluation (with cached LLM-as-judge for description)
-py -m agents.enricher eval --mode silver --limit 10
-py -m agents.enricher eval --mode bronze-hard --limit 10
-
-# Dry-run 10 random Bronze records to JSON
-py -m agents.enricher.enrich_sample --limit 10 --out data/enricher/bronze_random_sample.json
-
-# Continuous PostgreSQL mode (requires JUSOOR_PG_DSN in .env)
-py -m agents.enricher init
-py -m agents.enricher seed --tier silver --limit 100
-py -m agents.enricher run-once --limit 5
-py -m agents.enricher run
-```
+This document preserves the original v1 design and measurements. See the [current README](README.md) for the adaptive workflow, supported commands and package structure.
 
 ## Measured v1 Benchmark Results (`qwen/qwen3.8-27b` + SearXNG + Scrapling FB)
 

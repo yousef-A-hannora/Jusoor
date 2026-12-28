@@ -8,10 +8,9 @@ import sqlite3
 import statistics
 from collections import Counter
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from agents.enricher.pipeline import EnrichmentPipeline
-from agents.enricher.tools.normalize import normalize_domain, normalize_email, normalize_phone
+from agents.enricher.rules.normalize import normalize_domain, normalize_email, normalize_phone
 from shared.schemas.enrichment_schemas import (
     EnrichmentJob,
     EnrichmentResult,
@@ -19,6 +18,9 @@ from shared.schemas.enrichment_schemas import (
     EvalMode,
     EvalReport,
 )
+
+if TYPE_CHECKING:
+    from agents.enricher.workflow.adaptive import AdaptivePipeline
 
 MASK_PRESETS: dict[EvalMode, list[str]] = {
     "silver": ["description"],
@@ -373,7 +375,7 @@ def render_markdown_report(report: EvalReport) -> str:
 
 def run_eval(
     snapshot_path: str | Path,
-    pipeline: EnrichmentPipeline,
+    pipeline: "AdaptivePipeline",
     *,
     mode: EvalMode = "silver",
     limit: int | None = None,

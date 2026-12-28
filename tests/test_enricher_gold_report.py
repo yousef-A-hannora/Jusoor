@@ -1,7 +1,7 @@
 """Masked Gold audit checks, no live services."""
 import pytest
 
-from agents.enricher.gold_report import classify, estimate, summarize
+from agents.enricher.evaluation.gold_report import classify, estimate, summarize
 from shared.schemas.enrichment_schemas import EnrichmentResult, FieldEvidence
 
 

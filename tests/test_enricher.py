@@ -4,20 +4,20 @@ from pathlib import Path
 
 import pytest
 
-from agents.enricher.eval import mask_record, score_item, snapshot_gold_duckdb, summarize_eval
 from agents.enricher.config import EnricherSettings
-from agents.enricher.extractor import LLMFieldExtractor, verify_extracted_fields
-from agents.enricher.identity import clean_company_name, is_hit_relevant, score_name_similarity, verify_identity
-from agents.enricher.pipeline import EnrichmentPipeline
-from agents.enricher.tools.fetcher import FetchedPage, extract_structured
-from agents.enricher.tools.normalize import (
+from agents.enricher.evaluation.scoring import mask_record, score_item, snapshot_gold_duckdb, summarize_eval
+from agents.enricher.integrations.fetcher import FetchedPage, extract_structured
+from agents.enricher.integrations.search import SearchHit, SearchResponse
+from agents.enricher.integrations.social import CircuitBreaker, FacebookLookupTool
+from agents.enricher.rules.identity import clean_company_name, is_hit_relevant, score_name_similarity, verify_identity
+from agents.enricher.rules.normalize import (
     compute_data_level,
     normalize_domain,
     normalize_email,
     normalize_phone,
 )
-from agents.enricher.tools.search import SearchHit, SearchResponse
-from agents.enricher.tools.social import CircuitBreaker, FacebookLookupTool
+from agents.enricher.workflow.adaptive import AdaptivePipeline
+from agents.enricher.workflow.extractor import LLMFieldExtractor, verify_extracted_fields
 from shared.schemas.enrichment_schemas import EnrichmentJob
 
 
@@ -167,7 +167,9 @@ class _FakeSearch:
     def search(self, query: str, **_kwargs) -> SearchResponse:
         return SearchResponse(
             query=query,
-            hits=[SearchHit(url="https://nilepack.eg", title="Nile Pack Industries", snippet="Packaging in 10th of Ramadan")],
+            hits=[SearchHit(url="https://nilepack.eg", title="Nile Pack Industries", snippet="Packaging in 10th of Ramadan"),
+                  SearchHit(url="https://yalqa.com/nile", title="Nile Pack Industries",
+                            snippet="Packaging in 10th of Ramadan, sales@nilepack.eg")],
         )
 
 
@@ -189,11 +191,11 @@ class _FakeFetcher:
 
 
 def test_listing_ownership_and_industry_grading():
-    from agents.enricher.pipeline import _is_official_candidate
+    from agents.enricher.rules.sources import is_official_candidate
     from shared.schemas.enrichment_schemas import FieldEvidence
 
-    assert not _is_official_candidate("https://www.yalqa.com/p/nile-pack")
-    assert not _is_official_candidate("https://washokujob.com/restaurants/egypt")
+    assert not is_official_candidate("https://www.yalqa.com/p/nile-pack")
+    assert not is_official_candidate("https://washokujob.com/restaurants/egypt")
 
     truth = dict(company_id=1, company_name="Nile Pack", country="EG",
                  city="Cairo", industry="manufacturing > packaging", website="https://nilepack.eg")
@@ -203,12 +205,12 @@ def test_listing_ownership_and_industry_grading():
     fetcher.fetch = lambda url, **kwargs: FetchedPage(
         url=url, final_url="https://unrelated.eg/p/nile", status=200, text="Nile Pack in Cairo"
     )
-    pipe = EnrichmentPipeline(search_tool=search, fetcher=fetcher,
+    pipe = AdaptivePipeline(search_tool=search, fetcher=fetcher,
                               social_tool=FacebookLookupTool(search, fetcher, enabled=False),
                               extractor=LLMFieldExtractor(api_key="", base_url=None, model="test"))
     result = pipe.enrich(job)
     assert "website" not in result.filled
-    assert any(note.startswith("ownership_unconfirmed") for note in result.notes)
+    assert "identity_rejected: https://unrelated.eg/p/nile" in result.notes
     result.filled["industry"] = FieldEvidence(value="Carton production", source_url="https://nilepack.eg", method="llm")
     item = score_item(truth, masked, "bronze-hard", result,
                       industry_judge=lambda *args: (True, 0.9, "Packaging subtype"))
@@ -242,7 +244,7 @@ def test_pipeline_and_gold_mask_eval() -> None:
     fetcher = _FakeFetcher()
     social = FacebookLookupTool(search, fetcher, enabled=False)
     extractor = LLMFieldExtractor(api_key="", base_url=None, model="test")
-    pipeline = EnrichmentPipeline(search_tool=search, fetcher=fetcher, social_tool=social, extractor=extractor)
+    pipeline = AdaptivePipeline(search_tool=search, fetcher=fetcher, social_tool=social, extractor=extractor)
 
     result = pipeline.enrich(job)
     assert result.filled["domain"].value == "nilepack.eg"
@@ -280,7 +282,7 @@ def test_no_hits_respects_query_budget_and_leaves_fields_missing():
     calls = []
     search = EmptySearch()
     fetcher = _FakeFetcher()
-    pipeline = EnrichmentPipeline(
+    pipeline = AdaptivePipeline(
         search_tool=search, fetcher=fetcher, max_queries_per_lead=2,
         social_tool=FacebookLookupTool(search, fetcher, enabled=False),
         extractor=LLMFieldExtractor(api_key="", base_url=None, model="test"),
@@ -330,7 +332,7 @@ def test_progressive_chaining_context() -> None:
         def lookup(self, company_name: str, country: str = "", city: str | None = None, *, known=None, **_kwargs):
             seen_context["city"] = city
             seen_context["known"] = dict(known or {})
-            from agents.enricher.tools.social import SocialLookupResult
+            from agents.enricher.integrations.social import SocialLookupResult
             return SocialLookupResult(skipped_reason="no_candidates"), []
 
     job = EnrichmentJob(
@@ -342,7 +344,7 @@ def test_progressive_chaining_context() -> None:
         missing_fields=["website", "domain", "city", "phone", "industry", "description"],
         dry_run=True,
     )
-    pipe = EnrichmentPipeline(
+    pipe = AdaptivePipeline(
         search_tool=_ChainSearch(),
         fetcher=_ChainFetcher(),
         social_tool=_SpySocial(),
@@ -379,7 +381,7 @@ def test_two_bucket_evidence_pool_and_relevance() -> None:
                     SearchHit(
                         url="https://magicpin.com/saudi-arabia/Mecca/store/2298a42",
                         title="مطاعم ركن الفول العربي العوالي",
-                        snippet="offers dining services situated in Al Awali Mecca, Mecca.",
+                        snippet="offers dining services situated in Al Awali Mecca, Mecca. +966 56 187 5877",
                     ),
                 ],
             )
@@ -390,7 +392,7 @@ def test_two_bucket_evidence_pool_and_relevance() -> None:
 
     class _NoSocial:
         def lookup(self, *_args, **_kwargs):
-            from agents.enricher.tools.social import SocialLookupResult
+            from agents.enricher.integrations.social import SocialLookupResult
             return SocialLookupResult(skipped_reason="no_candidates"), []
 
     job = EnrichmentJob(
@@ -407,7 +409,7 @@ def test_two_bucket_evidence_pool_and_relevance() -> None:
         missing_fields=["website", "domain", "phone", "email", "description"],
         dry_run=True,
     )
-    pipe = EnrichmentPipeline(
+    pipe = AdaptivePipeline(
         search_tool=_MixedSearch(),
         fetcher=_UnusedFetcher(),
         social_tool=_NoSocial(),
@@ -426,14 +428,14 @@ def test_two_bucket_evidence_pool_and_relevance() -> None:
 ])
 @pytest.mark.parametrize("method", ["structured", "social", "search_snippets", "llm"])
 def test_foreign_phone_never_blocks_later_evidence(country, phone, method):
-    from agents.enricher.pipeline import _merge_evidence
+    from agents.enricher.rules.evidence import merge_evidence
     from shared.schemas.enrichment_schemas import FieldEvidence
 
     filled, notes = {}, []
     known = {"country": country}
     def submit(value):
         evidence = FieldEvidence(value=value, source_url="https://example.org", method=method)
-        _merge_evidence(filled, [], known, {"phone": evidence}, notes)
+        merge_evidence(filled, [], known, {"phone": evidence}, notes)
 
     submit(phone)
     assert not filled and notes[0].startswith("phone_country_mismatch")
@@ -466,7 +468,7 @@ def test_directory_redirect_or_foreign_site_cannot_promote(redirect):
             return page
 
     search, fetcher = _FakeSearch(), RedirectFetcher()
-    pipeline = EnrichmentPipeline(
+    pipeline = AdaptivePipeline(
         search_tool=search, fetcher=fetcher,
         social_tool=FacebookLookupTool(search, fetcher, enabled=False),
         extractor=LLMFieldExtractor(api_key="", base_url=None, model="test"),
@@ -478,4 +480,4 @@ def test_directory_redirect_or_foreign_site_cannot_promote(redirect):
         missing_fields=["website", "domain", "phone", "email"], dry_run=True,
     ))
     assert not result.filled and result.new_level == "bronze"
-    assert any(n.startswith(("unofficial_site:", "site_country_mismatch:")) for n in result.notes)
+    assert f"site_rejected: {redirect}" in result.notes

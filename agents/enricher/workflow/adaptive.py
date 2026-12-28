@@ -1,21 +1,46 @@
 """Progressive enrichment with shared search, extraction and writing tools."""
 import time
 
-from agents.enricher.context import CompanyContext, candidate_site, source_group
-from agents.enricher.identity import is_hit_relevant, score_name_similarity, verify_identity
-from agents.enricher.pipeline import (
-    EnrichmentPipeline, _extract_bilingual_alias, _has_foreign_script,
-    _phone_contradicts_country, _site_country_conflict,
-)
-from agents.enricher.planner import follow_up_sources, next_action
-from agents.enricher.tools.normalize import (
+from agents.enricher.integrations.fetcher import PoliteFetcher
+from agents.enricher.integrations.search import SearxngSearchTool
+from agents.enricher.integrations.social import FacebookLookupTool, SKIP_FB_PATHS, SocialCandidate
+from agents.enricher.rules.identity import is_hit_relevant, score_name_similarity, verify_identity
+from agents.enricher.rules.normalize import (
     compute_data_level, extract_contacts_from_text, normalize_domain, normalize_website,
 )
-from agents.enricher.tools.social import SKIP_FB_PATHS, SocialCandidate
+from agents.enricher.rules.sources import (
+    extract_bilingual_alias, has_foreign_script, is_official_candidate,
+    phone_contradicts_country, site_country_conflict, source_group,
+)
+from agents.enricher.runtime.writer import DryRunWriter, ResultWriter
+from agents.enricher.workflow.context import CompanyContext
+from agents.enricher.workflow.extractor import LLMFieldExtractor
+from agents.enricher.workflow.planner import follow_up_sources, next_action
 from shared.schemas.enrichment_schemas import EnrichmentJob, EnrichmentResult, FieldEvidence
 
 
-class AdaptivePipeline(EnrichmentPipeline):
+class AdaptivePipeline:
+    """Choose the next action from verified fields, hints and remaining budget."""
+
+    def __init__(
+        self,
+        *,
+        search_tool: SearxngSearchTool,
+        fetcher: PoliteFetcher,
+        social_tool: FacebookLookupTool,
+        extractor: LLMFieldExtractor,
+        writer: ResultWriter | None = None,
+        max_pages_per_site: int = 3,
+        max_queries_per_lead: int = 12,
+    ):
+        self.search_tool = search_tool
+        self.fetcher = fetcher
+        self.social_tool = social_tool
+        self.extractor = extractor
+        self.writer = writer or DryRunWriter()
+        self.max_pages_per_site = max_pages_per_site
+        self.max_queries_per_lead = max(0, max_queries_per_lead)
+
     def _search(self, c: CompanyContext, query: str):
         c.queries.append(query)
         response = self.search_tool.search(query)
@@ -32,13 +57,13 @@ class AdaptivePipeline(EnrichmentPipeline):
                 c.facebook[hit.url] = SocialCandidate(hit.url, title, hit.snippet, score_name_similarity(name, title))
             if not is_hit_relevant(name, hit.title, hit.snippet):
                 continue
-            relevant.append(hit)
+            relevant.append(f"{hit.title} {hit.snippet}")
             if hit.url not in seen and hit.snippet:
                 c.observe(hit.url, hit.snippet, "search_snippets")
                 seen.add(hit.url)
             c.offer_site(hit.url)
         if not c.alias:
-            c.alias = _extract_bilingual_alias(name, relevant)
+            c.alias = extract_bilingual_alias(name, relevant)
 
     def _visit(self, c: CompanyContext, url: str, subpage: bool):
         c.visited.add(url)
@@ -50,7 +75,7 @@ class AdaptivePipeline(EnrichmentPipeline):
             return
         final = page.final_url
         domain = normalize_domain(final)
-        if not candidate_site(final) or _site_country_conflict(page, c.job.country):
+        if not is_official_candidate(final) or site_country_conflict(page.structured.get("phone"), c.job.country):
             c.notes.append(f"site_rejected: {final}")
             return
         if subpage:
@@ -69,7 +94,7 @@ class AdaptivePipeline(EnrichmentPipeline):
             trusted = any(s.startswith("domain matches") for s in signals) and len(signals) >= 2
             blob = " ".join(str(page.structured.get(k, "")) for k in ("company_name", "description"))
             ownership = c.ownership_hint(final)
-            if not ownership or not accepted or not (named or trusted) or _has_foreign_script(blob):
+            if not ownership or not accepted or not (named or trusted) or has_foreign_script(blob):
                 c.notes.append(f"identity_rejected: {final}")
                 return
             c.accepted_site = domain
@@ -112,7 +137,7 @@ class AdaptivePipeline(EnrichmentPipeline):
             c.notes.append(f"social_skipped: {result.skipped_reason}")
             return
         phone = extract_contacts_from_text(result.text, country=c.job.country).get("phone")
-        if _phone_contradicts_country(phone, c.job.country):
+        if phone_contradicts_country(phone, c.job.country):
             c.notes.append("social_skipped: country_mismatch")
             return
         c.pages.append(result.url)

@@ -5,10 +5,10 @@ from threading import Barrier, Event, Lock
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from agents.enricher.llm import ProviderSession
-from agents.enricher.tools.fetcher import PoliteFetcher
-from agents.enricher.tools.search import SearxngSearchTool, SqliteQueryCache
-from agents.enricher.worker import EnrichmentWorker
+from agents.enricher.integrations.fetcher import PoliteFetcher
+from agents.enricher.integrations.llm import ProviderSession
+from agents.enricher.integrations.search import SearxngSearchTool, SqliteQueryCache
+from agents.enricher.runtime.worker import EnrichmentWorker
 from shared.schemas.enrichment_schemas import EnrichmentResult
 
 

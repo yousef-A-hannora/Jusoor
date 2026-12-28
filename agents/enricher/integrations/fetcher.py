@@ -11,7 +11,7 @@ from urllib.robotparser import RobotFileParser
 
 import requests
 
-from agents.enricher.tools.normalize import normalize_domain, normalize_email, normalize_phone
+from agents.enricher.rules.normalize import normalize_domain, normalize_email, normalize_phone
 
 JSON_LD_RE = re.compile(
     r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>', re.I | re.S

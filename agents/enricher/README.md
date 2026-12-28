@@ -3,7 +3,7 @@
 The Enricher fills missing fields on Silver and Bronze company records using public web sources, and only writes values it can trace back to a source page. It runs on its own schedule, separate from the client workflow, and promotes records up the data tiers (`bronze → silver → gold`) as it fills their gaps.
 
 > [!NOTE]
-> Code controls discovery, rate limits, evidence checks and database writes. The LLM handles candidate selection, extraction from collected evidence and evaluation grading. The queue worker, Bronze sampler, evaluation and Gold benchmark use the [adaptive workflow](#adaptive-workflow) by default.
+> Code controls discovery, rate limits, evidence checks and database writes. The LLM handles candidate selection, extraction from collected evidence and evaluation grading. The queue worker, Bronze sampler, evaluation and Gold benchmark use the [adaptive workflow](#adaptive-workflow).
 
 ---
 
@@ -53,7 +53,7 @@ flowchart LR
 | `description`, `industry` | Official site metadata, then LLM extraction from fetched text, Facebook page, or snippets |
 | `city`, `address` | Official site structured data, Facebook page, map and directory snippets |
 
-**Tier rules** (same as the collector, in `tools/normalize.py`):
+**Tier rules** (same as the collector, in `rules/normalize.py`):
 
 | Tier | Rule |
 |---|---|
@@ -84,37 +84,19 @@ flowchart TD
 
 See [Adaptive workflow](#adaptive-workflow) for the search and extraction rules.
 
-### Fixed-order baseline
-
-The fixed-order variant remains available for comparison in the Gold benchmark.
-
-1. **Use the known website first.** If the record has a `website` or `domain`, fetch it directly with no search queries.
-2. **Search.** Use two SearXNG queries with the company name and country, for example `"Mail Garden" UAE`.
-3. **Sort results into three buckets.**
-   - **A — official site candidates:** pass the relevance filter and are not a directory, social network or search engine.
-   - **B — evidence snippets:** directories, maps and listings that mention the company. Used for phone, address and description, but **never** written as `website` or `domain`.
-   - **C — Facebook candidates:** kept even when the script differs (Arabic name, Latin page title), so the LLM judge can match transliterations such as `طبلة و ارجيلة` and `Tabla.Argileh`.
-4. **Follow bilingual aliases.** If a snippet pairs a Latin name with the Arabic one (for example `Tabla w Argileh طبلة وارجيلة`), run one more query with the Latin alias.
-5. **Fetch and verify the official site.** Read structured data and up to two unique about/contact pages with the default page budget. If JSON-LD and `tel:` provide no phone, the fetcher also checks `wa.me/<number>` and `api.whatsapp.com/send?phone=<number>` links for an international number. A known website needs a content signal such as the name, city, phone or industry in addition to its domain. Unexpected scripts in company content can flag an expired or repurposed domain.
-6. **Rank contacts.** Keep verified site contacts first. Scan all relevant search snippets for contacts, including non-Facebook results from social searches. Only the first five general snippets enter the extraction prompt. Rank candidates by local government domain, number of distinct source groups and city match. Withhold tied values. One spare query can target phone and WhatsApp terms or a missing email. Contacts found only by this extra query need a local government source or two source groups. A page that passed identity checks but lacked ownership evidence can corroborate a contact without becoming the official website.
-7. **Facebook fallback.** General, alias and social queries share one limit per lead, including cache hits. Reuse strong candidates and judge ambiguous matches at most once. Skip social lookup for optional gaps alone. With a contact already available, use existing evidence for classification when a site has at least 200 characters or two snippets have at least 80 characters each.
-8. **Reverse chaining.** The default Facebook HTTP fetch reads structured contacts and links labeled “Website” or “Official website,” including their Arabic equivalents. It unwraps Facebook link redirects when reading those links. Check the country and identity of a new site discovered through Facebook before using its structured data.
-9. **Consolidated extraction.** Share 3,600 characters across numbered sources. Request missing non-site fields at most once per company. Verify each quote against the cited source and require literal contact evidence.
-10. **Finish.** Compute the new tier and status (`enriched`, `partial`, `ambiguous`, `not_found`) and hand the result to the writer.
-
 ## Tools
 
 Dedicated tools handle search, page retrieval, evidence extraction and persistence.
 
 | Tool | File | Job | Safeguards |
 |---|---|---|---|
-| `SearxngSearchTool` | `tools/search.py` | Web search through the project's self-hosted SearXNG | SQLite query cache, pause between queries, availability circuit breaker |
-| `PoliteFetcher` | `tools/fetcher.py` | Fetch pages and extract structured company data | Respects `robots.txt`, paces requests by domain, enforces size and time budgets, and defaults to UTF-8 |
-| `FacebookLookupTool` | `tools/social.py` | Find and read public Facebook business pages | Skips posts, groups, reels and similar paths; stops on login walls; separate circuit breaker; optional Scrapling `StealthyFetcher` for JavaScript-rendered pages |
-| Identity | `identity.py` | Decide whether a page belongs to the company | Two-key rule; Arabic-aware relevance filter; LLM judge receives all known fields |
-| `LLMFieldExtractor` | `extractor.py` | Extract missing fields from fetched text | Compact prompt; phone, email and website must appear verbatim in the text; snippet check for prose fields |
-| Normalizer | `tools/normalize.py` | Clean values and compute tiers | E.164 phones, Arabic-Indic digits, generic company mailboxes only, no free-mail addresses |
-| Writers | `tools/writer.py` | Persist results | Dry-run, JSONL staging, or PostgreSQL with fill-empty-only updates |
+| `SearxngSearchTool` | `integrations/search.py` | Web search through the project's self-hosted SearXNG | SQLite query cache, pause between queries, availability circuit breaker |
+| `PoliteFetcher` | `integrations/fetcher.py` | Fetch pages and extract structured company data | Respects `robots.txt`, paces requests by domain, enforces size and time budgets, and defaults to UTF-8 |
+| `FacebookLookupTool` | `integrations/social.py` | Find and read public Facebook business pages | Skips posts, groups, reels and similar paths; stops on login walls; separate circuit breaker; optional Scrapling `StealthyFetcher` for JavaScript-rendered pages |
+| Identity | `rules/identity.py` | Decide whether a page belongs to the company | Two-key rule; Arabic-aware relevance filter; LLM judge receives all known fields |
+| `LLMFieldExtractor` | `workflow/extractor.py` | Extract missing fields from fetched text | Compact prompt; phone, email and website must appear verbatim in the text; snippet check for prose fields |
+| Normalizer | `rules/normalize.py` | Clean values and compute tiers | E.164 phones, Arabic-Indic digits, generic company mailboxes only, no free-mail addresses |
+| Writers | `runtime/writer.py` | Persist results | Dry-run, JSONL staging, or PostgreSQL with fill-empty-only updates |
 
 > [!IMPORTANT]
 > The Enricher uses publicly accessible sources and records source availability in `notes`.
@@ -142,15 +124,15 @@ There are two scores. Both come from fixed rules, not from a trained model, so t
 | 1 (other) | no | 0.40 |
 | 0 | no | 0.00 |
 
-An accepted Facebook page or a successful snippet extraction raises the score to at least 0.72.
+The workflow also requires an ownership hint and supporting identity signals before accepting a website. Social and snippet evidence alone leave the website identity score at zero.
 
 **`FieldEvidence.confidence`** — how much to trust one field value.
 
 | Method | Score |
 |---|---|
 | `structured` (JSON-LD, `tel:`, `mailto:`, WhatsApp links) | 0.88 |
-| `social` (regex on Facebook text) | 0.82 |
-| `search_snippets` (regex on snippets) | 0.80 |
+| `social` (regex on Facebook text) | 0.88 |
+| `search_snippets` (regex on snippets) | 0.72 |
 | `search` (website/domain) | same as `identity_confidence` |
 | LLM-extracted (`llm`, `social`, `search_snippets`) | value reported by the model, clamped to 0–1, default 0.75 |
 
@@ -189,7 +171,6 @@ Settings are read from the repository `.env` file (`agents/enricher/config.py`).
 | `JUSOOR_SEARXNG_URL` | `http://127.0.0.1:8888` | SearXNG endpoint |
 | `SEARCH_PAUSE_SECONDS` | `1.5` | Minimum gap between search queries |
 | `MAX_QUERIES_PER_LEAD` | `12` | Maximum searches per company across all stages, including aliases, Facebook and cache hits. Set to zero to disable search. |
-| `ENRICHER_ADAPTIVE` | `true` | Set to `false` to use the fixed-order baseline. |
 | `ENRICHER_CACHE_TTL_SECONDS` | `86400` | Lifetime of extraction and Facebook judge results. Set to zero to bypass this cache. |
 | `REQUEST_TIMEOUT` | `15` | HTTP timeout in seconds |
 | `MAX_RESPONSE_BYTES` | `1500000` | Maximum website response size in bytes |
@@ -215,9 +196,7 @@ The sample report tracks model calls and token usage per record and for the full
 
 ### Adaptive search budget
 
-The fixed-order baseline uses follow-up searches tailored to each record. It starts with two website candidates and evaluates up to six distinct URLs using brand and identity checks. Facebook discovery uses up to two searches within the shared query budget.
-
-After social lookup, records with evidence can use a known domain or phone to narrow a search, try Arabic and English contact terms, or seek more context for classification and location. Follow-ups stop when the relevant fields are complete, the query options run out, two consecutive follow-ups yield no useful leads, or the configured ceiling is reached. The same contact corroboration rules apply throughout. An explicit `MAX_QUERIES_PER_LEAD=4` still caps the run at four.
+The planner considers up to two candidate sites. Search and Facebook discovery share `MAX_QUERIES_PER_LEAD`. Facebook can use up to two queries from the remaining allowance. The planner stops when the requested fields are complete, a promotion needs no more discovery, or no eligible action remains.
 
 ### Queue worker concurrency
 
@@ -234,7 +213,7 @@ Different sites can load concurrently. Within one process, same-domain page fetc
 | `py -m agents.enricher.enrich_sample --reset-seen` | Start a fresh random sample and replace the sampled-records history | No |
 | `py -m agents.enricher eval-snapshot --size 100` | Freeze a Gold sample balanced across EG, SA, AE and KW | No |
 | `py -m agents.enricher eval --mode silver --limit 10` | Hold-out evaluation (see [Evaluation](#evaluation)) | No |
-| `py -m agents.enricher.gold_benchmark --out data/enricher/gold_run` | Run resumable masked Gold enrichment and grading. Use `--fixed-order` for the baseline. | No |
+| `py -m agents.enricher.gold_benchmark --out data/enricher/gold_run` | Run resumable masked Gold enrichment and grading. | No |
 | `py -m agents.enricher.gold_report data/enricher/gold_run` | Generate a summary and audit CSV from local checkpoints | No |
 | `py -m agents.enricher init` | Create the `enrich.*` tables | Schema only |
 | `py -m agents.enricher seed --tier silver --limit 100` | Queue Silver or Bronze records | Queue only |
@@ -274,7 +253,7 @@ Different sites can load concurrently. Within one process, same-domain page fetc
 
 ## Writing to the database
 
-`PostgresWriter` (`tools/writer.py`) applies three rules in one transaction:
+`PostgresWriter` (`runtime/writer.py`) applies three rules in one transaction:
 
 1. **Fill SQL `NULL` fields.** Each column is updated with `COALESCE(existing, new)`, which preserves every non-NULL value, including empty strings.
 2. **Record the source.** The writer inserts the first filled field's URL in `analytics.company_sources` with `source = 'agent4_enrichment'`. Repeated inserts for the same run and company are deduplicated.
@@ -293,7 +272,7 @@ New Gold snapshots require a nonblank name, industry, description and at least o
 The adaptive planner picks one action at a time and reassesses the company's missing fields and collected evidence after each action. To run it on the first ten frozen Gold records, use a fresh output directory.
 
 ```powershell
-py -m agents.enricher.gold_benchmark --adaptive --limit 10 --out data/enricher/adaptive_gold_run
+py -m agents.enricher.gold_benchmark --limit 10 --out data/enricher/adaptive_gold_run
 py -m agents.enricher.gold_report data/enricher/adaptive_gold_run
 ```
 
@@ -311,19 +290,19 @@ For stage diagnostics, run `py -m agents.enricher.gold_diagnostics <run> --out <
 
 ### Masked Gold cost benchmark
 
-The following commands reproduce the benchmark protocol using the fixed-order baseline. They run Bronze-hard enrichment on the frozen sample, grade industry and description separately from enrichment, then produce `summary.json` and a per-company `audit.csv`. The first command uses live services and may incur charges. The second reads local results only.
+Create a frozen sample, run adaptive Bronze-hard enrichment, then generate the local summary and audit report. The benchmark calls live services and may incur charges.
 
 ```powershell
 py -m agents.enricher eval-snapshot --size 100
-py -m agents.enricher.gold_benchmark --fixed-order --out data/enricher/gold_run
+py -m agents.enricher.gold_benchmark --out data/enricher/gold_run
 py -m agents.enricher.gold_report data/enricher/gold_run
 ```
 
-Both benchmark modes require `SOVEREIGNEG_API_KEY` and `SOVEREIGNEG_MODEL=SovereignEG/Qwen4-35B-A3B` (the default model). Use `--snapshot` for a different frozen sample. Use a fresh output directory to measure a new revision, since a matching manifest lets the benchmark skip existing checkpoints even after code changes. Each directory contains reference data, its own search cache and per-company checkpoints. Treat it as sensitive contact data. The benchmark disables evidence caching, strips company keys and source URLs, retains city and address, and requests only fields present in the reference. It runs the configured worker count with one shared provider session.
+The Gold benchmark requires `SOVEREIGNEG_API_KEY` and `SOVEREIGNEG_MODEL=SovereignEG/Qwen4-35B-A3B` (the default model). Use `--snapshot` for a different frozen sample. Use a fresh output directory to measure a new revision, since a matching manifest lets the benchmark skip existing checkpoints even after code changes. Each directory contains reference data, its own search cache and per-company checkpoints. Treat it as sensitive contact data. The benchmark disables evidence caching, strips company keys and source URLs, retains city and address, and requests only fields present in the reference. It runs the configured worker count with one shared provider session.
 
 A verified Silver promotion requires a normalized phone or email match and a matching industry. Gold also requires a matching description. The same model grades industry and description for semantic equivalence after enrichment. This measures agreement with the snapshot. Alternative contacts may be valid. Field precision uses graded predictions as the denominator. Recall uses all masked values. Quality metrics use eligible Gold references. Cost totals cover all evaluated records.
 
-The cost estimate uses the [SovereignEG Qwen4-35B-A3B price list](https://sovereigneg.com/models/SovereignEG%2FQwen4-35B-A3B) recorded on 2026-12-24. Check the rates in `gold_report.py` before future runs. Costs exclude infrastructure, allowances and any charges missing from provider usage. Enrichment includes the social candidate judge. Separate evaluation calls appear under grading.
+The cost estimate uses the [SovereignEG Qwen4-35B-A3B price list](https://sovereigneg.com/models/SovereignEG%2FQwen4-35B-A3B) recorded on 2026-12-24. Check the rates in `evaluation/gold_report.py` before future runs. Costs exclude infrastructure, allowances and any charges missing from provider usage. Enrichment includes the social candidate judge. Separate evaluation calls appear under grading.
 
 `eval` measures recovery on real Gold records by hiding fields and checking what comes back.
 
@@ -359,33 +338,22 @@ Reference match rates use all masked field values as the denominator. The evalua
 
 ## Project layout
 
-```text
-agents/enricher/
-├── __main__.py         CLI: eval-snapshot, eval, init, seed, run-once, run, stats
-├── config.py           Settings from .env
-├── pipeline.py         Step order, buckets, directory filter, chaining, safeguards
-├── adaptive.py         Default enrichment pipeline
-├── planner.py          Adaptive action selection and follow-up extraction gate
-├── context.py          Adaptive observations, contact corroboration and conflicts
-├── identity.py         Relevance filter, two-key identity check, LLM judge
-├── extractor.py        Compact prompts, LLM extraction, verbatim checks
-├── queue.py            PostgreSQL enrich.jobs queue (FOR UPDATE SKIP LOCKED)
-├── worker.py           Continuous loop with retries and clean shutdown
-├── eval.py             Gold hold-out benchmark and LLM description judge
-├── gold_benchmark.py   Resumable masked Gold enrichment and grading
-├── gold_report.py      Offline summary and per-company audit
-├── enrich_sample.py    Random Bronze sampler with JSON report
-├── PLAN.md             Original design and build notes
-└── tools/
-    ├── search.py       SearXNG wrapper and query cache
-    ├── fetcher.py      Polite fetcher and structured extraction
-    ├── social.py       Facebook lookup and circuit breaker
-    ├── normalize.py    Cleaning, regex contacts, tier rules
-    └── writer.py       Dry-run, JSONL and PostgreSQL writers
+All commands use one [adaptive pipeline](workflow/adaptive.py). The [factory](factory.py) connects the search, fetch, social, extraction and writing tools. The worker and evaluation commands share that setup.
 
-shared/schemas/enrichment_schemas.py   Job, evidence, result and report models
-tests/test_enricher.py                 Unit and integration tests
-```
+| Package | Responsibility |
+|---|---|
+| [workflow](workflow/) | Choose the next action, track evidence per company and extract missing fields |
+| [rules](rules/) | Normalize values, check identity and ownership, and merge evidence |
+| [integrations](integrations/) | Access SearXNG, websites, social pages and the model provider |
+| [runtime](runtime/) | Claim jobs, run workers and write results |
+| [evaluation](evaluation/) | Sample Bronze records, score masked Gold records and generate reports |
+| [scripts](scripts/) | Prepare a disposable development database |
+
+The root command modules delegate to these packages. Shared job and result types live in [enrichment_schemas.py](../../shared/schemas/enrichment_schemas.py).
+
+### Migrating existing commands
+
+Remove `ENRICHER_ADAPTIVE` from local settings. The worker ignores it. Omit both `--adaptive` and `--fixed-order` when running the Gold benchmark. Start a fresh output directory for runs previously made with the old workflow. Python callers can import `build_pipeline` from `agents.enricher.factory`.
 
 ## Testing
 
@@ -394,7 +362,7 @@ The enricher stores verified field responses and selected candidate IDs in `evid
 Search and website fetching use separate HTTP connection pools. The connection reuse test runs a temporary loopback server and requires local network access.
 
 ```powershell
-py -m pytest tests/test_enricher.py tests/test_enricher_profile.py tests/test_enricher_budget.py tests/test_enricher_worker.py tests/test_enricher_adaptive.py tests/test_enricher_gold_report.py -v --durations=10
+py -m pytest tests/test_enricher.py tests/test_enricher_profile.py tests/test_enricher_budget.py tests/test_enricher_worker.py tests/test_enricher_adaptive.py tests/test_enricher_evaluation/gold_report.py -v --durations=10
 ```
 
 The suite runs offline with fake search, fetch and social tools. It covers normalization, identity checks, structured extraction and verbatim gates, the circuit breaker, the Facebook fast path and judge, progressive chaining, the evidence pool, and masked Gold scoring. One test reads the DuckDB snapshot if it is present and skips otherwise.

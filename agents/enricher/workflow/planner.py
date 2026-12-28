@@ -1,8 +1,8 @@
 """Select one next action, then reconsider after observing its result."""
 from typing import NamedTuple
 
-from agents.enricher.context import CompanyContext
-from agents.enricher.pipeline import COUNTRY_NAMES
+from agents.enricher.rules.sources import COUNTRY_NAMES
+from agents.enricher.workflow.context import CompanyContext
 
 
 class Action(NamedTuple):

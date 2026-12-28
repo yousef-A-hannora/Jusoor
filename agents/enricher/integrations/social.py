@@ -5,9 +5,9 @@ import time
 from threading import Lock
 from dataclasses import dataclass, field
 
-from agents.enricher.identity import score_name_similarity
-from agents.enricher.tools.fetcher import PoliteFetcher
-from agents.enricher.tools.search import SearchHit, SearxngSearchTool
+from agents.enricher.integrations.fetcher import PoliteFetcher
+from agents.enricher.integrations.search import SearchHit, SearxngSearchTool
+from agents.enricher.rules.identity import score_name_similarity
 
 SKIP_FB_PATHS = re.compile(r"/(posts|groups|events|videos|photos|reel|watch|marketplace)([/?]|$)", re.I)
 

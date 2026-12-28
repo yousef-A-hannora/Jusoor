@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import duckdb
 import pytest
 
-from agents.enricher import enrich_sample as sample
-from agents.enricher.eval import snapshot_gold_duckdb
+from agents.enricher.evaluation import enrich_sample as sample
+from agents.enricher.evaluation.scoring import snapshot_gold_duckdb
 
 
 def test_nested_timing_counts_failed_calls_once(monkeypatch):

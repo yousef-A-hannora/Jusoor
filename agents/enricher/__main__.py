@@ -7,75 +7,9 @@ from functools import partial
 from pathlib import Path
 
 from agents.enricher.config import get_enricher_settings
-from agents.enricher.eval import llm_judge_description, render_markdown_report, run_eval, snapshot_gold_duckdb
-from agents.enricher.extractor import LLMFieldExtractor
-from agents.enricher.identity import llm_judge_candidate
-from agents.enricher.pipeline import EnrichmentPipeline
-from agents.enricher.queue import PostgresJobQueue, init_schema, seed_jobs
-from agents.enricher.tools.fetcher import PoliteFetcher
-from agents.enricher.tools.search import SearxngSearchTool, SqliteQueryCache
-from agents.enricher.tools.social import FacebookLookupTool
-from agents.enricher.tools.writer import DryRunWriter, PostgresWriter
-from agents.enricher.worker import EnrichmentWorker
-
-
-def build_pipeline(*, dry_run: bool = False, adaptive: bool | None = None) -> EnrichmentPipeline:
-    cfg = get_enricher_settings()
-    cache = SqliteQueryCache(Path(cfg.output_dir) / "query_cache.sqlite")
-    search_tool = SearxngSearchTool(
-        base_url=cfg.jusoor_searxng_url,
-        pause_seconds=cfg.search_pause_seconds,
-        timeout=cfg.request_timeout,
-        cache=cache,
-    )
-    fetcher = PoliteFetcher(
-        user_agent=cfg.user_agent,
-        timeout=cfg.request_timeout,
-        site_delay_seconds=cfg.site_delay_seconds,
-        max_bytes=cfg.max_response_bytes,
-    )
-    api_key, base_url, model = cfg.llm_credentials()
-    extractor = LLMFieldExtractor(api_key=api_key, base_url=base_url, model=model)
-    extractor.session.cache_path = Path(cfg.output_dir) / "evidence.sqlite"
-    extractor.session.cache_ttl = cfg.enricher_cache_ttl_seconds
-    judge_fn = (
-        (
-            lambda name, country, city, cands, known=None: llm_judge_candidate(
-                name,
-                country,
-                city,
-                cands,
-                session=extractor.session,
-                known_hints=known,
-            )
-        )
-        if api_key
-        else None
-    )
-    social_tool = FacebookLookupTool(
-        search_tool=search_tool,
-        fetcher=fetcher,
-        enabled=cfg.social_enabled,
-        circuit_threshold=cfg.social_circuit_threshold,
-        cooldown_seconds=cfg.social_cooldown_seconds,
-        use_stealthy=cfg.use_stealthy_social,
-        judge_fn=judge_fn,
-    )
-    writer = DryRunWriter() if (dry_run or not cfg.jusoor_pg_dsn) else PostgresWriter(cfg.jusoor_pg_dsn)
-    pipeline_type = EnrichmentPipeline
-    use_adaptive = cfg.enricher_adaptive if adaptive is None else adaptive
-    if use_adaptive:
-        from agents.enricher.adaptive import AdaptivePipeline
-        pipeline_type = AdaptivePipeline
-    return pipeline_type(
-        search_tool=search_tool,
-        fetcher=fetcher,
-        social_tool=social_tool,
-        extractor=extractor,
-        writer=writer,
-        max_pages_per_site=cfg.max_pages_per_site,
-        max_queries_per_lead=cfg.max_queries_per_lead,
-    )
+from agents.enricher.factory import build_pipeline
+from agents.enricher.runtime.queue import PostgresJobQueue, init_schema, seed_jobs
+from agents.enricher.runtime.worker import EnrichmentWorker
 
 
 def main() -> None:
@@ -114,9 +48,13 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.cmd == "eval-snapshot":
+        from agents.enricher.evaluation.scoring import snapshot_gold_duckdb
+
         sample = snapshot_gold_duckdb(args.duckdb, size=args.size, seed=args.seed, out_path=args.out)
         print(f"Saved {len(sample)} stratified Gold companies to {args.out}")
     elif args.cmd == "eval":
+        from agents.enricher.evaluation.scoring import llm_judge_description, render_markdown_report, run_eval
+
         pipeline = build_pipeline(dry_run=True)
         api_key, base_url, model = cfg.llm_credentials()
         judge = partial(llm_judge_description, api_key=api_key, base_url=base_url, model=model)

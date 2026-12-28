@@ -7,13 +7,13 @@ import httpx
 import pytest
 from openai import RateLimitError
 
-from agents.enricher.extractor import LLMFieldExtractor
-from agents.enricher.llm import ProviderSession
-from agents.enricher.pipeline import EnrichmentPipeline
-from agents.enricher.tools.fetcher import FetchedPage
-from agents.enricher.tools.normalize import normalize_description
-from agents.enricher.tools.search import SearchHit, SearchResponse
-from agents.enricher.tools.social import FacebookLookupTool
+from agents.enricher.integrations.fetcher import FetchedPage
+from agents.enricher.integrations.llm import ProviderSession
+from agents.enricher.integrations.search import SearchHit, SearchResponse
+from agents.enricher.integrations.social import FacebookLookupTool
+from agents.enricher.rules.normalize import normalize_description
+from agents.enricher.workflow.adaptive import AdaptivePipeline
+from agents.enricher.workflow.extractor import LLMFieldExtractor
 from shared.schemas.enrichment_schemas import EnrichmentJob
 
 
@@ -21,7 +21,7 @@ def make_pipeline(hits, limit=4):
     search, fetcher = Mock(), Mock()
     search.search.side_effect = lambda q: SearchResponse(query=q, hits=hits)
     fetcher.fetch.side_effect = AssertionError("Unexpected fetch")
-    return EnrichmentPipeline(
+    return AdaptivePipeline(
         search_tool=search, fetcher=fetcher,
         social_tool=FacebookLookupTool(search, fetcher, enabled=True),
         extractor=LLMFieldExtractor(api_key="", base_url=None, model="test"),
@@ -44,7 +44,7 @@ def test_search_budget_includes_social(limit):
     assert len(result.queries_used) == pipeline.search_tool.search.call_count == limit
 
 
-@pytest.mark.parametrize("limit,expected_calls", [(4, 4), (12, 6)])
+@pytest.mark.parametrize("limit,expected_calls", [(3, 3), (12, 4)])
 def test_expand_until_phone_is_corroborated(limit, expected_calls):
     pipeline = make_pipeline([], limit)
     pipeline.social_tool.enabled = False
@@ -53,16 +53,16 @@ def test_expand_until_phone_is_corroborated(limit, expected_calls):
 
     def search(query):
         hits = [SearchHit("https://mapcarta.com/nile", "Nile Pack", "Cairo packaging")]
-        if '"WhatsApp"' in query:
+        if "WhatsApp" in query:
             hits.append(SearchHit("https://yalqa.com/nile", "Nile Pack", "Tel: +201001234567"))
-        if "telephone contact" in query:
+        if "+201001234567" in query:
             hits.append(SearchHit("https://foursquare.com/nile", "Nile Pack", "Tel: +201001234567"))
         return SearchResponse(query=query, hits=hits)
 
     pipeline.search_tool.search.side_effect = search
     result = pipeline.enrich(record)
     assert len(set(result.queries_used)) == len(result.queries_used) == expected_calls
-    assert ("phone" in result.filled) == (limit > 4)
+    assert ("phone" in result.filled) == (limit >= 4)
 
 
 def test_repeated_evidence_ends_expansion():
@@ -71,17 +71,21 @@ def test_repeated_evidence_ends_expansion():
     record = job()
     record.missing_fields = ["phone"]
     result = pipeline.enrich(record)
-    assert len(result.queries_used) == 5
+    assert len(result.queries_used) == 3
+    assert len(set(result.queries_used)) == 3
     assert "phone" not in result.filled
 
 
 def test_complete_record_needs_no_expansion():
-    pipeline = make_pipeline([SearchHit("https://mapcarta.com/nile", "Nile Pack", "Tel: +201001234567")], 12)
+    pipeline = make_pipeline([
+        SearchHit("https://mapcarta.com/nile", "Nile Pack", "Tel: +201001234567"),
+        SearchHit("https://yalqa.com/nile", "Nile Pack", "Tel: +201001234567"),
+    ], 12)
     record = job()
     record.missing_fields = ["phone"]
     result = pipeline.enrich(record)
     assert not result.still_missing
-    assert len(result.queries_used) == 2
+    assert len(result.queries_used) == 1
 
 
 @pytest.mark.parametrize("other_host,expected", [("local.foursquare.com", False), ("yalqa.com", True)])
@@ -90,7 +94,7 @@ def test_targeted_contact_search_requires_distinct_sources(other_host, expected)
     pipeline.social_tool.enabled = False
 
     def search(query):
-        hits = []
+        hits = [SearchHit("https://mapcarta.com/nile", "Nile Pack", "Cairo packaging")]
         if "WhatsApp" in query:
             assert "واتساب" in query
             hits = [
@@ -100,7 +104,9 @@ def test_targeted_contact_search_requires_distinct_sources(other_host, expected)
         return SearchResponse(query=query, hits=hits)
 
     pipeline.search_tool.search.side_effect = search
-    result = pipeline.enrich(job())
+    record = job()
+    record.missing_fields = ["phone"]
+    result = pipeline.enrich(record)
     assert len(result.queries_used) == 3
     assert ("phone" in result.filled) == expected
     assert "website" not in result.filled
@@ -111,17 +117,18 @@ def test_registry_contact_beyond_prompt_limit(number):
     hits = [SearchHit(f"https://wanderlog.com/{i}", "Nile Pack", "Tel: +971501111111") for i in range(6)]
     hits.append(SearchHit("https://services.dha.gov.ae/directory/nile", "Nile Pack", number))
     record = job()
+    hits.append(SearchHit("https://yalqa.com/nile", "Nile Pack", "Tel: +971501234567"))
     record.country = "AE"
     record.city = "Dubai"
     result = make_pipeline(hits).enrich(record)
     assert result.filled["phone"].value == "+971501234567"
-    assert result.filled["phone"].source_url == hits[-1].url
+    assert result.filled["phone"].source_url == hits[-2].url
 
 
 def test_map_contact_from_social_search():
     pipeline = make_pipeline([])
     def search(query):
-        hits = []
+        hits = [SearchHit("https://yalqa.com/nile", "Nile Pack", "Cairo +201001234567")]
         if "facebook" in query:
             hits.append(SearchHit("https://mapcarta.com/nile", "Nile Pack", "Cairo +201001234567"))
         return SearchResponse(query=query, hits=hits)
@@ -141,11 +148,14 @@ def test_contact_vote_tie_and_repeated_host():
     ]
     result = make_pipeline(hits).enrich(job())
     assert "phone" not in result.filled
-    assert "contact_conflict: phone" in result.notes
+    assert "phone" in result.still_missing
+    assert not result.conflicts  # Neither number has two independent sources.
 
 
-def test_contact_search_discovers_site_and_local_branch_phone():
-    pipeline = make_pipeline([], limit=5)
+@pytest.mark.parametrize("foreign", [True, False])
+def test_contact_search_checks_site_country_before_acceptance(foreign):
+    pipeline = make_pipeline([], limit=8)
+    pipeline.social_tool.enabled = False
     url = "https://nilepack.eg"
 
     def search(query):
@@ -157,11 +167,15 @@ def test_contact_search_discovers_site_and_local_branch_phone():
     pipeline.fetcher.fetch.return_value = FetchedPage(
         url=url, final_url=url, status=200,
         text="Nile Pack headquarters +971501234567, Cairo branch +201001234567",
-        structured={"phone": "+971501234567"},
+        structured={"phone": "+971501234567" if foreign else "+201001234567"},
     )
     result = pipeline.enrich(job())
-    assert result.filled["phone"].value == "+201001234567"
-    assert result.filled["website"].value == url
+    if foreign:
+        assert f"site_rejected: {url}" in result.notes
+        assert not result.filled
+    else:
+        assert result.filled["phone"].value == "+201001234567"
+        assert result.filled["website"].value == url
     pipeline.fetcher.fetch.assert_called_once()
 
 
@@ -175,14 +189,14 @@ def test_directory_publisher_cannot_claim_structured_company():
     )
     result = pipeline.enrich(job())
     assert "website" not in result.filled
-    assert f"ownership_unconfirmed: {url}" in result.notes
+    pipeline.fetcher.fetch.assert_not_called()  # No ownership hint for this publisher.
     assert normalize_description("Nile Pack is a business listed in Cairo.") is None
 
 
 @pytest.mark.parametrize("city,address,location,accepted", [
     ("القاهرة", "", "Cairo", True),
     ("abu-dhabi", "", "Abu Dhabi", True),
-    ("الغردقة", "El Gouna, Marina Road", "El Gouna", True),
+    ("الغردقة", "El Gouna, Marina Road", "El Gouna", False),
     ("الغردقة", "El Gouna, Marina Road", "Paris", False),
 ])
 def test_brand_location_corroboration(city, address, location, accepted):
@@ -200,9 +214,12 @@ def test_brand_location_corroboration(city, address, location, accepted):
     assert ("website" in result.filled) == accepted
 
 
-def test_snippet_resolves_contact_before_social():
+def test_corroborated_snippets_resolve_contact_before_social():
     url = "https://wanderlog.com/place/123456789"
-    pipeline = make_pipeline([SearchHit(url=url, title="Nile Pack", snippet="Tel: +201001234567")])
+    pipeline = make_pipeline([
+        SearchHit(url=url, title="Nile Pack", snippet="Tel: +201001234567"),
+        SearchHit(url="https://yalqa.com/nile", title="Nile Pack", snippet="Tel: +201001234567"),
+    ])
     pipeline.social_tool.lookup = Mock(side_effect=AssertionError("Unexpected Facebook lookup"))
     pipeline.extractor.session.api_key = "test"
     pipeline.extractor.session.request = Mock(side_effect=AssertionError("No email evidence"))
@@ -242,7 +259,7 @@ def test_quota_shared_across_records_and_stages(monkeypatch):
                         choices=[SimpleNamespace(message=SimpleNamespace(content='{"ok":true}'))]),
     ]
     clock = Mock(return_value=10)
-    monkeypatch.setattr("agents.enricher.llm.time", SimpleNamespace(monotonic=clock))
+    monkeypatch.setattr("agents.enricher.integrations.llm.time", SimpleNamespace(monotonic=clock))
     assert session.request("judge", "a") == {}
     assert session.usage["rate_limits"] == 1
     session.usage.clear()
@@ -257,13 +274,15 @@ def test_quota_shared_across_records_and_stages(monkeypatch):
 
 def test_skip_social_for_classification_with_enough_evidence():
     hits = [
-        SearchHit(url=f"https://wanderlog.com/place/{n}", title="Nile Pack",
+        SearchHit(url=f"https://{host}/place/nile", title="Nile Pack",
                   snippet="Nile Pack manufactures corrugated cartons and supplies local businesses in Cairo. Tel: +201001234567")
-        for n in (1, 2)
+        for host in ("wanderlog.com", "yalqa.com")
     ]
     pipeline = make_pipeline(hits)
     pipeline.extractor.session.api_key = "test"
-    pipeline.extractor.session.request = Mock(return_value={})
+    pipeline.extractor.session.request = Mock(return_value={
+        "industry": {"source": 0, "value": "packaging", "snippet": "manufactures corrugated cartons"},
+    })
     pipeline.social_tool.lookup = Mock(side_effect=AssertionError("Unexpected Facebook lookup"))
     record = job()
     record.known.pop("industry")
@@ -273,7 +292,7 @@ def test_skip_social_for_classification_with_enough_evidence():
 
 
 def test_worker_defers_batch_during_quota_cooldown(monkeypatch):
-    from agents.enricher.worker import EnrichmentWorker
+    from agents.enricher.runtime.worker import EnrichmentWorker
 
     queue, pipeline = Mock(), Mock()
     first, second = job(), job()
@@ -281,7 +300,7 @@ def test_worker_defers_batch_during_quota_cooldown(monkeypatch):
     queue.claim.return_value = [first, second]
     session = pipeline.extractor.session
     session.resume_at = 0
-    monkeypatch.setattr("agents.enricher.worker.time", SimpleNamespace(monotonic=lambda: 10))
+    monkeypatch.setattr("agents.enricher.runtime.worker.time", SimpleNamespace(monotonic=lambda: 10))
 
     def limited(record):
         session.resume_at = 70
@@ -307,7 +326,7 @@ def test_cache_rechecks_source_and_skips_failures(tmp_path, monkeypatch):
         return extractor
 
     clock = Mock(return_value=100)
-    monkeypatch.setattr("agents.enricher.llm.time", SimpleNamespace(time=clock))
+    monkeypatch.setattr("agents.enricher.integrations.llm.time", SimpleNamespace(time=clock))
     args = ("Nile", "EG", ["city"])
     sources = [("https://nile.eg", "Based in Cairo", "llm")]
     extractor = new_extractor()
@@ -335,7 +354,7 @@ def test_cache_rechecks_source_and_skips_failures(tmp_path, monkeypatch):
 
 
 def test_judge_cache_checks_candidate_order(tmp_path):
-    from agents.enricher.identity import llm_judge_candidate
+    from agents.enricher.integrations.candidate_judge import llm_judge_candidate
 
     session = ProviderSession("key", None, "model")
     session.cache_path = tmp_path / "evidence.sqlite"
@@ -352,8 +371,8 @@ def test_judge_cache_checks_candidate_order(tmp_path):
 def test_http_connection_reuse_without_cookie_carryover(monkeypatch):
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from threading import Thread
-    from agents.enricher.tools.fetcher import PoliteFetcher
-    from agents.enricher.tools.search import SearxngSearchTool
+    from agents.enricher.integrations.fetcher import PoliteFetcher
+    from agents.enricher.integrations.search import SearxngSearchTool
 
     seen = []
 

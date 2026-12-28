@@ -1,0 +1,66 @@
+"""Construct the adaptive pipeline for workers, sampling and evaluation."""
+
+from pathlib import Path
+
+from agents.enricher.config import get_enricher_settings
+from agents.enricher.integrations.candidate_judge import llm_judge_candidate
+from agents.enricher.integrations.fetcher import PoliteFetcher
+from agents.enricher.integrations.search import SearxngSearchTool, SqliteQueryCache
+from agents.enricher.integrations.social import FacebookLookupTool
+from agents.enricher.runtime.writer import DryRunWriter, PostgresWriter
+from agents.enricher.workflow.adaptive import AdaptivePipeline
+from agents.enricher.workflow.extractor import LLMFieldExtractor
+
+
+def build_pipeline(*, dry_run: bool = False) -> AdaptivePipeline:
+    cfg = get_enricher_settings()
+    cache = SqliteQueryCache(Path(cfg.output_dir) / "query_cache.sqlite")
+    search_tool = SearxngSearchTool(
+        base_url=cfg.jusoor_searxng_url,
+        pause_seconds=cfg.search_pause_seconds,
+        timeout=cfg.request_timeout,
+        cache=cache,
+    )
+    fetcher = PoliteFetcher(
+        user_agent=cfg.user_agent,
+        timeout=cfg.request_timeout,
+        site_delay_seconds=cfg.site_delay_seconds,
+        max_bytes=cfg.max_response_bytes,
+    )
+    api_key, base_url, model = cfg.llm_credentials()
+    extractor = LLMFieldExtractor(api_key=api_key, base_url=base_url, model=model)
+    extractor.session.cache_path = Path(cfg.output_dir) / "evidence.sqlite"
+    extractor.session.cache_ttl = cfg.enricher_cache_ttl_seconds
+    judge_fn = (
+        (
+            lambda name, country, city, cands, known=None: llm_judge_candidate(
+                name,
+                country,
+                city,
+                cands,
+                session=extractor.session,
+                known_hints=known,
+            )
+        )
+        if api_key
+        else None
+    )
+    social_tool = FacebookLookupTool(
+        search_tool=search_tool,
+        fetcher=fetcher,
+        enabled=cfg.social_enabled,
+        circuit_threshold=cfg.social_circuit_threshold,
+        cooldown_seconds=cfg.social_cooldown_seconds,
+        use_stealthy=cfg.use_stealthy_social,
+        judge_fn=judge_fn,
+    )
+    writer = DryRunWriter() if (dry_run or not cfg.jusoor_pg_dsn) else PostgresWriter(cfg.jusoor_pg_dsn)
+    return AdaptivePipeline(
+        search_tool=search_tool,
+        fetcher=fetcher,
+        social_tool=social_tool,
+        extractor=extractor,
+        writer=writer,
+        max_pages_per_site=cfg.max_pages_per_site,
+        max_queries_per_lead=cfg.max_queries_per_lead,
+    )

@@ -2,17 +2,17 @@
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
-from agents.enricher.pipeline import (
-    _is_official_candidate as candidate_site,
-    _merge_evidence,
-    _phone_contradicts_country,
+from agents.enricher.integrations.social import SocialCandidate
+from agents.enricher.rules.evidence import merge_evidence
+from agents.enricher.rules.normalize import (
+    FREE_EMAIL_DOMAINS, extract_contacts_from_text, normalize_domain, normalize_field, phone_candidates,
+)
+from agents.enricher.rules.sources import (
+    is_official_candidate,
+    phone_contradicts_country,
     brand_domain,
     source_group,
 )
-from agents.enricher.tools.normalize import (
-    FREE_EMAIL_DOMAINS, extract_contacts_from_text, normalize_domain, normalize_field, phone_candidates,
-)
-from agents.enricher.tools.social import SocialCandidate
 from shared.schemas.enrichment_schemas import ENRICHABLE_FIELDS, EnrichmentJob, FieldConflict, FieldEvidence
 
 
@@ -54,7 +54,7 @@ class CompanyContext:
             self.offer_site(str(site))
 
     def offer_site(self, url):
-        if not candidate_site(url):
+        if not is_official_candidate(url):
             return
         if "://" not in url:
             url = "https://" + url
@@ -77,7 +77,7 @@ class CompanyContext:
     def mail_domain(self):
         email = self.hint("email")
         domain = normalize_domain(email.split("@")[-1]) if email and "@" in email else None
-        if domain and domain not in FREE_EMAIL_DOMAINS and candidate_site(domain):
+        if domain and domain not in FREE_EMAIL_DOMAINS and is_official_candidate(domain):
             return domain
         return None
 
@@ -150,7 +150,7 @@ class CompanyContext:
             if k not in ENRICHABLE_FIELDS or k in ("website", "domain"):
                 continue
             val = normalize_field(k, value, country=self.job.country, company_name=self.job.company_name)
-            if not val or (k == "phone" and _phone_contradicts_country(val, self.job.country)):
+            if not val or (k == "phone" and phone_contradicts_country(val, self.job.country)):
                 continue
             secondary = k == "phone" and k in self.wanted and val != primary
             trusted = method != "search_snippets"
@@ -179,4 +179,4 @@ class CompanyContext:
                     candidate_value=ev.value, source_url=ev.source_url, snippet=ev.snippet))
                 if existing.method == "search_snippets" and ev.method == "structured":
                     self.filled.pop(k)
-            _merge_evidence(self.filled, self.conflicts, self.original, {k: ev}, self.notes)
+            merge_evidence(self.filled, self.conflicts, self.original, {k: ev}, self.notes)

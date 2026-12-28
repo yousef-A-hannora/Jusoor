@@ -2,12 +2,17 @@
 
 from unittest.mock import Mock
 
-from agents.enricher.adaptive import AdaptivePipeline
-from agents.enricher.context import CompanyContext
-from agents.enricher.extractor import LLMFieldExtractor
-from agents.enricher.tools.fetcher import FetchedPage
-from agents.enricher.tools.search import SearchHit, SearchResponse
-from agents.enricher.tools.social import SocialLookupResult
+import pytest
+
+from agents.enricher import factory
+from agents.enricher.config import EnricherSettings
+from agents.enricher.integrations.fetcher import FetchedPage
+from agents.enricher.integrations.search import SearchHit, SearchResponse
+from agents.enricher.integrations.social import SocialLookupResult
+from agents.enricher.runtime.writer import DryRunWriter, PostgresWriter
+from agents.enricher.workflow.adaptive import AdaptivePipeline
+from agents.enricher.workflow.context import CompanyContext
+from agents.enricher.workflow.extractor import LLMFieldExtractor
 from shared.schemas.enrichment_schemas import EnrichmentJob
 
 
@@ -109,7 +114,7 @@ def test_shared_parent_and_equal_conflicts():
 
 
 def test_late_extraction_requires_new_page_and_only_missing_promotion_fields():
-    from agents.enricher.planner import next_action, follow_up_sources
+    from agents.enricher.workflow.planner import next_action, follow_up_sources
 
     _, job = setup_case()
     job.missing_fields = ["phone", "description", "address"]
@@ -184,3 +189,28 @@ def test_website_search_after_promotion_stays_bounded():
     assert result.filled["domain"].value == "nilepack.eg"
     assert len(result.queries_used) == 1
     assert result.action_trace[0]["reason"] == "official website"
+
+
+@pytest.mark.parametrize("dry_run,dsn,writer_type", [
+    (True, "postgresql://test.invalid/db", DryRunWriter),
+    (False, "", DryRunWriter),
+    (False, "postgresql://test.invalid/db", PostgresWriter),
+])
+def test_factory_uses_adaptive_workflow_and_safe_writer(monkeypatch, tmp_path, dry_run, dsn, writer_type):
+    cfg = EnricherSettings(
+        _env_file=None, output_dir=str(tmp_path), jusoor_pg_dsn=dsn,
+        sovereigneg_api_key="", openrouter_api_key="", groq_api_key="",
+        max_pages_per_site=2, max_queries_per_lead=5,
+    )
+    monkeypatch.setattr(factory, "get_enricher_settings", lambda: cfg)
+    cache = Mock()
+    monkeypatch.setattr(factory, "SqliteQueryCache", cache)
+
+    pipeline = factory.build_pipeline(dry_run=dry_run)
+
+    assert isinstance(pipeline, AdaptivePipeline)
+    assert isinstance(pipeline.writer, writer_type)
+    assert pipeline.max_pages_per_site == 2
+    assert pipeline.max_queries_per_lead == 5
+    cache.assert_called_once_with(tmp_path / "query_cache.sqlite")
+    assert pipeline.extractor.session.cache_path == tmp_path / "evidence.sqlite"

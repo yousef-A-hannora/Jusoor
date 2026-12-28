@@ -2,10 +2,10 @@
 
 from typing import Any
 
-from agents.enricher.tools.normalize import normalize_field, squash_for_match
+from agents.enricher.rules.normalize import normalize_field, squash_for_match
 from shared.schemas.enrichment_schemas import FieldEvidence
 
-from agents.enricher.llm import ProviderSession
+from agents.enricher.integrations.llm import ProviderSession
 
 VERBATIM_FIELDS = {"phone", "email", "website"}
 ALLOWED_COUNTRIES = ("EG", "SA", "AE", "KW", "BH", "QA", "OM", "JO", "MENA")
