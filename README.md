@@ -3,7 +3,7 @@
 **Jusoor finds B2B buyers for a business in Egypt, Saudi Arabia, the UAE and Kuwait.**
 
 A company tells Jusoor what it does: by its website, a short description, or a row in a CSV. Jusoor works out who would
-buy from it, finds those companies in its own database of more than 1.27 million businesses, and returns a list of leads
+buy from it, finds those companies in its own database of more than 1.5 million businesses, and returns a list of leads
 with contact details, the reason each lead fits, and the link every piece of data came from.
 
 The system has two sides that meet in one PostgreSQL database:
