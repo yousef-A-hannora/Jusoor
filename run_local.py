@@ -20,7 +20,7 @@ from workflow import ticket_worker  # noqa: E402  (reads the environment)
 
 async def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
-    server = uvicorn.Server(uvicorn.Config("api.main:app", host=os.environ.get("HOST", "127.0.0.1"), port=8000))
+    server = uvicorn.Server(uvicorn.Config("api.main:app", host=os.environ.get("HOST", "127.0.0.1"), port=int(os.environ.get("PORT", "8000"))))
     tasks = [asyncio.create_task(ticket_worker.make_service().run()), asyncio.create_task(scorer.main()),
              asyncio.create_task(embedder.main()), asyncio.create_task(odoo.main())]
     await server.serve()
