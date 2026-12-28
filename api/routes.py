@@ -1,6 +1,7 @@
 import duckdb
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from api.tickets import current_user
 from shared.schemas.lead_schemas import LeadMatchRequest, LeadMatchResponse
 
 from agents.identifier.matcher import LeadMatcherAgent
@@ -36,7 +37,7 @@ def get_leads_stats():
     except (duckdb.IOException, FileNotFoundError, OSError) as exc:
         raise HTTPException(
             status_code=503,
-            detail=f"Leads database unavailable: {exc}",
+            detail="Leads database unavailable",
         ) from exc
     try:
         return {"db_path": repo.db_path, "counts": repo.count_by_tier()}
@@ -45,14 +46,14 @@ def get_leads_stats():
 
 
 @route.post("/leads/match", response_model=LeadMatchResponse)
-async def match_leads(payload: LeadMatchRequest) -> LeadMatchResponse:
+async def match_leads(payload: LeadMatchRequest, _user_id=Depends(current_user)) -> LeadMatchResponse:
     settings = get_settings()
     try:
         repo = _open_lead_repository(settings.leads_db_path)
     except (duckdb.IOException, FileNotFoundError, OSError) as exc:
         raise HTTPException(
             status_code=503,
-            detail=f"Leads database unavailable: {exc}",
+            detail="Leads database unavailable",
         ) from exc
     try:
         agent = LeadMatcherAgent(

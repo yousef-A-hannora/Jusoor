@@ -67,7 +67,7 @@ async def handle(job, service):
     def save(conn):
         now = conn.execute("SELECT * FROM core.companies WHERE company_id = %s FOR SHARE",
                            (company["company_id"],)).fetchone()
-        if now is None:
+        if now is None or now["data_level"] != "gold":
             return
         if vector is not None:
             save_vector(conn, company["company_id"], text, vector)

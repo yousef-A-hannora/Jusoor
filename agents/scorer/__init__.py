@@ -31,6 +31,7 @@ from agents.scorer.schemas import (
     GoldenCreditPolicy,
     LeadOutcome,
     NeedRubric,
+    PromotionXAI,
     RunTelemetry,
     ScoreBreakdown,
     ScoreReason,
@@ -38,11 +39,14 @@ from agents.scorer.schemas import (
     ScorerLeadInput,
     ScorerResponse,
     ScorerRunMeta,
+    SignalLiftItem,
     SkippedLead,
     XAIExplanation,
 )
 from agents.scorer.signals import InMemorySignalProvider, PostgresSignalProvider, SignalProvider
-from agents.scorer.weights import WeightProfile
+from agents.scorer.silver import estimate_company_scale, qualifies_silver_plus
+from agents.scorer.silver_xai import SilverXAIEngine, attach_promotion_xai
+from agents.scorer.weights import WeightProfile, silver_weight_profile
 from agents.scorer.xai_engine import XAIEngine
 
 __all__ = [
@@ -63,6 +67,7 @@ __all__ = [
     "NeedScorerAgent",
     "PostgresFeedbackStore",
     "PostgresSignalProvider",
+    "PromotionXAI",
     "RankingEvalReport",
     "RubricBuilder",
     "RunTelemetry",
@@ -72,21 +77,27 @@ __all__ = [
     "ScorerLeadInput",
     "ScorerResponse",
     "ScorerRunMeta",
+    "SignalLiftItem",
     "SignalProvider",
+    "SilverXAIEngine",
     "SkippedLead",
     "UrlCheckResult",
     "WeightCalibrator",
     "WeightProfile",
     "XAIExplanation",
     "XAIEngine",
+    "attach_promotion_xai",
     "compute_evidence_precision",
+    "estimate_company_scale",
     "evaluate_ranking",
     "is_placeholder_url",
+    "qualifies_silver_plus",
     "recency_decay",
     "render_html_report",
     "render_markdown_report",
     "sample_evidence_audit",
     "sanitize_contact",
+    "silver_weight_profile",
     "summarize_efficiency",
     "validate_urls_async",
 ]

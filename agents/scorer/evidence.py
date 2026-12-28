@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import math
 import re
+import socket
+import ssl
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from functools import lru_cache
 from datetime import date, datetime, timezone
 from typing import Literal
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import urljoin, urlparse, urlunparse
 
 from agents.scorer.schemas import ContactInfo, EvidenceRecord, SignalType
 
@@ -214,24 +218,169 @@ def is_valid_http_url(url: str | None, *, allow_placeholder: bool = True) -> boo
     return True
 
 
+@lru_cache(maxsize=1)
+def _build_ssl_context() -> ssl.SSLContext:
+    """Use certifi's CA bundle when installed so valid HTTPS chains succeed on Windows."""
+    try:
+        import certifi  # type: ignore[import-not-found]
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return ssl.create_default_context()
+
+
+def _classify_network_error(exc: Exception) -> str:
+    """Tag TLS-chain and timeout failures distinctly from dead 404/410 links."""
+    msg = str(exc or "")
+    low = msg.lower()
+    exc_name = type(exc).__name__
+    if (
+        isinstance(exc, ssl.SSLError)
+        or "ssl" in exc_name.lower()
+        or "certificate" in low
+        or "tls" in low
+    ):
+        return f"tls_error: {exc_name}: {msg[:110]}"
+    if isinstance(exc, TimeoutError) or "timeout" in exc_name.lower() or "timed out" in low:
+        return f"timeout: {exc_name}: {msg[:110]}"
+    return f"{exc_name}: {msg[:120]}"
+
+
+_MAX_REDIRECTS = 5
+_WAF_MARKERS = ("cloudflare", "cf-chl", "just a moment", "attention required", "captcha", "challenge", "ddos protection", "access denied")
+
+
+class _UnsafeUrl(Exception):
+    """Raised when a URL (or redirect hop) is not a public http(s) target."""
+
+
+def _is_public_ip(addr: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(addr.split("%", 1)[0])
+    except ValueError:
+        return False
+    if getattr(ip, "ipv4_mapped", None) is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_global and not (
+        ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast
+        or ip.is_reserved or ip.is_unspecified
+    )
+
+
+def _assert_public_url(url: str) -> None:
+    """SSRF guard: http(s) only and every resolved address must be public."""
+    try:
+        parsed = urlparse(url)
+        host = parsed.hostname
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    except ValueError as exc:
+        raise _UnsafeUrl("bad_url") from exc
+    if parsed.scheme not in ("http", "https") or not host:
+        raise _UnsafeUrl("bad_scheme_or_host")
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise _UnsafeUrl(f"dns_error: {exc}"[:120]) from exc
+    addrs = {info[4][0] for info in infos}
+    if not addrs or not all(_is_public_ip(a) for a in addrs):
+        raise _UnsafeUrl("non_public_address")
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):  # noqa: D401
+        return None
+
+
+def _send_once(method: str, url: str, timeout: float, ssl_ctx, headers: dict) -> tuple[int, str, str]:
+    """One request, no redirect following: (status, location, body_snippet)."""
+    try:
+        import httpx2  # type: ignore[import-not-found]
+    except ImportError:
+        httpx2 = None
+    if httpx2 is not None:
+        with httpx2.Client(follow_redirects=False, timeout=timeout, verify=ssl_ctx, headers=headers) as client:
+            with client.stream(method, url) as resp:
+                code = int(resp.status_code or 0)
+                snippet = ""
+                if code == 503 and method != "HEAD":
+                    buf = bytearray()
+                    for chunk in resp.iter_bytes():
+                        if not chunk:
+                            continue
+                        buf.extend(chunk[: 4096 - len(buf)])
+                        if len(buf) >= 4096:
+                            break
+                    snippet = bytes(buf).decode("utf-8", "ignore")
+                return code, str(resp.headers.get("location") or ""), snippet
+    opener = urllib.request.build_opener(_NoRedirect(), urllib.request.HTTPSHandler(context=ssl_ctx))
+    req = urllib.request.Request(url, headers=headers, method=method)
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            return int(getattr(resp, "status", 200) or 200), "", ""
+    except urllib.error.HTTPError as exc:
+        snippet = ""
+        if int(exc.code or 0) == 503 and method != "HEAD":
+            try:
+                snippet = exc.read(4096).decode("utf-8", "ignore")
+            except Exception:
+                snippet = ""
+        return int(exc.code or 0), str(exc.headers.get("Location") or "") if exc.headers else "", snippet
+
+
+def _fetch_following(method: str, url: str, timeout: float, ssl_ctx, headers: dict) -> tuple[int, str, str]:
+    """Follow up to 5 redirects manually, validating scheme + resolved IP on every hop."""
+    current = url
+    for _ in range(_MAX_REDIRECTS + 1):
+        _assert_public_url(current)
+        code, location, snippet = _send_once(method, current, timeout, ssl_ctx, headers)
+        if code in (301, 302, 303, 307, 308) and location:
+            current = urljoin(current, location)
+            continue
+        return code, current, snippet
+    return 0, current, "too_many_redirects"
+
+
+def _is_waf_challenge(code: int, snippet: str) -> bool:
+    low = (snippet or "").lower()
+    return code == 503 and any(m in low for m in _WAF_MARKERS)
+
+
 def _default_http_check(url: str, timeout: float = 8.0) -> tuple[int, str, str]:
-    """Perform a polite HEAD (with single GET fallback on 405/501/403). Never bypasses bot/CAPTCHA gates."""
+    """Polite HEAD with one GET fallback (405/501/403 or non-transport failure).
+
+    SSRF-guarded (public IPs only, manual redirects), never bypasses bot/CAPTCHA gates, and does not
+    retry GET after a DNS/TLS/connect-timeout failure (would only double the wait).
+    """
     headers = {"User-Agent": _VALIDATOR_USER_AGENT}
+    ssl_ctx = _build_ssl_context()
+    head_result: tuple[int, str, str] | None = None
     for method in ("HEAD", "GET"):
-        req = urllib.request.Request(url, headers=headers, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                return int(getattr(resp, "status", 200) or 200), str(resp.geturl() or url), ""
-        except urllib.error.HTTPError as exc:
-            code = int(getattr(exc, "code", 0) or 0)
-            final = str(exc.geturl() or url) if hasattr(exc, "geturl") else url
-            if method == "HEAD" and code in (405, 501, 403):
-                continue
-            return code, final, f"http_{code}"
+            code, final, snippet = _fetch_following(method, url, timeout, ssl_ctx, headers)
+        except _UnsafeUrl as exc:
+            return 0, "", f"ssrf_blocked: {exc}"
         except Exception as exc:
-            if method == "HEAD":
+            err = _classify_network_error(exc)
+            low = (type(exc).__name__ + " " + err).lower()
+            hard = err.startswith(("tls_error", "timeout")) or any(k in low for k in ("connect", "gaierror", "name or service", "getaddrinfo"))
+            if method == "HEAD" and not hard:
                 continue
-            return 0, "", f"{type(exc).__name__}: {str(exc)[:120]}"
+            if method == "GET" and head_result is not None and head_result[0] == 403:
+                return head_result
+            return 0, "", err
+        if snippet == "too_many_redirects":
+            return 0, "", "too_many_redirects"
+        if _is_waf_challenge(code, snippet):
+            return 503, final, "http_503_bot_challenge"
+        if method == "HEAD" and code in (405, 501, 403, 503):
+            head_result = (code, final, f"http_{code}")
+            continue
+        if 200 <= code < 400:
+            return code, final, ""
+        if method == "GET" and head_result is not None and head_result[0] == 403:
+            return head_result
+        return code, final, f"http_{code}"
+    if head_result is not None:
+        return head_result
     return 0, "", "unreachable"
 
 
@@ -287,6 +436,8 @@ async def validate_urls_async(
             code, final_url, err = await _probe(url)
             if 200 <= code < 400:
                 resolved = (final_url or url).strip()
+                if is_placeholder_url(resolved) or not is_valid_http_url(resolved):
+                    return url, UrlCheckResult(original_url=url, status="dead", http_status=code, final_url=None, reason="redirect_to_placeholder")
                 if _normalize_url_for_compare(resolved) != _normalize_url_for_compare(url):
                     return url, UrlCheckResult(
                         original_url=url,
@@ -303,7 +454,7 @@ async def validate_urls_async(
                     reason="ok",
                 )
 
-            if code in (401, 403, 429):
+            if code in (401, 403, 429) or "bot_challenge" in (err or ""):
                 return url, UrlCheckResult(
                     original_url=url,
                     status="bot_blocked",
@@ -317,25 +468,29 @@ async def validate_urls_async(
                 https_url = urlunparse(("https", parsed.netloc, parsed.path, parsed.params, parsed.query, parsed.fragment))
                 c2, f2, _ = await _probe(https_url)
                 if 200 <= c2 < 400:
-                    return url, UrlCheckResult(
-                        original_url=url,
-                        status="repaired",
-                        http_status=c2,
-                        final_url=(f2 or https_url).strip(),
-                        reason="upgraded_to_https",
-                    )
+                    resolved = (f2 or https_url).strip()
+                    if not is_placeholder_url(resolved) and is_valid_http_url(resolved):
+                        return url, UrlCheckResult(
+                            original_url=url,
+                            status="repaired",
+                            http_status=c2,
+                            final_url=resolved,
+                            reason="upgraded_to_https",
+                        )
 
             if code in (404, 410) and allow_homepage_fallback and parsed.path not in ("", "/"):
                 home_url = f"{parsed.scheme}://{parsed.netloc}/"
                 c_home, f_home, _ = await _probe(home_url)
                 if 200 <= c_home < 400:
-                    return url, UrlCheckResult(
-                        original_url=url,
-                        status="repaired",
-                        http_status=c_home,
-                        final_url=(f_home or home_url).strip(),
-                        reason="subpage_404_repaired_to_homepage",
-                    )
+                    resolved = (f_home or home_url).strip()
+                    if not is_placeholder_url(resolved) and is_valid_http_url(resolved):
+                        return url, UrlCheckResult(
+                            original_url=url,
+                            status="repaired",
+                            http_status=c_home,
+                            final_url=resolved,
+                            reason="subpage_404_repaired_to_homepage",
+                        )
 
             return url, UrlCheckResult(
                 original_url=url,
@@ -530,16 +685,19 @@ def recency_decay(
     observed_date: str | date | datetime | None,
     reference_date: date | None = None,
     half_life_months: float = 12.0,
-    unknown_factor: float = 0.6,
+    unknown_factor: float = 0.3,
     min_factor: float = 0.15,
+    max_age_months: float | None = 24.0,
 ) -> float:
-    """Exponential recency decay: 1.0 today, 0.5 at `half_life_months`, floored at `min_factor`."""
+    """Exponential recency decay: 1.0 today, 0.5 at `half_life_months`, 0.0 past `max_age_months`."""
     parsed = parse_date(observed_date)
     if parsed is None:
         return round(max(min_factor, min(1.0, unknown_factor)), 4)
     ref = reference_date or datetime.now(timezone.utc).date()
     age_days = max(0, (ref - parsed).days)
     age_months = age_days / 30.4375
+    if max_age_months is not None and age_months > max_age_months:
+        return 0.0
     if half_life_months <= 0:
         return 1.0
     factor = math.exp(-math.log(2.0) * age_months / half_life_months)
@@ -549,10 +707,19 @@ def recency_decay(
 class EvidenceRegistry:
     """Immutable per-lead pool of verified, URL-backed `EvidenceRecord` entries."""
 
-    def __init__(self, reference_date: date | None = None, half_life_months: float = 12.0, unknown_factor: float = 0.6):
+    def __init__(
+        self,
+        reference_date: date | None = None,
+        half_life_months: float = 12.0,
+        unknown_factor: float = 0.3,
+        min_factor: float = 0.15,
+        max_age_months: float | None = 24.0,
+    ):
         self.reference_date = reference_date or datetime.now(timezone.utc).date()
         self.half_life_months = half_life_months
         self.unknown_factor = unknown_factor
+        self.min_factor = min_factor
+        self.max_age_months = max_age_months
         self._records: dict[str, EvidenceRecord] = {}
         self._dedup_keys: set[tuple[str, str, str]] = set()
         self._verified_urls: set[str] = set()
@@ -590,6 +757,8 @@ class EvidenceRegistry:
             reference_date=self.reference_date,
             half_life_months=self.half_life_months,
             unknown_factor=self.unknown_factor,
+            min_factor=self.min_factor,
+            max_age_months=self.max_age_months,
         )
 
         self._counter += 1

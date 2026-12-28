@@ -1,5 +1,6 @@
 import json
 import os
+import re
 
 from dotenv import load_dotenv
 from openai import AsyncOpenAI
@@ -32,6 +33,7 @@ class ProfileExtractor:
                 os.getenv("OPENROUTER_BASE_URL")
                 or "https://openrouter.ai/api/v1"
             ),
+            timeout=45.0,
         )
 
         self.model = model or os.getenv(
@@ -47,7 +49,13 @@ class ProfileExtractor:
         clarifications: dict[str, str] | None = None,
     ) -> CompanyProfileDraft:
 
+        output_language = (os.getenv("DEFAULT_OUTPUT_LANGUAGE") or "ar").strip().lower()
+        if output_language not in ("ar", "en"):
+            output_language = "ar"
+
         payload = {
+            "output_language": output_language,
+
             "company_input": company_input.model_dump(
                 mode="json"
             ),
@@ -99,6 +107,9 @@ class ProfileExtractor:
             ],
         )
 
+        if not response.choices:
+            raise ValueError("The LLM returned no choices.")
+
         content = response.choices[0].message.content
 
         if not content:
@@ -106,9 +117,14 @@ class ProfileExtractor:
                 "The LLM returned an empty response."
             )
 
+        cleaned = content.strip()
+        if cleaned.startswith("```"):
+            cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+            cleaned = re.sub(r"\s*```$", "", cleaned)
+
         # Validate the LLM's output against the Pydantic schema.
         draft = CompanyProfileDraft.model_validate_json(
-            content
+            cleaned
         )
 
         return draft

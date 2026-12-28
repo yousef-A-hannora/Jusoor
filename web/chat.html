@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Chat | Jusoor</title>
+  <title>المحادثة | جسور</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -12,8 +12,8 @@
 <main class="chat">
   <div class="messages" aria-live="polite"></div>
   <form class="composer">
-    <textarea rows="2" dir="auto" aria-label="Your message" placeholder="Write your message"></textarea>
-    <button class="button">Send</button>
+    <textarea rows="2" dir="auto" aria-label="رسالتك" placeholder="اكتب رسالتك هنا…"></textarea>
+    <button class="button">إرسال</button>
   </form>
 </main>
 
@@ -44,7 +44,7 @@
 
   function welcome() {
     ticket = null;
-    say("Hello, and welcome to Jusoor. What does your company do? You can paste your website, or tell me what you sell, to whom, and in which countries.");
+    say("أهلًا بك في جسور! ماذا تفعل شركتك؟ يمكنك لصق رابط موقعك الإلكتروني، أو إخباري بما تبيعه ولمن وفي أي دول.");
     canWrite(true);
   }
 
@@ -56,16 +56,16 @@
   // Waits until the profiler and the identifier are finished with this ticket.
   async function follow() {
     canWrite(false);
-    const wait = say("Reading about your business…", "wait");
+    const wait = say("جارٍ قراءة وتحليل نشاط شركتك…", "wait");
     let failures = 0;
     while (true) {
       try {
         ticket = await api("/tickets/" + ticket.ticket_id);
         failures = 0;
       } catch (problem) {
-        if (++failures === 5) { wait.textContent = "The connection was lost. Reload the page to continue."; return; }
+        if (++failures === 5) { wait.textContent = "انقطع الاتصال. أعد تحميل الصفحة للمتابعة."; return; }
       }
-      if (ticket.status === "matching") wait.textContent = "I know your business now. Looking for companies that could buy from you…";
+      if (ticket.status === "matching") wait.textContent = "تم فهم نشاط شركتك. جارٍ البحث عن الشركات المناسبة للشراء منك…";
       if (!["queued", "profiling", "matching"].includes(ticket.status)) break;
       await new Promise((next) => setTimeout(next, 1500));
     }
@@ -77,18 +77,19 @@
     if (ticket.status === "needs_input") {
       questions = [...ticket.questions];
       answers = {};
-      say(questions.length === 1 ? "Thanks. I need one more detail." : `Thanks. I need ${questions.length} more details.`);
+      say(questions.length === 1 ? "شكرًا لك، أحتاج تفصيلًا واحدًا إضافيًا." : `شكرًا لك، أحتاج ${questions.length} تفاصيل إضافية.`);
       ask();
     } else if (ticket.status === "failed") {
-      say("Something went wrong on our side and I could not finish. Please send your description again.");
+      say("حدث خطأ من طرفنا وتعذر إكمال التحليل. يُرجى إعادة إرسال وصف شركتك.");
       ticket = null;
       canWrite(true);
     } else {
       const p = ticket.profile;
-      say(`Your profile is ready, ${p.company_name}.\nIndustry: ${p.primary_domain}\nLikely buyers: ${p.target_buyer_segments.slice(0, 5).join(", ")}`);
-      const last = say(`I found ${ticket.leads.total} companies that could buy from you.`);
-      last.insertAdjacentHTML("beforeend", '<div class="actions"><a class="button small" href="leads.html">See the companies</a>' +
-        '<a class="button quiet small" href="profile.html">Check my profile</a><button class="button quiet small">Start again</button></div>');
+      say(`ملف شركتك جاهز: ${p.company_name}.\nالمجال: ${industryName(p.primary_domain)}\nالعملاء المحتملون: ${p.target_buyer_segments.slice(0, 5).join("، ")}`);
+      const last = say(`وجدت لك ${ticket.leads.total} شركة قد تشتري منك.`);
+      last.insertAdjacentHTML("beforeend", '<div class="actions"><a class="button small" href="leads.html">عرض الشركات</a>' +
+        '<a class="button quiet small" href="candidates.html">المرشحون النهائيون</a>' +
+        '<a class="button quiet small" href="profile.html">مراجعة ملفي</a><button class="button quiet small">ابدأ من جديد</button></div>');
       last.querySelector("button").onclick = () => { messages.innerHTML = ""; welcome(); };
       messages.scrollTop = messages.scrollHeight;
       canWrite(false);

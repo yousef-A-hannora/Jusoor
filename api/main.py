@@ -1,14 +1,129 @@
-"""The web server: the API and the website (folder web/)."""
+"""The web server: the API, the website (folder web/), and optional managed local workers."""
 
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import subprocess
+import sys
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
+from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
+from api.demo import route as demo_route
 from api.routes import route
 from api.tickets import route as tickets_route
 
-app = FastAPI(title="Jusoor")
+load_dotenv()
+
+logger = logging.getLogger("jusoor.api")
+
+_DEFAULT_WORKER_MODULES = (
+    "workflow.ticket_worker",
+    "agents.scorer.service",
+    "agents.signal_collector.service",
+)
+_ALLOWED_WORKER_MODULES = frozenset({
+    *_DEFAULT_WORKER_MODULES,
+    "agents.enricher.service",
+    "agents.embedder.service",
+})
+_MAX_WORKER_RESTARTS = 5
+
+
+def _should_auto_start_workers() -> bool:
+    enabled = os.environ.get("JUSOOR_AUTO_WORKERS", "1").strip() == "1"
+    has_dsn = bool((os.environ.get("JUSOOR_PG_DSN") or "").strip())
+    return enabled and has_dsn
+
+
+def _worker_modules() -> list[str]:
+    raw = (os.environ.get("JUSOOR_AUTO_WORKERS_LIST") or "").strip()
+    if not raw:
+        return list(_DEFAULT_WORKER_MODULES)
+    mods: list[str] = []
+    for item in raw.split(","):
+        mod = item.strip()
+        if mod in _ALLOWED_WORKER_MODULES and mod not in mods:
+            mods.append(mod)
+        elif mod:
+            logger.warning("Ignoring disallowed worker module in JUSOOR_AUTO_WORKERS_LIST: %s", mod)
+    return mods
+
+
+async def _stop_proc(mod: str, proc: subprocess.Popen) -> None:
+    if proc.poll() is not None:
+        return
+    try:
+        proc.terminate()
+        await asyncio.to_thread(proc.wait, 5)
+    except subprocess.TimeoutExpired:
+        logger.warning("Worker %s did not exit in 5s; killing.", mod)
+        with suppress(OSError):
+            proc.kill()
+        with suppress(Exception):
+            await asyncio.to_thread(proc.wait, 2)
+    except OSError:
+        pass
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    procs: dict[str, subprocess.Popen] = {}
+    restarts: dict[str, int] = {}
+    supervisor: asyncio.Task | None = None
+
+    if _should_auto_start_workers():
+        modules = _worker_modules()
+        for mod in modules:
+            try:
+                procs[mod] = subprocess.Popen([sys.executable, "-m", mod])
+                restarts[mod] = 0
+                logger.info("Auto-started worker %s (pid=%s)", mod, procs[mod].pid)
+            except OSError as exc:
+                logger.error("Failed to start worker %s: %s", mod, exc)
+
+        async def _supervise() -> None:
+            while True:
+                await asyncio.sleep(10)
+                for mod, proc in list(procs.items()):
+                    code = proc.poll()
+                    if code is None:
+                        continue
+                    count = restarts.get(mod, 0)
+                    if count >= _MAX_WORKER_RESTARTS:
+                        logger.error("Worker %s exited (code=%s); max restarts reached.", mod, code)
+                        continue
+                    restarts[mod] = count + 1
+                    logger.warning(
+                        "Worker %s exited (code=%s); restarting (%d/%d).",
+                        mod, code, restarts[mod], _MAX_WORKER_RESTARTS,
+                    )
+                    try:
+                        procs[mod] = subprocess.Popen([sys.executable, "-m", mod])
+                    except OSError as exc:
+                        logger.error("Failed to restart worker %s: %s", mod, exc)
+
+        if procs:
+            supervisor = asyncio.create_task(_supervise())
+
+    try:
+        yield
+    finally:
+        if supervisor is not None:
+            supervisor.cancel()
+            with suppress(asyncio.CancelledError):
+                await supervisor
+        for mod, proc in list(procs.items()):
+            await _stop_proc(mod, proc)
+
+
+app = FastAPI(title="Jusoor", lifespan=lifespan)
 app.include_router(route)
 app.include_router(tickets_route)
+app.include_router(demo_route)
 app.mount("/", StaticFiles(directory=Path(__file__).resolve().parents[1] / "web", html=True), name="web")

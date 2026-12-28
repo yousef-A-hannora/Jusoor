@@ -122,6 +122,10 @@ class ScorerLeadInput(BaseModel):
     identity_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     tier: LeadTier | None = None
     field_sources: dict[str, str] = Field(default_factory=dict)
+    estimated_scale: Literal["micro_sme", "sme", "mid_enterprise"] | None = None
+    promoted_from_silver: bool = False
+    previous_score: int | None = None
+    previous_band: Band | None = None
 
     @classmethod
     def from_matched_lead(cls, lead: MatchedLead) -> ScorerLeadInput:
@@ -404,6 +408,38 @@ class CounterfactualHint(BaseModel):
     actionable_changes: list[str] = Field(default_factory=list)
 
 
+class SignalLiftItem(BaseModel):
+    """Exact contribution of one verified buying signal to the lead's score."""
+
+    signal_type: str
+    observed_date: str | None = None
+    recency_weight: float
+    points: float
+    quote: str
+    source_url: str
+
+
+class PromotionXAI(BaseModel):
+    """Explainability metadata for Silver+, Silver->Gold promoted, and signal-promoted leads."""
+
+    xai_track: Literal["gold", "silver_plus", "promoted_gold", "signal_promoted"]
+    lead_tier: Literal["gold", "silver_plus"]
+    estimated_scale: Literal["micro_sme", "sme", "mid_enterprise"] | None = None
+    score_cap: int = 100
+    cap_applied: bool = False
+    promoted_from_silver: bool = False
+    previous_tier: Literal["silver_plus"] | None = None
+    previous_score: int | None = None
+    previous_band: Band | None = None
+    score_delta: int | None = None
+    promotion_summary: str = ""
+    signal_boost_points: float = 0.0
+    score_without_signals: int | None = None
+    band_without_signals: Band | None = None
+    band_lifted_by_signals: bool = False
+    verified_signals: list[SignalLiftItem] = Field(default_factory=list)
+
+
 class XAIExplanation(BaseModel):
     """Intrinsic Glass-Box Explainable AI audit object for one scored lead."""
 
@@ -419,6 +455,7 @@ class XAIExplanation(BaseModel):
     missing_evidence: list[str] = Field(default_factory=list)
     dropped_unverified_claims: int = 0
     weight_profile_version: str = "v1.0-default"
+    promotion: PromotionXAI | None = None
 
 
 class ScoredLead(BaseModel):

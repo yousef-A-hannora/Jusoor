@@ -517,31 +517,207 @@ def main() -> None:
         ]
 
     # Note: adapted_a4 has country="Egypt" (full country name!) and domain="pharma-x.com" (not biznews.example.com)
-    searcher = LiveSignalSearcher(fetcher=mock_fetch, min_interval_seconds=0.0, max_queries_per_lead=2)
-    hits_async = run(searcher.search_lead_async(adapted_a4))
-    first_calls = len(searched_queries)
-    hits_cached = run(searcher.search_lead_async(adapted_a4))
-    check(
-        len(hits_async) == 1 and hits_async[0].signal_type == "expansion" and hits_async[0].observed_date == "2026-11-10",
-        "async LiveSignalSearcher matches full country name 'Egypt' via two-key verification",
-    )
-    check(len(searched_queries) == first_calls and len(hits_cached) == 1, "async LiveSignalSearcher caches repeated queries")
+    from shared import llm as _llm
+    from agents.scorer.live_search import matches_company, search_company_signals
+    from agents.scorer.signals import map_signal_type
+    from agents.scorer.service import scorer_input as _svc_scorer_input
 
-    # Verify enable_live_search skips competitors via pre-screening
-    searched_queries.clear()
-    shortlist_searcher = LiveSignalSearcher(fetcher=mock_fetch, min_interval_seconds=0.0, max_queries_per_lead=1)
-    ls_agent = NeedScorerAgent(api_key="", live_searcher=shortlist_searcher, live_search_top_k=5, reference_date=REF_DATE)
-    _ = run(ls_agent.score(natpack, [a4_payload, competitor_lead], use_llm=False, enable_live_search=True))
-    check(
-        len(searched_queries) == 1 and "Pharma X" in searched_queries[0] and "Rival Pack" not in searched_queries[0],
-        "enable_live_search pre-screens out competitors before querying SearXNG",
-    )
+    _orig_llm_avail, _orig_ask_json = _llm.available, _llm.ask_json
+
+    async def _mock_confirm_first(system, data, model=None, max_tokens=900):
+        out = []
+        for r in data["results"]:
+            if "Pharma X announces new production line" in r["title"]:
+                out.append({
+                    "id": r["id"],
+                    "same_company": True, "confidence": 0.9,
+                    "is_event": True,
+                    "type": "expansion",
+                    "date": "2026-11-10",
+                    "quote": "Pharma X announces new production line in Cairo",
+                })
+        return {"results": out}
+
+    _llm.available = lambda: True
+    _llm.ask_json = _mock_confirm_first
+    try:
+        searcher = LiveSignalSearcher(
+            fetcher=mock_fetch, min_interval_seconds=0.0, max_queries_per_lead=2, reference_date=REF_DATE
+        )
+        hits_async = run(searcher.search_lead_async(adapted_a4))
+        first_calls = len(searched_queries)
+        hits_cached = run(searcher.search_lead_async(adapted_a4))
+        check(
+            len(hits_async) == 1 and hits_async[0].signal_type == "expansion" and hits_async[0].observed_date == "2026-11-10",
+            "async LiveSignalSearcher matches full country name 'Egypt' via two-key verification + LLM confirm",
+        )
+        check(len(searched_queries) == first_calls and len(hits_cached) == 1, "async LiveSignalSearcher caches repeated queries")
+
+        # Verify enable_live_search skips competitors via pre-screening
+        searched_queries.clear()
+        shortlist_searcher = LiveSignalSearcher(
+            fetcher=mock_fetch, min_interval_seconds=0.0, max_queries_per_lead=1, reference_date=REF_DATE
+        )
+        ls_agent = NeedScorerAgent(api_key="", live_searcher=shortlist_searcher, live_search_top_k=5, reference_date=REF_DATE)
+        _ = run(ls_agent.score(natpack, [a4_payload, competitor_lead], use_llm=False, enable_live_search=True))
+        check(
+            len(searched_queries) == 1 and "Pharma X" in searched_queries[0] and "Rival Pack" not in searched_queries[0],
+            "enable_live_search pre-screens out competitors before querying SearXNG",
+        )
+
+        # 7b. Buying-signal updates 1-3: table rows, Palm Egypt, undated/2014 decay, bad LLM/quote, SearXNG down
+        print("\n-- 7b. signal quality gates (updates 1-3)")
+        check(
+            map_signal_type("", "opens a new factory") == "expansion"
+            and map_signal_type("", "wins tender") == "tender"
+            and map_signal_type("", "engineering services") == "news"
+            and map_signal_type("", "production capacity of 500 tons") == "news"
+            and map_signal_type("", "smoking is forbidden") == "news"
+            and map_signal_type("", "trade and investment company") == "news",
+            "whole-word map_signal_type passes all 6 update-3 table rows",
+        )
+
+        table_cases = [
+            ("opens a new factory", "expansion"),
+            ("wins tender", "tender"),
+            ("engineering services", None),
+            ("production capacity of 500 tons", None),
+            ("smoking is forbidden", None),
+            ("trade and investment company", None),
+        ]
+        case_lead = ScorerLeadInput(
+            company_id="c_acme", company_name="Acme Packaging", country="EG", city="Cairo", domain="acmepack.eg"
+        )
+        for phrase, expected_type in table_cases:
+            def _fetch_case(q, _p=phrase):
+                return [{
+                    "title": f"Acme Packaging {_p} in Cairo",
+                    "content": f"Report: Acme Packaging {_p} in Egypt.",
+                    "url": "https://news.example.com/case",
+                    "publishedDate": "2026-11-01",
+                }]
+
+            async def _llm_case(system, data, model=None, max_tokens=900, _exp=expected_type, _p=phrase):
+                if _exp is None:
+                    return {"results": [{"id": r["id"], "same_company": True, "confidence": 0.9, "is_event": False, "type": None, "date": None, "quote": ""} for r in data["results"]]}
+                return {"results": [{"id": r["id"], "same_company": True, "confidence": 0.9, "is_event": True, "type": _exp, "date": "2026-11-01", "quote": _p} for r in data["results"]]}
+
+            _llm.ask_json = _llm_case
+            got, ok = run(search_company_signals(case_lead, fetcher=_fetch_case, max_queries=1, reference_date=REF_DATE))
+            if expected_type is None:
+                check(ok and got == [], f"table row '{phrase}' -> not a signal")
+            else:
+                check(ok and len(got) == 1 and got[0].signal_type == expected_type, f"table row '{phrase}' -> {expected_type}")
+
+        # Palm Egypt false positive vs true positive vs own domain
+        palm_lead = ScorerLeadInput(
+            company_id="c_palm", company_name="Palm Egypt", country="EG", city="Cairo", domain="palmegypt.com"
+        )
+        check(
+            not matches_company(palm_lead, {"title": "New palm oil factory to open in Egypt", "content": "Industry news.", "url": "https://news.example.com/palm-oil"}),
+            "Palm Egypt rejects 'New palm oil factory to open in Egypt'",
+        )
+        check(
+            matches_company(palm_lead, {"title": "Palm Egypt opens a new factory in Cairo", "content": "Expansion announced.", "url": "https://news.example.com/palm-egypt"}),
+            "Palm Egypt accepts 'Palm Egypt opens a new factory in Cairo'",
+        )
+        check(
+            matches_company(palm_lead, {"title": "Press release", "content": "New line.", "url": "https://www.palmegypt.com/news/1"}),
+            "Palm Egypt accepts its own official domain",
+        )
+
+        # Undated signal does not get full points; 2014 signal gives 0 timing points and no false why_now
+        from datetime import datetime, timezone
+        svc_in = _svc_scorer_input(
+            {
+                "company_id": 99, "company_name": "Delta Pack", "country": "EG", "city": "Cairo",
+                "industry": "Food & Beverage", "description": "Manufactures juice and milk bottles in Egypt.",
+                "phone": "+20221112222", "email": "info@deltapack.eg", "website": "https://deltapack.eg",
+                "domain": "deltapack.eg", "address": "Cairo", "head_count": "100-200",
+            },
+            ["https://deltapack.eg/about"],
+            [
+                {
+                    "signal_id": 1, "signal_type": "expansion", "evidence": "Opened a factory (date unknown)",
+                    "evidence_url": "https://news.example.com/undated", "source": "live_search",
+                    "published_date": None, "collected_at": datetime(2026, 12, 28, tzinfo=timezone.utc),
+                },
+            ],
+        )
+        check(svc_in.evidence[0].observed_date is None, "scorer_input passes None when published_date is missing")
+        d_undated = recency_decay(None, reference_date=REF_DATE)
+        d_2014 = recency_decay("2014-05-01", reference_date=REF_DATE)
+        check(abs(d_undated - 0.3) < 1e-6 and d_2014 == 0.0, f"undated decay=0.3 ({d_undated}) and 2014 decay=0.0 ({d_2014})")
+
+        old_2014_sig = EvidenceRecord(
+            evidence_id="sig_2014", signal_type="expansion", claim="Opened factory in 2014",
+            source_url="https://news.example.com/2014", snippet="Opened factory in 2014",
+            observed_date="2014-05-01", source_name="live_search", trust_weight=0.85,
+        )
+        old_agent = NeedScorerAgent(
+            api_key="",
+            signal_provider=InMemorySignalProvider(signals_by_key={"d:domty.org|EG": [old_2014_sig]}),
+            reference_date=REF_DATE,
+        )
+        old_resp = run(old_agent.score(natpack, [m_lead], use_llm=False))
+        check(
+            old_resp.leads[0].breakdown.timing == 0.0 and "2014" not in old_resp.leads[0].why_now,
+            "signal from 2014 gives 0 timing points and no false why_now",
+        )
+
+        # Hallucinated quote, future date, >24m date, and unusable LLM answer -> refused (no word-match fallback)
+        def _fetch_factory(q):
+            return [{
+                "title": "Acme Packaging opens a new factory in Cairo",
+                "content": "Expansion announced in Egypt.",
+                "url": "https://news.example.com/acme-factory",
+                "publishedDate": "2026-11-01",
+            }]
+
+        async def _llm_bad_quote(system, data, model=None, max_tokens=900):
+            return {"results": [{"id": 1, "same_company": True, "confidence": 0.9, "is_event": True, "type": "expansion", "date": "2026-11-01", "quote": "completely invented quote"}]}
+
+        _llm.ask_json = _llm_bad_quote
+        bad_q, ok_q = run(search_company_signals(case_lead, fetcher=_fetch_factory, max_queries=1, reference_date=REF_DATE))
+        check(ok_q and bad_q == [], "quote not present in text is refused")
+
+        async def _llm_future_date(system, data, model=None, max_tokens=900):
+            return {"results": [{"id": 1, "same_company": True, "confidence": 0.9, "is_event": True, "type": "expansion", "date": "2027-06-01", "quote": "opens a new factory"}]}
+
+        _llm.ask_json = _llm_future_date
+        fut_s, ok_f = run(search_company_signals(case_lead, fetcher=_fetch_factory, max_queries=1, reference_date=REF_DATE))
+        check(ok_f and fut_s == [], "future-dated signal is refused")
+
+        async def _llm_stale_date(system, data, model=None, max_tokens=900):
+            return {"results": [{"id": 1, "same_company": True, "confidence": 0.9, "is_event": True, "type": "expansion", "date": "2024-01-01", "quote": "opens a new factory"}]}
+
+        _llm.ask_json = _llm_stale_date
+        stale_s, ok_s = run(search_company_signals(case_lead, fetcher=_fetch_factory, max_queries=1, reference_date=REF_DATE))
+        check(ok_s and stale_s == [], "signal older than 24 months is refused")
+
+        async def _llm_unusable(system, data, model=None, max_tokens=900):
+            raise ValueError("the LLM gave no JSON")
+
+        _llm.ask_json = _llm_unusable
+        bad_s, ok_bad = run(search_company_signals(case_lead, fetcher=_fetch_factory, max_queries=1, reference_date=REF_DATE))
+        check(not ok_bad and bad_s == [], "unusable LLM answer gives no signal (never falls back to word matching)")
+
+        async def _llm_wrong_shape(system, data, model=None, max_tokens=900):
+            return {"oops": "not a list"}
+
+        _llm.ask_json = _llm_wrong_shape
+        shape_s, ok_shape = run(search_company_signals(case_lead, fetcher=_fetch_factory, max_queries=1, reference_date=REF_DATE))
+        check(not ok_shape and shape_s == [], "wrong JSON shape gives no signal (never falls back to word matching)")
+    finally:
+        _llm.available, _llm.ask_json = _orig_llm_avail, _orig_ask_json
 
     def broken_fetch(query: str):
         raise ConnectionError("SearXNG offline")
 
     down_searcher = LiveSignalSearcher(fetcher=broken_fetch, min_interval_seconds=0.0)
     check(run(down_searcher.search_lead_async(adapted_a4)) == [], "async LiveSignalSearcher degrades cleanly when SearXNG is down")
+    down_res, down_ok = run(search_company_signals(adapted_a4, fetcher=broken_fetch, max_queries=1, reference_date=REF_DATE))
+    check(not down_ok and down_res == [], "search_company_signals returns ([], False) when SearXNG is down")
 
     # 8. Batched concurrent LLM execution & PII scrubbing on LLM outputs (mocked AsyncOpenAI)
     print("\n-- 8. batched concurrent LLM path & LLM output PII scrubbing")
@@ -1107,6 +1283,185 @@ def main() -> None:
             not live_searcher._unavailable,
             f"live SearXNG responded over async HTTP JSON API at {searxng_url}",
         )
+
+    # 10. Scale-adaptive Silver+ qualification & Silver / Promoted / Signal XAI
+    print("\n-- 10. Silver+ scale estimator, essentials gate & promotion/signal XAI")
+    from agents.scorer import (
+        SilverXAIEngine,
+        estimate_company_scale,
+        qualifies_silver_plus,
+        silver_weight_profile,
+    )
+
+    ent_co = {
+        "company_name": "Nile Industrial Group S.A.E",
+        "country": "EG",
+        "city": "Cairo",
+        "industry": "Plastics & Packaging",
+        "phone": "+20223334444",
+        "email": "info@nilegroup.com.eg",
+        "website": "https://nilegroup.com.eg",
+        "domain": "nilegroup.com.eg",
+        "industry_source": "page",
+    }
+    sme_co = {
+        "company_name": "Alexandria Cartons Co",
+        "country": "EG",
+        "city": "Alexandria",
+        "industry": "Plastics & Packaging",
+        "phone": "+2034445555",
+        "email": "sales@alexcartons.eg",
+    }
+    micro_co = {
+        "company_name": "مصنع الطوب بركس اند بلوكس",
+        "country": "EG",
+        "city": "Giza",
+        "industry": "Business and Professional Services > Factory",
+        "phone": "+201001234567",
+    }
+    social_co = {
+        "company_name": "Local Packaging Shop",
+        "country": "EG",
+        "city": "Cairo",
+        "industry": "Plastics & Packaging",
+        "phone": "+201001234568",
+        "domain": "facebook.com",
+        "website": "https://www.facebook.com/localpack",
+    }
+    b2c_co = {
+        "company_name": "Pizza House",
+        "country": "EG",
+        "city": "Cairo",
+        "industry": "restaurant",
+        "phone": "+20223335555",
+        "email": "info@pizzahouse.eg",
+        "website": "https://pizzahouse.eg",
+        "domain": "pizzahouse.eg",
+    }
+
+    s_ent, _ = estimate_company_scale(ent_co, source_count=2, sources={"dalileg_com", "web_discovery"})
+    s_sme, _ = estimate_company_scale(sme_co, source_count=1, sources={"dalileg_com"})
+    s_micro, _ = estimate_company_scale(micro_co, source_count=1, sources={"overture_places"})
+    s_social, _ = estimate_company_scale(social_co, source_count=1, sources={"overture_places"})
+    check(
+        s_ent == "mid_enterprise" and s_sme == "sme" and s_micro == "micro_sme" and s_social == "micro_sme",
+        f"proxy scale estimator classifies accurately (ent={s_ent}, sme={s_sme}, micro={s_micro}, social={s_social})",
+    )
+
+    ok_micro_sme, _, _ = qualifies_silver_plus(micro_co, client_scale_tier="sme", target_terms={"factory"})
+    ok_micro_ent, _, _ = qualifies_silver_plus(micro_co, client_scale_tier="enterprise", target_terms={"factory"})
+    ok_micro_mid, _, _ = qualifies_silver_plus(micro_co, client_scale_tier="mid_market", target_terms={"factory"})
+    ok_b2c_pkg, _, _ = qualifies_silver_plus(b2c_co, client_scale_tier="sme", target_terms={"packaging", "plastics"})
+    ok_b2c_kit, _, _ = qualifies_silver_plus(b2c_co, client_scale_tier="sme", target_terms={"restaurant", "kitchen"})
+    check(
+        ok_micro_sme and not ok_micro_ent and not ok_micro_mid,
+        "phone-only micro_sme factory allowed ONLY for sme clients",
+    )
+    check(
+        not ok_b2c_pkg and ok_b2c_kit,
+        "B2C restaurant blocked for packaging client but allowed when client targets restaurants",
+    )
+
+    # SilverXAIEngine cap at 69, dual invariants, micro_sme phone reachability fairness
+    silver_lead = ScorerLeadInput(
+        company_id="sil_1",
+        company_name="Delta Food & Dairy Group",
+        country="EG",
+        city="Cairo",
+        industry="Food & Beverage",
+        phone="+20225556666",
+        email="info@deltafood.eg",
+        website="https://deltafood.eg",
+        domain="deltafood.eg",
+        source_urls=["https://deltafood.eg/", "https://dir.example.eg/delta"],
+        tier="silver",
+        estimated_scale="mid_enterprise",
+    )
+    sil_agent = NeedScorerAgent(
+        api_key="",
+        signal_provider=InMemorySignalProvider(signals_by_key={"sil_1": [fresh_sig, tender_sig]}),
+        reference_date=REF_DATE,
+    )
+    sil_resp = run(sil_agent.score(natpack, [silver_lead], use_llm=False))
+    sil_scored = sil_resp.leads[0]
+    check(
+        sil_scored.need_score <= 69
+        and sil_scored.band != "hot"
+        and sil_scored.xai.promotion is not None
+        and sil_scored.xai.promotion.xai_track == "silver_plus"
+        and sil_scored.xai.promotion.score_cap == 69,
+        f"Silver+ lead capped at 69 and never HOT (score={sil_scored.need_score}, band={sil_scored.band})",
+    )
+    check(
+        math.isclose(
+            sum(c.shap_delta for c in sil_scored.xai.feature_contributions),
+            sil_scored.xai.raw_score - sil_scored.xai.base_score,
+            abs_tol=1e-2,
+        )
+        and math.isclose(
+            sil_scored.breakdown.product_fit + sil_scored.breakdown.timing + sil_scored.breakdown.size
+            + sil_scored.breakdown.reachability + sil_scored.breakdown.confidence + sil_scored.breakdown.negative,
+            sil_scored.xai.raw_score,
+            abs_tol=0.05,
+        ),
+        "SilverXAIEngine satisfies exact dual Glass-Box additivity & Shapley invariants",
+    )
+
+    micro_lead = ScorerLeadInput(
+        company_id="sil_micro",
+        company_name="مصنع عبوات بلاستيك",
+        country="EG",
+        city="Giza",
+        industry="Food & Beverage",
+        phone="+201001234567",
+        source_urls=["https://dir.example.eg/micro"],
+        tier="silver",
+        estimated_scale="micro_sme",
+    )
+    micro_resp = run(NeedScorerAgent(api_key="", reference_date=REF_DATE).score(natpack, [micro_lead], use_llm=False))
+    check(
+        micro_resp.leads and micro_resp.leads[0].breakdown.reachability == 13.0,
+        f"micro_sme phone-only Silver+ gets 13/15 reachability without website/email penalty ({micro_resp.leads[0].breakdown.reachability})",
+    )
+
+    # Promoted Silver -> Gold XAI
+    promoted_lead = m_lead_copy = adapted_a3.model_copy(deep=True)
+    promoted_lead.promoted_from_silver = True
+    promoted_lead.previous_score = 52
+    promoted_lead.previous_band = "warm"
+    promoted_lead.estimated_scale = "mid_enterprise"
+    prom_resp = run(NeedScorerAgent(api_key="", reference_date=REF_DATE).score(natpack, [promoted_lead], use_llm=False))
+    prom_xai = prom_resp.leads[0].xai.promotion
+    check(
+        prom_xai is not None
+        and prom_xai.xai_track == "promoted_gold"
+        and prom_xai.promoted_from_silver is True
+        and prom_xai.previous_score == 52
+        and prom_xai.score_delta == prom_resp.leads[0].need_score - 52
+        and "69" in prom_xai.promotion_summary,
+        f"promoted_gold XAI tracks before/after delta ({prom_xai.previous_score} -> {prom_resp.leads[0].need_score})",
+    )
+
+    # Signal-promoted Gold XAI
+    sig_gold = adapted_a4.model_copy(deep=True)
+    sig_gold_resp = run(
+        NeedScorerAgent(
+            api_key="",
+            signal_provider=InMemorySignalProvider(signals_by_key={sig_gold.company_id: [fresh_sig, tender_sig]}),
+            reference_date=REF_DATE,
+        ).score(natpack, [sig_gold], use_llm=False)
+    )
+    sg_lead = sig_gold_resp.leads[0]
+    sg_promo = sg_lead.xai.promotion
+    check(
+        sg_promo is not None
+        and sg_promo.xai_track == "signal_promoted"
+        and sg_promo.signal_boost_points > 0
+        and sg_promo.score_without_signals is not None
+        and sg_promo.score_without_signals < sg_lead.need_score
+        and len(sg_promo.verified_signals) >= 1,
+        f"signal_promoted XAI records lift ({sg_promo.score_without_signals} -> {sg_lead.need_score}, +{sg_promo.signal_boost_points} pts)",
+    )
 
     print("\n" + ("all scorer checks passed" if not FAIL else f"{len(FAIL)} FAILED:\n  " + "\n  ".join(FAIL)))
     sys.exit(1 if FAIL else 0)

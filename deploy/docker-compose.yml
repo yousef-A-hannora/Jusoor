@@ -20,6 +20,11 @@ x-env: &env
   PROFILE_MODEL: ${PROFILE_MODEL:-openrouter/free}
   LEADS_MODEL: ${LEADS_MODEL:-openrouter/free}
   EMBED_API_KEY: ${EMBED_API_KEY:-}
+  DEFAULT_OUTPUT_LANGUAGE: ${DEFAULT_OUTPUT_LANGUAGE:-ar}
+  COMPLIANCE_API_KEY: ${COMPLIANCE_API_KEY:-}
+  ODOO_SECRET_KEY: ${ODOO_SECRET_KEY:-}
+  ODOO_ALLOW_HTTP: ${ODOO_ALLOW_HTTP:-0}
+  DEMO_TRUST_PROXY: ${DEMO_TRUST_PROXY:-0}
 
 services:
   postgres:
@@ -49,7 +54,10 @@ services:
   # ---- the client's side: talks through the queue ----
   api:
     <<: *service
-    environment: {<<: *env, LEADS_DB_PATH: "postgresql://jusoor:${POSTGRES_PASSWORD}@postgres:5432/jusoor"}
+    environment:
+      <<: *env
+      LEADS_DB_PATH: "postgresql://jusoor:${POSTGRES_PASSWORD}@postgres:5432/jusoor"
+      JUSOOR_AUTO_WORKERS: "0"
     command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
     ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
 
@@ -60,7 +68,14 @@ services:
 
   scorer:
     <<: *service
-    environment: *env
+    environment:
+      <<: *env
+      JUSOOR_SEARXNG_URL: "http://searxng:8080"
+      SIGNAL_CHECK_MODEL: ${SIGNAL_CHECK_MODEL:-google/gemini-2.5-flash-lite}
+      SIGNAL_CHECK_FALLBACK_MODEL: ${SIGNAL_CHECK_FALLBACK_MODEL-openai/gpt-4.1-mini}
+      SIGNAL_CHECK_MIN_CONFIDENCE: ${SIGNAL_CHECK_MIN_CONFIDENCE:-0.70}
+      SIGNAL_LEADS: ${SIGNAL_LEADS:-0}
+      SIGNAL_LIVE_FALLBACK: ${SIGNAL_LIVE_FALLBACK:-0}
     command: ["agents.scorer.service"]
 
   # ---- the database's side: 24/7, knows nothing about clients ----
@@ -83,6 +98,20 @@ services:
     <<: *service
     environment: *env
     command: ["agents.embedder.service"]
+
+  signal-collector:
+    <<: *service
+    environment:
+      <<: *env
+      JUSOOR_SEARXNG_URL: http://searxng:8080
+      SIGNAL_CHECK_MODEL: ${SIGNAL_CHECK_MODEL:-google/gemini-2.5-flash-lite}
+      SIGNAL_CHECK_FALLBACK_MODEL: ${SIGNAL_CHECK_FALLBACK_MODEL-openai/gpt-4.1-mini}
+      SIGNAL_CHECK_MIN_CONFIDENCE: ${SIGNAL_CHECK_MIN_CONFIDENCE:-0.70}
+      SIGNAL_CHECK_BATCH_SIZE: ${SIGNAL_CHECK_BATCH_SIZE:-8}
+      SIGNALS_TRIAL: ${SIGNALS_TRIAL:-200}
+      JUSOOR_SIGNALS_APPROVED: ${JUSOOR_SIGNALS_APPROVED:-0}
+      SIGNAL_COLLECTOR_SLOTS: ${SIGNAL_COLLECTOR_SLOTS:-4}
+    command: ["agents.signal_collector.service"]
 
   searxng:                                        # the collector's discovery only
     image: searxng/searxng:latest

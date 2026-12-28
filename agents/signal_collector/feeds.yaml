@@ -1,0 +1,241 @@
+# Declarative registry of public Track A feeds for Jusoor's 24/7 signal-collector.
+# Every source respects robots.txt, per-host >=2s delay, and meta.blocked_sites (never bypassed).
+feeds:
+  # --- News, Exchange Disclosures & Trade Press ---
+  - name: zawya_mena_rss
+    kind: rss_news
+    country: MENA
+    default_signal_type: expansion
+    url: https://www.zawya.com/en/rss
+    cadence_minutes: 60
+    enabled: true
+
+  - name: arab_news_business_rss
+    kind: rss_news
+    country: SA
+    default_signal_type: expansion
+    url: https://www.arabnews.com/rss.xml
+    cadence_minutes: 60
+    enabled: true
+
+  - name: daily_news_egypt_rss
+    kind: rss_news
+    country: EG
+    default_signal_type: expansion
+    url: https://dailynewsegypt.com/feed/
+    cadence_minutes: 60
+    enabled: true
+
+  - name: food_business_mea_rss
+    kind: rss_news
+    country: MENA
+    default_signal_type: expansion
+    url: https://www.foodbusinessmea.com/feed/
+    cadence_minutes: 120
+    enabled: true
+
+  - name: enterpriseam_egypt_rss
+    kind: rss_news
+    country: EG
+    default_signal_type: expansion
+    url: https://enterpriseam.com/egypt/feed/
+    cadence_minutes: 120
+    enabled: true
+
+  - name: amwalalghad_rss
+    kind: rss_news
+    country: EG
+    default_signal_type: expansion
+    url: https://amwalalghad.com/feed/
+    cadence_minutes: 120
+    enabled: true
+
+  - name: foodtodayeg_ar_sitemap
+    kind: rss_news
+    country: EG
+    default_signal_type: expansion
+    url: https://www.foodtodayeg.com/sitemap.xml
+    cadence_minutes: 240
+    enabled: true
+
+  - name: argaam_en_rss
+    kind: rss_news
+    country: SA
+    default_signal_type: listed_company
+    url: https://www.argaam.com/en/rss
+    cadence_minutes: 120
+    enabled: false
+
+  # --- OEM / Equipment Supplier Press Rooms (early capex signals) ---
+  - name: jbt_marel_news_sitemap
+    kind: rss_news
+    country: MENA
+    default_signal_type: expansion
+    url: https://jbtmarel.com/sitemap_index.xml
+    cadence_minutes: 720
+    enabled: true
+
+  - name: tetrapak_news_sitemap
+    kind: rss_news
+    country: MENA
+    default_signal_type: expansion
+    url: https://www.tetrapak.com/sitemap.xml
+    cadence_minutes: 720
+    enabled: false
+
+  # --- Phase 2: Dedicated B2B Industrial Jobs (JSON-LD & public job boards; WAF/rate-limited kept disabled until verified) ---
+  - name: wuzzuf_egypt_jobs
+    kind: jobs
+    country: EG
+    default_signal_type: hiring
+    url: https://wuzzuf.net/search/jobs/?q=procurement+OR+production+OR+packaging
+    cadence_minutes: 360
+    enabled: false  # enable after confirming live robots/WAF access
+
+  - name: bayt_mena_jobs
+    kind: jobs
+    country: MENA
+    default_signal_type: hiring
+    url: https://www.bayt.com/en/rss/jobs/
+    cadence_minutes: 360
+    enabled: false  # enable after confirming live robots/WAF access
+
+  - name: naukrigulf_gcc_jobs
+    kind: jobs
+    country: SA
+    default_signal_type: hiring
+    url: https://www.naukrigulf.com/sitemap.xml
+    cadence_minutes: 720
+    enabled: false
+
+  - name: tanqeeb_mena_jobs
+    kind: jobs
+    country: MENA
+    default_signal_type: hiring
+    url: https://www.tanqeeb.com/sitemap.xml
+    cadence_minutes: 720
+    enabled: false
+
+  - name: bawabatjobs_eg_jobs
+    kind: jobs
+    country: EG
+    default_signal_type: hiring
+    url: https://www.bawabatjobs.com/feed/
+    cadence_minutes: 720
+    enabled: false
+
+  # --- Phase 2: Public Tenders & Procurement Awards ---
+  - name: zawya_tenders_rss
+    kind: tenders
+    country: MENA
+    default_signal_type: tender
+    url: https://www.zawya.com/en/tenders/rss
+    cadence_minutes: 240
+    enabled: false  # verify live RSS path before enabling
+
+  - name: etimad_sa_tenders
+    kind: tenders
+    country: SA
+    default_signal_type: tender
+    url: https://tenders.etimad.sa/Tender/AllTendersForVisitor
+    cadence_minutes: 360
+    enabled: false  # JS/WAF-sensitive portal; never bypass
+
+  - name: etenders_eg_tenders
+    kind: tenders
+    country: EG
+    default_signal_type: tender
+    url: https://etenders.gov.eg/
+    cadence_minutes: 360
+    enabled: false  # login/WAF-sensitive portal; never bypass
+
+  - name: capt_kw_tenders
+    kind: tenders
+    country: KW
+    default_signal_type: tender
+    url: https://capt.gov.kw/en/tenders/
+    cadence_minutes: 720
+    enabled: false
+
+  # --- Phase 2: Seasonal Trade-Show Exhibitor Catalogues ---
+  - name: gulfood_exhibitors
+    kind: exhibitions
+    country: AE
+    event_name: Gulfood
+    default_signal_type: trade_show
+    url: https://www.gulfood.com/exhibitors
+    cadence_minutes: 1440
+    enabled: false  # seasonal; enable ahead of show dates
+
+  - name: saudi_food_show_exhibitors
+    kind: exhibitions
+    country: SA
+    event_name: The Saudi Food Show
+    default_signal_type: trade_show
+    url: https://www.thesaudifoodshow.com/exhibitors
+    cadence_minutes: 1440
+    enabled: false
+
+  - name: food_africa_exhibitors
+    kind: exhibitions
+    country: EG
+    event_name: Food Africa
+    default_signal_type: trade_show
+    url: https://www.foodafrica-expo.com/exhibitors/
+    cadence_minutes: 1440
+    enabled: false
+
+  - name: plastex_eg_exhibitors
+    kind: exhibitions
+    country: EG
+    event_name: Plastex
+    default_signal_type: trade_show
+    url: https://www.plastex-expo.com/exhibitors
+    cadence_minutes: 1440
+    enabled: false
+
+  - name: big5_mena_exhibitors
+    kind: exhibitions
+    country: AE
+    event_name: Big 5 Global
+    default_signal_type: trade_show
+    url: https://www.big5global.com/exhibitors/
+    cadence_minutes: 1440
+    enabled: false
+
+  - name: arab_health_exhibitors
+    kind: exhibitions
+    country: AE
+    event_name: Arab Health
+    default_signal_type: trade_show
+    url: https://www.arabhealthonline.com/en/exhibitors.html
+    cadence_minutes: 1440
+    enabled: false
+
+  # --- Phase 2: Public Regulatory Bulletins (SFDA, NFSA, EDA) ---
+  - name: sfda_sa_news
+    kind: regulation
+    country: SA
+    regulator_name: SFDA
+    default_signal_type: regulation
+    url: https://www.sfda.gov.sa/en/news
+    cadence_minutes: 720
+    enabled: false  # verify live robots/WAF before enabling
+
+  - name: nfsa_eg_news
+    kind: regulation
+    country: EG
+    regulator_name: NFSA
+    default_signal_type: regulation
+    url: https://www.nfsa.gov.eg/
+    cadence_minutes: 720
+    enabled: false
+
+  - name: eda_eg_news
+    kind: regulation
+    country: EG
+    regulator_name: EDA
+    default_signal_type: regulation
+    url: https://www.edaegypt.gov.eg/
+    cadence_minutes: 720
+    enabled: false

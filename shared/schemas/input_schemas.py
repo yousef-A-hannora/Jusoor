@@ -19,6 +19,10 @@ class CompanyInput(BaseModel):
 
     products_services: list[str] = Field(default_factory=list)
 
+    excluded_domains: list[str] = Field(default_factory=list)
+
+    excluded_competitors: list[str] = Field(default_factory=list)
+
     @model_validator(mode="after")
     def validate_input(self):
         has_website = bool(self.website_url and self.website_url.strip())

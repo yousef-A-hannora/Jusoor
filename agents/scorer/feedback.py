@@ -136,7 +136,7 @@ class PostgresFeedbackStore:
                 self._conn = None
                 self._ready = False
 
-    def record(self, outcome: LeadOutcome) -> bool:
+    def record(self, outcome: LeadOutcome, *, user_id: str | None = None) -> bool:
         if not self.is_ready or self._conn is None:
             return False
         try:
@@ -145,11 +145,12 @@ class PostgresFeedbackStore:
                     return False
                 self._conn.execute(
                     """
-                    INSERT INTO analytics.scorer_outcomes (company_key, sector, outcome, reason, feature_vector, recorded_at)
-                    VALUES (%s, %s, %s, %s, %s::jsonb, %s)
+                    INSERT INTO analytics.scorer_outcomes (company_key, user_id, sector, outcome, reason, feature_vector, recorded_at)
+                    VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s)
                     """,
                     (
                         outcome.company_id,
+                        user_id,
                         outcome.sector,
                         outcome.outcome,
                         outcome.reason,
@@ -162,31 +163,63 @@ class PostgresFeedbackStore:
             logger.warning("Failed to insert scorer outcome into Postgres (%s).", type(exc).__name__)
             return False
 
-    def load(self, sector: str | None = None) -> list[LeadOutcome]:
+    def load(
+        self,
+        sector: str | None = None,
+        *,
+        user_id: str | None = None,
+        min_client_samples: int = 10,
+    ) -> list[LeadOutcome]:
+        min_client_samples = max(1, int(min_client_samples))
         if not self.is_ready or self._conn is None:
             return []
         try:
             with self._lock:
                 if self._conn is None:
                     return []
-                if sector is None:
-                    rows = self._conn.execute(
-                        """
-                        SELECT company_key, sector, outcome, reason, feature_vector, recorded_at
-                        FROM analytics.scorer_outcomes
-                        ORDER BY recorded_at ASC
-                        """
-                    ).fetchall()
-                else:
-                    rows = self._conn.execute(
-                        """
-                        SELECT company_key, sector, outcome, reason, feature_vector, recorded_at
-                        FROM analytics.scorer_outcomes
-                        WHERE sector = %s
-                        ORDER BY recorded_at ASC
-                        """,
-                        (sector,),
-                    ).fetchall()
+                rows = []
+                if user_id is not None:
+                    if sector is None:
+                        client_rows = self._conn.execute(
+                            """
+                            SELECT company_key, sector, outcome, reason, feature_vector, recorded_at
+                            FROM analytics.scorer_outcomes
+                            WHERE user_id = %s
+                            ORDER BY recorded_at ASC
+                            """,
+                            (user_id,),
+                        ).fetchall()
+                    else:
+                        client_rows = self._conn.execute(
+                            """
+                            SELECT company_key, sector, outcome, reason, feature_vector, recorded_at
+                            FROM analytics.scorer_outcomes
+                            WHERE user_id = %s AND sector = %s
+                            ORDER BY recorded_at ASC
+                            """,
+                            (user_id, sector),
+                        ).fetchall()
+                    if len(client_rows) >= min_client_samples:
+                        rows = client_rows
+                if not rows:
+                    if sector is None:
+                        rows = self._conn.execute(
+                            """
+                            SELECT company_key, sector, outcome, reason, feature_vector, recorded_at
+                            FROM analytics.scorer_outcomes
+                            ORDER BY recorded_at ASC
+                            """
+                        ).fetchall()
+                    else:
+                        rows = self._conn.execute(
+                            """
+                            SELECT company_key, sector, outcome, reason, feature_vector, recorded_at
+                            FROM analytics.scorer_outcomes
+                            WHERE sector = %s
+                            ORDER BY recorded_at ASC
+                            """,
+                            (sector,),
+                        ).fetchall()
         except Exception as exc:
             logger.warning("Failed to load scorer outcomes from Postgres (%s).", type(exc).__name__)
             return []

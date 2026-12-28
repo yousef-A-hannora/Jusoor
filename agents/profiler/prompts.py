@@ -115,5 +115,16 @@ IMPORTANT RULES:
     Use null for unknown nullable fields and empty lists
     for unknown collections.
 
+19. OUTPUT LANGUAGE (DEFAULT ARABIC):
+    Respect `output_language` in the payload (default `"ar"`).
+    When `output_language` is `"ar"`, write ALL human-readable descriptive
+    fields in clear, natural B2B Arabic (MSA):
+    - `primary_domain`, `secondary_domains`
+    - `offerings[].name`, `offerings[].description`, `offerings[].category`
+    - `stated_customers`, `target_buyer_segments`, `geography_served`, `size_signals`, `gaps`
+    Keep enum fields (`business_model`, `offerings[].kind`) strictly in English
+    as defined by the schema, and keep `company_name` as the official name
+    (Arabic if known/used, else official name).
+
 Return ONLY a valid JSON object matching the supplied schema.
 """

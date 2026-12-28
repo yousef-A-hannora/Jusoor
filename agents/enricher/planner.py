@@ -11,6 +11,7 @@ import os
 from shared import llm, mq
 from shared.config import use_collector
 from shared.db.duckdb_repository import normalize_country_codes
+from shared.tickets import OPT_OUT_FILTER
 
 use_collector()
 from harness.collector.pipeline import enricher_approved  # noqa: E402
@@ -28,7 +29,8 @@ CONSUMER = (r"restaurant|cafe|café|coffee|dining|\ybar\y|juice|bakery|dessert|i
 FREE = """NOT EXISTS (SELECT 1 FROM core.enrichment_state e WHERE e.company_id = c.company_id
                       AND (e.next_try_at IS NULL OR e.next_try_at > now()))
           AND NOT EXISTS (SELECT 1 FROM work.jobs j WHERE j.kind = 'enrich' AND j.key = c.company_id::text
-                          AND j.state IN ('queued', 'running'))"""
+                          AND j.state IN ('queued', 'running'))
+          """ + OPT_OUT_FILTER
 ONLY_INDUSTRY = ("c.data_level = 'bronze' AND (c.phone IS NOT NULL OR c.email IS NOT NULL)"
                  " AND c.description IS NOT NULL AND c.industry IS NULL")
 GROUPS = [
@@ -41,7 +43,8 @@ GROUPS = [
 def pick(conn, where, limit, **params):
     return [row["company_id"] for row in conn.execute(
         "SELECT c.company_id FROM core.companies c WHERE " + where + " AND " + FREE
-        + " ORDER BY c.company_id LIMIT %(limit)s", {"consumer": CONSUMER, "limit": limit, **params}).fetchall()]
+        + " ORDER BY CASE c.country WHEN 'AE' THEN 0 WHEN 'KW' THEN 1 WHEN 'SA' THEN 2 WHEN 'EG' THEN 3 ELSE 4 END,"
+        + " c.company_id LIMIT %(limit)s", {"consumer": CONSUMER, "limit": limit, **params}).fetchall()]
 
 
 def demand(conn, limit):

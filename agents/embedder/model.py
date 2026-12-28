@@ -24,9 +24,11 @@ COUNTRIES = {"EG": "Egypt", "SA": "Saudi Arabia", "AE": "UAE", "KW": "Kuwait"}
 
 def company_text(company):
     """Name, category, description and place: what a company does and where. Contact data does not help a search."""
-    category = (company["industry"] or "").split("=")[-1].replace("_", " ").replace(" > ", ", ")
-    place = ", ".join(x for x in (company["city"], COUNTRIES.get(company["country"])) if x)
-    return f"{company['company_name']}. Category: {category}. {company['description'][:900]} Location: {place}."
+    category = (company.get("industry") or "").split("=")[-1].replace("_", " ").replace(" > ", ", ")
+    place = ", ".join(x for x in (company.get("city"), COUNTRIES.get(company.get("country"))) if x)
+    name = company.get("company_name") or ""
+    desc = (company.get("description") or "")[:900]
+    return f"{name}. Category: {category}. {desc} Location: {place}."
 
 
 @lru_cache
@@ -36,9 +38,12 @@ def client():
 
 
 def embed(texts, model_id):
+    if not texts:
+        return []
+    cli = client()
     batches = [texts[i:i + BATCH] for i in range(0, len(texts), BATCH)]
     with ThreadPoolExecutor(PARALLEL) as pool:
-        answers = list(pool.map(lambda batch: client().embeddings.create(model=model_id, input=batch).data, batches))
+        answers = list(pool.map(lambda batch: cli.embeddings.create(model=model_id, input=batch).data, batches))
     return [item.embedding for answer in answers for item in sorted(answer, key=lambda x: x.index)]
 
 

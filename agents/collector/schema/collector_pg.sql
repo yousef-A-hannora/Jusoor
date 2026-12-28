@@ -233,8 +233,11 @@ CREATE SCHEMA IF NOT EXISTS work;
 
 CREATE TABLE IF NOT EXISTS work.jobs (
     job_id       BIGSERIAL PRIMARY KEY,
-    kind         TEXT NOT NULL CHECK (kind IN ('profile', 'match', 'score', 'enrich', 'embed', 'follow_up')),
-    key          TEXT NOT NULL,                  -- ticket_id, lead_id or company_id: never the data itself
+    kind         TEXT NOT NULL CHECK (kind IN (
+        'profile', 'match', 'score', 'enrich', 'embed', 'follow_up',
+        'signal_feed', 'signal_company'
+    )),
+    key          TEXT NOT NULL,                  -- ticket_id, lead_id, company_id or feed_name: never the data itself
     priority     INTEGER NOT NULL DEFAULT 5,     -- lower first
     rank         INTEGER NOT NULL DEFAULT 0,     -- the best lead of every client before the second of any
     state        TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'running', 'done', 'failed')),
