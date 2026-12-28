@@ -241,6 +241,7 @@ Spec: [`agents/enricher/PLAN.md`](agents/enricher/PLAN.md)
   known (10), minus up to 40 for a competitor, a closed company or a consumer shop. Bands: hot (75+), warm (50 to 74), later.
 - **Every point is explained:** Python computes the score, never the LLM. Each lead keeps its breakdown, a "why now" line,
   what to lead with, the risks and what would raise its score. A reason without a source link is dropped.
+- A ticket gets 100 matches (`target_leads`) and the best 50 are scored (`SCORE_LEADS`). The rest are listed without a score.
 - The LLM reads the first `SCORER_LLM_LEADS` leads of a ticket (50; 0 = never), two calls per lead. The rules score the rest.
 - Client feedback (`POST /leads/{id}/feedback`) is kept with the breakdown in `analytics.scorer_outcomes`;
   [`feedback.py`](agents/scorer/feedback.py) can fit new weights from it.
@@ -466,7 +467,7 @@ leads, best first, with the reasons).
 `POST /input/{user_id}` is gone: it stopped the server to ask questions in the terminal. A ticket does the same through the API.
 
 Environment variables: `OPENROUTER_API_KEY`, `PROFILE_MODEL`, `LEADS_MODEL`, `LEADS_DB_PATH`,
-`SCRAPLING_INTERNAL_REQUESTS` (0 or 1), `JUSOOR_PG_DSN`, `SCORER_MODEL`, `SCORER_SLOTS`, `SCORER_LLM_LEADS`, `ENRICHER_SLOTS`,
+`SCRAPLING_INTERNAL_REQUESTS` (0 or 1), `JUSOOR_PG_DSN`, `SCORER_MODEL`, `SCORER_SLOTS`, `SCORE_LEADS`, `SCORER_LLM_LEADS`, `ENRICHER_SLOTS`,
 `ENRICHER_TRIAL`, `JUSOOR_ENRICHER_APPROVED`, `EMBED_API_KEY`, `EMBED_API_URL`, `EMBED_MODEL`. `LEADS_DB_PATH` is a `.duckdb` file, or the collector's
 Postgres (`postgresql://...`) to give the API the same live data as the workflow. Keys live only in `.env`, which git ignores.
 

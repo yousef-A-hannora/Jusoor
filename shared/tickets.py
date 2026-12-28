@@ -1,10 +1,13 @@
 """Tickets in the database: opened by the API, moved forward by the services. Every function takes a connection."""
 
+import os
+
 from psycopg.types.json import Jsonb
 
 from shared import mq
 
 WATCH_DAYS = 90        # how long new gold companies are added to a finished ticket
+TARGET_LEADS = 100     # companies the identifier finds for a ticket
 
 
 class TicketError(ValueError):
@@ -12,7 +15,7 @@ class TicketError(ValueError):
 
 
 # ---------- the client's side ----------
-def create(conn, user_id, company_input, target_leads=1000):
+def create(conn, user_id, company_input, target_leads=TARGET_LEADS):
     with conn.transaction():
         ticket = conn.execute(
             "INSERT INTO app.tickets (user_id, input, target_leads) VALUES (%s, %s, %s) RETURNING ticket_id",
@@ -35,6 +38,7 @@ def get(conn, ticket_id, user_id):
     ticket["leads"] = conn.execute(
         """SELECT count(*) AS total, count(*) FILTER (WHERE state = 'scored') AS scored,
                   count(*) FILTER (WHERE state = 'failed') AS failed,
+                  count(*) FILTER (WHERE state = 'to_score') AS waiting,
                   count(*) FILTER (WHERE NOT first_batch) AS added_later
            FROM app.ticket_leads WHERE ticket_id = %s""", (ticket_id,)).fetchone()
     return ticket
@@ -150,18 +154,23 @@ def fail(conn, ticket_id, error):
 
 
 def add_leads(conn, ticket_id, rows, first_batch):
-    """rows: [(company_id, rank, fit_score, explanation)]. Puts one score job per new lead; returns how many."""
-    added = []
+    """rows: [(company_id, rank, fit_score, explanation)]; returns how many are new. Puts one score job per lead: of the
+    first batch only the best SCORE_LEADS (default 50), the rest stay 'matched' and are shown without a score."""
+    to_score = int(os.environ.get("SCORE_LEADS") or 50)
+    added, jobs = 0, []
     for company_id, rank, fit_score, explanation in rows:
+        state = "to_score" if rank <= to_score or not first_batch else "matched"
         row = conn.execute(
-            """INSERT INTO app.ticket_leads (ticket_id, company_id, rank, fit_score, explanation, first_batch)
-               VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (ticket_id, company_id) DO NOTHING RETURNING lead_id""",
-            (ticket_id, company_id, rank, fit_score, explanation, first_batch)).fetchone()
+            """INSERT INTO app.ticket_leads (ticket_id, company_id, rank, fit_score, explanation, first_batch, state)
+               VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (ticket_id, company_id) DO NOTHING RETURNING lead_id""",
+            (ticket_id, company_id, rank, fit_score, explanation, first_batch, state)).fetchone()
         if row:
-            added.append((row["lead_id"], rank))
+            added += 1
+            if state == "to_score":
+                jobs.append((row["lead_id"], rank))
     # a client who is waiting comes before leads added to a finished ticket
-    mq.put_many(conn, "score", added, priority=2 if first_batch else 4)
-    return len(added)
+    mq.put_many(conn, "score", jobs, priority=2 if first_batch else 4)
+    return added
 
 
 def close_if_done(conn, ticket_id):

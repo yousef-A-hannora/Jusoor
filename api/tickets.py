@@ -44,7 +44,7 @@ class Account(BaseModel):
 
 class NewTicket(BaseModel):
     company: CompanyInput
-    target_leads: int = Field(default=1000, ge=1, le=1000)
+    target_leads: int = Field(default=tickets.TARGET_LEADS, ge=1, le=1000)
 
 
 class Feedback(BaseModel):

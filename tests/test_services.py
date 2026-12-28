@@ -307,6 +307,18 @@ asyncio.run(drain(one_scorer))
 check(sorted(asked) == [False] * 5 + [True] * 2, "the LLM reads only the first SCORER_LLM_LEADS leads")
 llm.available = real[0]
 
+os.environ["SCORE_LEADS"] = "3"
+short = tickets.create(conn, user, CompanyInput(company_description=BRIEF))
+work()
+asyncio.run(scorers())
+view = tickets.get(conn, short, user)
+check(view["target_leads"] == 100 and view["leads"]["total"] == 7 and view["leads"]["scored"] == 3
+      and view["leads"]["waiting"] == 0 and view["status"] == "done", "only the best SCORE_LEADS matches are scored, then the ticket is done")
+check({x["rank"] for x in tickets.leads(conn, short, user)} == {1, 2, 3} and len(tickets.matches(conn, short, user)) == 7,
+      "the scored ones are the identifier's best; the others stay in the matches")
+del os.environ["SCORE_LEADS"]
+tickets.cancel(conn, short, user)
+
 print("\n-- questions, cancel, failures")
 unclear = tickets.create(conn, user, CompanyInput(company_description="hello, we are a nice team"), 10)
 work()

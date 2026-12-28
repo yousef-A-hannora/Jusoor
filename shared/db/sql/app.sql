@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS app.tickets (
     input         JSONB NOT NULL,                -- what the client sent: CompanyInput
     session       JSONB,                         -- profiler session, open questions and the client's answers
     search_plan   JSONB,                         -- segments, keywords, countries: used again by follow_up
-    target_leads  INTEGER NOT NULL DEFAULT 1000 CHECK (target_leads BETWEEN 1 AND 1000),
+    target_leads  INTEGER NOT NULL DEFAULT 100 CHECK (target_leads BETWEEN 1 AND 1000),
     error         TEXT,
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
     finished_at   TIMESTAMPTZ,
@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS app.ticket_leads (
     rank         INTEGER NOT NULL,               -- the identifier's order
     fit_score    REAL NOT NULL CHECK (fit_score BETWEEN 0 AND 1),
     explanation  TEXT,
-    state        TEXT NOT NULL DEFAULT 'to_score' CHECK (state IN ('to_score', 'scored', 'failed')),
+    state        TEXT NOT NULL DEFAULT 'to_score',  -- its values: ticket_leads_state_check below
     first_batch  BOOLEAN NOT NULL,               -- false: became gold after the first result
     need_score   INTEGER CHECK (need_score BETWEEN 0 AND 100),
     band         TEXT CHECK (band IN ('hot', 'warm', 'later')),
@@ -59,6 +59,10 @@ CREATE TABLE IF NOT EXISTS app.ticket_leads (
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (ticket_id, company_id)
 );
+-- 'matched': found by the identifier, below the leads that get a score. Set again here for databases made before it.
+ALTER TABLE app.ticket_leads DROP CONSTRAINT IF EXISTS ticket_leads_state_check;
+ALTER TABLE app.ticket_leads ADD CONSTRAINT ticket_leads_state_check
+    CHECK (state IN ('matched', 'to_score', 'scored', 'failed'));
 
 CREATE TABLE IF NOT EXISTS app.lead_feedback (
     lead_id     BIGINT NOT NULL REFERENCES app.ticket_leads (lead_id),
