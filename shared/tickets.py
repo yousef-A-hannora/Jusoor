@@ -88,7 +88,11 @@ def leads(conn, ticket_id, user_id, only_new=False, limit=100, offset=0):
                    WHERE s.company_key = c.company_key AND s.source_url <> '') AS source_urls,
                   (SELECT coalesce(jsonb_agg(jsonb_build_object('full_name', d.full_name, 'job_title', d.job_title,
                           'email', d.email, 'phone', d.phone, 'source_url', d.source_url)), '[]')
-                   FROM core.decision_makers d WHERE d.company_key = c.company_key) AS decision_makers
+                   FROM core.decision_makers d WHERE d.company_key = c.company_key) AS decision_makers,
+                  (SELECT jsonb_build_object('state', o.state, 'outcome', o.outcome, 'error', o.error)
+                   FROM app.odoo_leads o JOIN app.odoo_connections k ON k.user_id = o.user_id AND k.url = o.url
+                   WHERE o.user_id = t.user_id AND o.company_id = l.company_id
+                   ORDER BY o.state = 'sent' DESC, o.state = 'queued' DESC LIMIT 1) AS odoo
            FROM app.ticket_leads l JOIN app.tickets t USING (ticket_id) JOIN core.companies c USING (company_id)
            WHERE l.ticket_id = %s AND t.user_id = %s AND l.state = 'scored' AND (NOT %s OR NOT l.first_batch)
            ORDER BY l.need_score DESC, l.rank LIMIT %s OFFSET %s""",

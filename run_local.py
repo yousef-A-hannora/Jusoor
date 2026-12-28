@@ -1,4 +1,5 @@
-"""python run_local.py : the website, the API, the ticket worker, the scorer and the embedder in one process, for a local try.
+"""python run_local.py : the website, the API, the ticket worker, the scorer, the embedder and the Odoo sender in one process,
+for a local try.
 
 Needs Postgres from deploy/docker-compose.yml. Open http://localhost:8000"""
 
@@ -13,6 +14,7 @@ load_dotenv()
 
 from agents.embedder import service as embedder  # noqa: E402
 from agents.scorer import service as scorer  # noqa: E402
+from integrations.odoo import service as odoo  # noqa: E402
 from workflow import ticket_worker  # noqa: E402  (reads the environment)
 
 
@@ -20,7 +22,7 @@ async def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     server = uvicorn.Server(uvicorn.Config("api.main:app", host=os.environ.get("HOST", "127.0.0.1"), port=8000))
     tasks = [asyncio.create_task(ticket_worker.make_service().run()), asyncio.create_task(scorer.main()),
-             asyncio.create_task(embedder.main())]
+             asyncio.create_task(embedder.main()), asyncio.create_task(odoo.main())]
     await server.serve()
     for task in tasks:
         task.cancel()

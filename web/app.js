@@ -51,7 +51,7 @@ function showEmpty(title, text) {
 const bar = document.querySelector("[data-app]");
 if (bar) {
   if (!localStorage.token) logOut();
-  const pages = { "chat.html": "Chat", "profile.html": "Business profile", "leads.html": "Matches", "candidates.html": "Final candidates" };
+  const pages = { "chat.html": "Chat", "profile.html": "Business profile", "leads.html": "Matches", "candidates.html": "Final candidates", "odoo.html": "Odoo" };
   const links = Object.entries(pages).map(([page, name]) =>
     `<a href="${page}" ${location.pathname.endsWith(page) ? 'class="here" aria-current="page"' : ""}>${name}</a>`);
   bar.innerHTML = `<div class="wrap"><a class="logo" href="/">Jusoor<span>.</span></a>

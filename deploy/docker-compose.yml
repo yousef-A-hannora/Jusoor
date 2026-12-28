@@ -49,7 +49,7 @@ services:
   # ---- the client's side: talks through the queue ----
   api:
     <<: *service
-    environment: {<<: *env, LEADS_DB_PATH: "postgresql://jusoor:${POSTGRES_PASSWORD}@postgres:5432/jusoor"}
+    environment: {<<: *env, LEADS_DB_PATH: "postgresql://jusoor:${POSTGRES_PASSWORD}@postgres:5432/jusoor", CRM_SECRET_KEY: "${CRM_SECRET_KEY:-}"}
     command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
     ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
 
@@ -57,6 +57,11 @@ services:
     <<: *service
     environment: *env
     command: ["workflow.ticket_worker"]
+
+  odoo:                                           # sends scored leads to the clients' own Odoo CRM
+    <<: *service
+    environment: {<<: *env, CRM_SECRET_KEY: "${CRM_SECRET_KEY:-}"}
+    command: ["integrations.odoo.service"]
 
   scorer:
     <<: *service

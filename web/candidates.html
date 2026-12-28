@@ -36,9 +36,34 @@
       <div class="contact">
         ${c.phone ? `<a href="tel:${safe(c.phone)}">${safe(c.phone)}</a>` : ""}
         ${c.email ? `<a href="mailto:${safe(c.email)}">${safe(c.email)}</a>` : ""}
-        ${link(c.website, "Website")}</div>
+        ${link(c.website, "Website")}
+        ${odooState(c)}</div>
     </article>`;
   }
+
+  const ODOO = { queued: "Waiting for Odoo", sent: "In your Odoo", failed: "Odoo refused it" };
+
+  function odooState(c) {
+    if (c.odoo && c.odoo.state !== "failed") return `<span class="badge on">${ODOO[c.odoo.state]}</span>`;
+    return `${c.odoo ? `<span class="badge" title="${safe(c.odoo.error)}">${ODOO.failed}</span>` : ""}
+      <button class="button quiet small" data-lead="${safe(c.lead_id)}">Send to Odoo</button>`;
+  }
+
+  async function sendToOdoo(button, leadIds) {
+    button.disabled = true;
+    try {
+      const { queued } = await post("/odoo/leads", { ticket_id: ticket.ticket_id, lead_ids: leadIds });
+      button.textContent = leadIds ? (queued ? "Sent to the queue" : "Already in Odoo") : `${queued} sent to the queue`;
+    } catch (problem) {
+      if (problem.message.startsWith("Connect")) location.href = "odoo.html";
+      button.textContent = problem.message;
+    }
+  }
+
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-lead]");
+    if (button) sendToOdoo(button, [Number(button.dataset.lead)]);
+  });
 
   async function more() {
     const { leads } = await api(`/tickets/${ticket.ticket_id}/leads?limit=${PAGE}&offset=${shown}`);
@@ -53,11 +78,12 @@
     if (!ticket.leads.scored) return showEmpty("No scores yet", "We score your matches one by one. Come back in a moment.");
     const left = ticket.leads.waiting;
     document.querySelector("#content").innerHTML = `
-      <div class="page-head"><h1>Final candidates</h1></div>
+      <div class="page-head"><h1>Final candidates</h1> <button class="button small" id="all">Send all to Odoo</button></div>
       <p class="lead">Your best matches, the ones that need you most first.${left ? ` ${left} are still being scored: refresh to see them.` : ""}</p>
       <div id="list" style="margin-top:30px"></div>
       <button class="button quiet" id="more" hidden>Show more</button>`;
     document.querySelector("#more").onclick = more;
+    document.querySelector("#all").onclick = (event) => sendToOdoo(event.target, null);
     more();
   })();
 </script>
