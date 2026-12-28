@@ -97,7 +97,8 @@ services:
     restart: unless-stopped
     environment:
       SEARXNG_SECRET: ${SEARXNG_SECRET:?set SEARXNG_SECRET in deploy/.env}
-    volumes: ["../agents/collector/deploy/searxng:/etc/searxng"]
+      FORCE_OWNERSHIP: "false"                    # else it takes the file from git, and a deploy cannot update it
+    volumes: ["../agents/collector/deploy/searxng:/etc/searxng:ro"]
     ports: ["127.0.0.1:8888:8080"]
     mem_limit: 300m
 

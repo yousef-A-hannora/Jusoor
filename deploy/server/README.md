@@ -1,0 +1,48 @@
+# The Jusoor server
+
+Everything runs with [`deploy/docker-compose.yml`](../docker-compose.yml) in `/srv/jusoor`. Only SSH is open to the internet.
+
+| File | What it does |
+|---|---|
+| [`deploy.sh`](deploy.sh) | puts one commit of `main` live; when the website does not answer, the last version comes back |
+| [`backup.sh`](backup.sh) | every day: database and settings, encrypted, to Oracle Object Storage; the last 14 days are kept |
+| [`restore.sh`](restore.sh) | lists the backups, tests one, or brings one back |
+
+## Open the website
+
+It listens only inside the server. From your computer:
+
+```bash
+ssh -i <private key> -L 8080:127.0.0.1:8000 ubuntu@<server>
+```
+
+Then open http://localhost:8080.
+
+## Tests and deploy
+
+[`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) runs the tests on every push. A push to `main` that passes them goes live.
+It needs these secrets in the GitHub environment `production`:
+
+| Secret | Value |
+|---|---|
+| `SERVER_HOST` | the server's address |
+| `SERVER_SSH_KEY` | the private deploy key; on the server it can only run `deploy.sh` |
+| `SERVER_KNOWN_HOSTS` | the output of `ssh-keyscan -t ed25519 <server>` |
+
+## Start again on a new server
+
+You need two things that are **not** on the server: access to the Oracle account, and the two backup passwords. Without the
+passwords nobody can read the backups. Keep them in a password manager.
+
+1. Install Docker, rclone and git. Clone this repository to `/srv/jusoor`.
+2. In Oracle: My profile > Customer secret keys, make a new key. Then `rclone config`:
+   - an `s3` remote named `oracle`: provider `Other`, the key, region `me-riyadh-1`, `no_check_bucket = true`,
+     endpoint `https://<namespace>.compat.objectstorage.me-riyadh-1.oraclecloud.com`
+   - a `crypt` remote named `jusoor-backup` on `oracle:jusoor-backups` with the two passwords
+3. List the backups with `deploy/server/restore.sh`, then get the settings of the newest one:
+   ```bash
+   rclone copy jusoor-backup:daily/<backup>/config.tar.gz . && tar -xzf config.tar.gz
+   ```
+4. `docker compose -f deploy/docker-compose.yml build && docker compose -f deploy/docker-compose.yml up -d postgres`
+5. `deploy/server/restore.sh <backup> --replace`
+6. `crontab -e` and add the line of `backup.sh` again (it is in `crontab.txt` of the backup).
