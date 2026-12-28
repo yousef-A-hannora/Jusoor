@@ -94,7 +94,7 @@ def read_outcomes(odoo, ids):
     """{odoo_id: outcome} of the closed ones."""
     if odoo.version is None:
         odoo.connect()
-    fields = OUTCOME_FIELDS if odoo.version >= 18 else OUTCOME_FIELDS[:2]
+    fields = OUTCOME_FIELDS if odoo.version >= 19 else OUTCOME_FIELDS[:2]       # won_status is new in 19
     out = {}
     for i in range(0, len(ids), 200):
         for record in odoo.search_read("crm.lead", [["id", "in", ids[i:i + 200]]], fields, 200, context={"active_test": False}):

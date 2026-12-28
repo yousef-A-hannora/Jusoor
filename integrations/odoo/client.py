@@ -92,6 +92,8 @@ class Odoo:
             detail = data["error"].get("data") or {}
             name = detail.get("name", "")
             message = readable(detail.get("message") or data["error"].get("message"))
+            if "database" in message and "does not exist" in message:
+                raise OdooError("This Odoo has no database with this name.")
             raise OdooError(message, retry="OperationalError" in name or "Serialization" in name)
         return data.get("result")
 
@@ -133,8 +135,10 @@ class Odoo:
                                 retry=status in (409, 503) or "Serialization" in name)
             return data
         options = {**named, **({"context": context} if context else {})}
-        return self._rpc("object", "execute_kw", self.database, self.uid, self.key, model, method,
-                         [ids] if ids is not None else [], options)
+        args = [ids] if ids is not None else []
+        if method == "create":                       # Odoo 18 and before take the values of `create` only by position
+            args = [options.pop("vals_list")]
+        return self._rpc("object", "execute_kw", self.database, self.uid, self.key, model, method, args, options)
 
     def search_read(self, model, domain, fields, limit=80, context=None):
         return self.call(model, "search_read", domain=domain, fields=fields, limit=limit, context=context)

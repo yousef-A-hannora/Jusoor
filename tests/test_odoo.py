@@ -51,7 +51,9 @@ class FakeOdoo(BaseHTTPRequestHandler):
         table = cls.tags if model == "crm.tag" else cls.records
         if method == "create":
             new = max(table, default=0) + 1
-            table[new] = {"id": new, "active": True, "probability": 10.0, "won_status": "pending", **named["vals_list"][0]}
+            table[new] = {"id": new, "active": True, "probability": 10.0, **named["vals_list"][0]}
+            if cls.version >= 19:
+                table[new]["won_status"] = "pending"
             return [new]
         out = list(table.values())
         for field, op, value in named["domain"]:
@@ -85,7 +87,12 @@ class FakeOdoo(BaseHTTPRequestHandler):
         if params["method"] == "authenticate":
             return self.reply({"result": 2 if params["args"][2] == KEY else False})
         _, uid, key, model, method, args, named = params["args"]
-        assert uid == 2 and key == KEY and args == []
+        assert uid == 2 and key == KEY
+        if method == "create":                       # as the real Odoo 18: by position only
+            assert "vals_list" not in named
+            named = {"vals_list": args[0]}
+        else:
+            assert args == []
         self.reply({"result": self.run(model, method, named)})
 
 
