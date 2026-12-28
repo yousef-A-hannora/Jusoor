@@ -295,6 +295,25 @@ the LLM profiler and LLM lead scoring.
 
 ---
 
+## Leads in the client's own Odoo
+
+A client connects their Odoo once on the page **Odoo** of the website, with its address, database, login and an API key. Nothing
+is installed in Odoo. Code: [`integrations/odoo/`](integrations/odoo), service `python -m integrations.odoo.service`.
+
+- **Sent:** each scored lead becomes an opportunity in the pipeline of the user whose key it is: company, phone, email, website,
+  address, stars from the band, the tag "Jusoor", and notes with the score, the reasons and their sources.
+- **Which ones:** one lead, or all of a ticket with a score of at least 30 (competitors and other kinds of company are below it),
+  or every new lead by itself from a score the client chooses.
+- **Never twice:** a lead is looked up by its reference before it is created, and a company found by two tickets is sent once.
+- **Back to Jusoor:** won and lost are read every 15 minutes and kept as feedback for the scorer.
+- **Safe:** the key is encrypted with `CRM_SECRET_KEY`; the address must be public https; redirects are refused; Odoo's paid lead
+  enrichment is switched off for these leads, so they cost the client no credits.
+
+Tested on real Odoo 18 and 19 servers with an ordinary salesperson's rights ([`tests/live_odoo.py`](tests/live_odoo.py)). Odoo 19 uses
+its JSON-2 API; older versions JSON-RPC. Odoo Online opens its API only on some plans: check the client's plan first.
+
+---
+
 ## Repository layout
 
 One folder per agent. The agents exchange the schemas in `shared/schemas/` and the jobs in the queue. The enricher also
@@ -329,6 +348,7 @@ Jusoor/
 │   ├── feedback.py           too few leads: new sites for the collector
 │   ├── report.py             summary.md
 │   └── samples/
+├── integrations/odoo/        leads to the client's Odoo, won and lost back
 ├── api/                      FastAPI: main.py, tickets.py, auth.py, routes.py
 ├── web/                      the website: plain HTML pages, one style.css, one app.js
 ├── run_local.py              website, API, ticket worker, scorer and embedder in one process
@@ -436,6 +456,7 @@ python -m workflow.ticket_worker
 python -m agents.scorer.service         # as many as needed
 python -m agents.enricher.service
 python -m agents.embedder.service
+python -m integrations.odoo.service     # needs CRM_SECRET_KEY
 ```
 
 **Collector database only** (agent 1):
@@ -477,6 +498,8 @@ leads, best first, with the reasons).
 | `GET /tickets/{id}/leads` | scored leads, best first (`only_new`, `limit`, `offset`) |
 | `POST /tickets/{id}/cancel` | stop a ticket |
 | `POST /leads/{id}/feedback` | contacted, replied, meeting, quote, deal, not_interested |
+| `GET`, `PUT`, `PATCH`, `DELETE /odoo` | the client's Odoo connection (the API key is never returned) |
+| `POST /odoo/leads` | send leads of a ticket to it: `{"ticket_id": ..., "lead_ids": [...]}`, without `lead_ids` all with a score of 30 or more |
 | `GET /health/live`, `GET /leads/stats` | liveness; companies per level |
 | `POST /leads/match` | gold leads for a `CompanyProfile`, without a ticket |
 
@@ -503,6 +526,10 @@ python -m tests.test_workflow --live
 # the scorer and the mapping tables (no database)
 python -m tests.test_scorer
 python -m tests.test_mapping
+python -m tests.test_checker            # with JUSOOR_TEST_PG_DSN also the database part
+python -m tests.test_odoo               # the same
+python -m tests.test_enricher_engine    # needs JUSOOR_TEST_PG_DSN
+python -m pytest -q tests/test_enricher.py tests/test_enricher_adaptive.py tests/test_enricher_budget.py tests/test_enricher_worker.py
 
 # agent 1 alone, from agents/collector/
 python -m tests.test_collector   # also: test_pipeline, test_dynamic_source, test_ingest, test_agent

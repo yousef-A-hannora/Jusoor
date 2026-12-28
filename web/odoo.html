@@ -14,7 +14,7 @@
   <p class="lead">Send your scored leads to your own Odoo, and follow them there with your team's calls, emails and pipeline.</p>
   <div class="card" id="state" style="margin:30px 0" hidden></div>
   <form class="card" style="max-width:560px">
-    <h2 id="title">Connect your Odoo</h2>
+    <h2 id="title" style="font-size:1.4rem">Connect your Odoo</h2>
     <label>Odoo address <input name="url" placeholder="https://your-company.odoo.com" required maxlength="300"></label>
     <label>Database name <input name="database" placeholder="your-company" required maxlength="100"></label>
     <label>Your Odoo login <input name="login" type="text" autocomplete="off" required maxlength="254"></label>
@@ -43,11 +43,11 @@
     form.login.value = connection.login;
     form.auto_send.checked = connection.auto_send;
     form.min_score.value = connection.min_score;
-    state.innerHTML = `<h2>Connected</h2>
+    state.innerHTML = `<h2 style="font-size:1.4rem">Connected</h2>
       <p dir="auto">${safe(connection.url)} · Odoo ${safe(connection.version)} · ${safe(connection.login)}</p>
       <p>${n.sent} sent, ${n.queued} waiting, ${n.failed} failed · ${n.won} won, ${n.lost} lost</p>
       ${connection.error ? `<p class="error" dir="auto">${safe(connection.error)}</p>` : ""}
-      <div class="actions"><button class="button quiet small" id="save">Save the sending choice</button>
+      <div class="actions"><button class="button quiet small" id="save">Save the two sending options below</button>
         <button class="button quiet small" id="refresh">Refresh</button>
         <button class="button quiet small" id="leave">Disconnect</button></div>`;
     document.querySelector("#save").onclick = () => run(() => api("/odoo", { method: "PATCH", body: JSON.stringify(

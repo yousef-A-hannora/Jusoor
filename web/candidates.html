@@ -44,7 +44,7 @@
   const ODOO = { queued: "Waiting for Odoo", sent: "In your Odoo", failed: "Odoo refused it" };
 
   function odooState(c) {
-    if (c.odoo && c.odoo.state !== "failed") return `<span class="badge on">${ODOO[c.odoo.state]}</span>`;
+    if (c.odoo && c.odoo.state !== "failed") return `<span class="badge on" style="display:inline-block; margin-top:6px">${ODOO[c.odoo.state]}</span>`;
     return `${c.odoo ? `<span class="badge" title="${safe(c.odoo.error)}">${ODOO.failed}</span>` : ""}
       <button class="button quiet small" data-lead="${safe(c.lead_id)}">Send to Odoo</button>`;
   }
