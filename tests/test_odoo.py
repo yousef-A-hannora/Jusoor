@@ -236,6 +236,13 @@ def test_database(dsn):
     assert status["leads"] == {"queued": 0, "sent": 2, "failed": 1, "won": 0, "lost": 0}, status
     assert len(FakeOdoo.records) == 2
 
+    # a competitor with score 0 is not sent with the others, only when the client chooses it
+    fourth, zero = ticket("ann@a.com", [(company("Rival"), 0)])
+    assert web.post("/odoo/leads", json={"ticket_id": str(fourth)}, headers=ann).json() == {"queued": 0}
+    assert web.post("/odoo/leads", json={"ticket_id": str(fourth), "lead_ids": zero}, headers=ann).json() == {"queued": 1}
+    asyncio.run(drain())
+    assert "Rival" in {r["name"] for r in FakeOdoo.records.values()}
+
     # won in Odoo -> feedback for the scorer, once
     alpha = next(r for r in FakeOdoo.records.values() if r["name"] == "Alpha")
     alpha.update(won_status="won", probability=100)
@@ -245,7 +252,7 @@ def test_database(dsn):
     assert [r["outcome"] for r in conn.execute("SELECT outcome FROM app.lead_feedback")] == ["deal"]
 
     # auto send: only from the lowest score up
-    third, _ = ticket("ann@a.com", [(company("Gamma"), 60), (company("Delta"), 20)])
+    third, small = ticket("ann@a.com", [(company("Gamma"), 60), (company("Delta"), 20)])
     assert web.patch("/odoo", json={"auto_send": True, "min_score": 50}, headers=ann).status_code == 200
     service.auto_send(conn)
     asyncio.run(drain())
@@ -254,7 +261,7 @@ def test_database(dsn):
 
     # Odoo down: the job waits, nothing is lost and nothing fails
     web.patch("/odoo", json={"auto_send": False}, headers=ann)
-    web.post("/odoo/leads", json={"ticket_id": str(third)}, headers=ann)
+    web.post("/odoo/leads", json={"ticket_id": str(third), "lead_ids": small}, headers=ann)
     FakeOdoo.fail_next = 503
     asyncio.run(drain())
     assert "Delta" not in {r["name"] for r in FakeOdoo.records.values()}

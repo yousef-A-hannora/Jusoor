@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS app.odoo_connections (
     secret      BYTEA NOT NULL,                  -- the API key, encrypted with CRM_SECRET_KEY
     version     INTEGER NOT NULL,
     auto_send   BOOLEAN NOT NULL DEFAULT false,  -- send every newly scored lead of at least min_score
-    min_score   INTEGER NOT NULL DEFAULT 50 CHECK (min_score BETWEEN 0 AND 100),
+    min_score   INTEGER NOT NULL DEFAULT 40 CHECK (min_score BETWEEN 0 AND 100),
     error       TEXT,                            -- the last problem, shown to the client
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     synced_at   TIMESTAMPTZ

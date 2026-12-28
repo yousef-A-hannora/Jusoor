@@ -78,7 +78,7 @@
     if (!ticket.leads.scored) return showEmpty("No scores yet", "We score your matches one by one. Come back in a moment.");
     const left = ticket.leads.waiting;
     document.querySelector("#content").innerHTML = `
-      <div class="page-head"><h1>Final candidates</h1> <button class="button small" id="all">Send all to Odoo</button></div>
+      <div class="page-head"><h1>Final candidates</h1> <button class="button small" id="all" title="Companies with a score of at least 30">Send the good ones to Odoo</button></div>
       <p class="lead">Your best matches, the ones that need you most first.${left ? ` ${left} are still being scored: refresh to see them.` : ""}</p>
       <div id="list" style="margin-top:30px"></div>
       <button class="button quiet" id="more" hidden>Show more</button>`;

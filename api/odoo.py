@@ -10,12 +10,13 @@ from integrations.odoo import store
 from integrations.odoo.client import Odoo, OdooError
 
 route = APIRouter(prefix="/odoo")
+WORTH_SENDING = 30         # below it, in the live runs of 2026-12-28: competitors and companies of another kind
 NOT_CONNECTED = HTTPException(status_code=409, detail="Connect your Odoo first")
 
 
 class Settings(BaseModel):
     auto_send: bool = False
-    min_score: int = Field(default=50, ge=0, le=100)
+    min_score: int = Field(default=40, ge=0, le=100)      # today no lead gets more than 70: there are no buying signals yet
 
 
 class Connection(Settings):
@@ -65,7 +66,8 @@ def disconnect(user_id=Depends(current_user), conn=Depends(database)):
 
 @route.post("/leads", status_code=202)
 def send(given: Leads, user_id=Depends(current_user), conn=Depends(database)):
-    """Another user's ticket or lead adds nothing. A lead that is already there is not sent again."""
+    """All the leads of a ticket that are worth sending, or exactly the chosen ones. Another user's ticket or lead adds nothing. A lead that is already there is not sent again."""
     if store.show(conn, user_id) is None:
         raise NOT_CONNECTED
-    return {"queued": store.queue(conn, user_id, given.ticket_id, given.lead_ids)}
+    return {"queued": store.queue(conn, user_id, given.ticket_id, given.lead_ids,
+                                  0 if given.lead_ids else WORTH_SENDING)}
