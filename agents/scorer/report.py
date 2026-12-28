@@ -143,6 +143,18 @@ def _esc(value: object) -> str:
     return html.escape("" if value is None else str(value), quote=True)
 
 
+def _safe_href(url: object) -> str | None:
+    from urllib.parse import urlparse
+
+    s = ("" if url is None else str(url)).strip()
+    if not s:
+        return None
+    parsed = urlparse(s)
+    if parsed.scheme.lower() in ("http", "https") and parsed.netloc:
+        return s
+    return None
+
+
 def render_html_report(response: ScorerResponse) -> str:
     """Render a self-contained HTML5 Glass-Box XAI dashboard (no external CDNs, RTL/LTR aware, XSS-safe)."""
     run = response.run
@@ -193,12 +205,20 @@ def render_html_report(response: ScorerResponse) -> str:
 
         reasons_html = ""
         if lead.reasons:
-            items = "".join(
-                f'<li><span class="chip">{_esc(r.category)}</span>'
-                + (f' <span class="muted">({_esc(r.date)})</span>' if r.date else "")
-                + f' {_esc(r.text)} — <a href="{_esc(r.source_url)}" target="_blank" rel="noopener noreferrer">source</a></li>'
-                for r in lead.reasons
-            )
+            reason_parts: list[str] = []
+            for r in lead.reasons:
+                href = _safe_href(r.source_url)
+                src_html = (
+                    f'<a href="{_esc(href)}" target="_blank" rel="noopener noreferrer">source</a>'
+                    if href
+                    else f'<span class="muted">({_esc(r.source_url)})</span>'
+                )
+                reason_parts.append(
+                    f'<li><span class="chip">{_esc(r.category)}</span>'
+                    + (f' <span class="muted">({_esc(r.date)})</span>' if r.date else "")
+                    + f' {_esc(r.text)} — {src_html}</li>'
+                )
+            items = "".join(reason_parts)
             reasons_html = f'<section><h4>{"الأدلة والمصادر الموثقة" if is_ar else "Verified Evidence &amp; Sources"}</h4><ul>{items}</ul></section>'
 
         cf_html = ""
@@ -222,7 +242,11 @@ def render_html_report(response: ScorerResponse) -> str:
         if lead.contact.email:
             contacts.append(f'<span class="chip mono">{_esc(lead.contact.email)}</span>')
         if lead.contact.website:
-            contacts.append(f'<a class="chip mono" href="{_esc(lead.contact.website)}" target="_blank" rel="noopener noreferrer">{_esc(lead.contact.website)}</a>')
+            ws_href = _safe_href(lead.contact.website)
+            if ws_href:
+                contacts.append(f'<a class="chip mono" href="{_esc(ws_href)}" target="_blank" rel="noopener noreferrer">{_esc(lead.contact.website)}</a>')
+            else:
+                contacts.append(f'<span class="chip mono">{_esc(lead.contact.website)}</span>')
         contact_line = " ".join(contacts) if contacts else '<span class="muted">—</span>'
 
         lead_cards.append(

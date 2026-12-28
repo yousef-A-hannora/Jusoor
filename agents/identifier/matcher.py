@@ -2,6 +2,7 @@ import asyncio
 from dataclasses import dataclass
 import json
 import logging
+import math
 import os
 import re
 from typing import Any
@@ -911,6 +912,8 @@ class LeadMatcherAgent:
     def _clamp_score(val: Any, default: float) -> float:
         try:
             num = float(val)
+            if not math.isfinite(num):
+                return default
             return round(max(0.0, min(1.0, num)), 3)
         except (TypeError, ValueError):
             return default

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import os
 import re
 import time
@@ -50,6 +51,7 @@ from agents.scorer.schemas import (
     SkippedLead,
 )
 from agents.scorer.signals import SignalProvider, map_signal_type
+from agents.scorer.silver_xai import SilverXAIEngine, attach_promotion_xai
 from agents.scorer.weights import WeightProfile
 from agents.scorer.xai_engine import (
     NegativeFlagAssessment,
@@ -70,6 +72,38 @@ _INACTIVE_MARKERS = (
 
 _MIN_IDENTITY_CONFIDENCE = 0.5
 _URL_IN_SIGNAL_RE = re.compile(r"https?://\S+")
+_WATCHLIST_REASON = "Explicitly listed on client competitor watchlist"
+
+
+def _match_competitor_watchlist(
+    lead: ScorerLeadInput,
+    excluded_domains: list[str] | None = None,
+    excluded_competitors: list[str] | None = None,
+) -> bool:
+    """Return True if lead matches the client's explicit competitor exclusion watchlist."""
+    if excluded_domains:
+        blocked_doms = {
+            d for raw in excluded_domains if (d := extract_domain(raw))
+        }
+        email_dom = (
+            extract_domain(lead.email.partition("@")[2])
+            if lead.email and "@" in lead.email
+            else None
+        )
+        lead_dom = extract_domain(lead.domain) or extract_domain(lead.website) or email_dom
+        if lead_dom and blocked_doms:
+            if lead_dom in blocked_doms or any(lead_dom.endswith("." + bd) for bd in blocked_doms):
+                return True
+    if excluded_competitors:
+        lead_name = fold_text(lead.company_name)
+        padded_lead = f" {lead_name} "
+        for raw_name in excluded_competitors:
+            target = fold_text(raw_name)
+            if not target:
+                continue
+            if lead_name == target or (len(target) >= 3 and f" {target} " in padded_lead):
+                return True
+    return False
 
 
 def _strip_json_fences(raw: str) -> str:
@@ -127,7 +161,9 @@ def _check_eligibility(
     has_desc = bool(lead.description and len(lead.description.strip()) >= 10)
     has_products = bool(lead.products)
     if not has_desc and not has_products:
-        return "missing_description_and_products"
+        is_silver_ok = lead.tier == "silver" and bool(lead.industry) and bool(lead.phone or lead.email)
+        if not is_silver_ok:
+            return "missing_description_and_products"
     return None
 
 
@@ -159,6 +195,16 @@ def _match_phrase_or_token(
     return hits
 
 
+def _safe_unit_float(val: Any, default: float) -> float:
+    try:
+        num = float(val)
+        if not math.isfinite(num):
+            return default
+        return max(0.0, min(1.0, num))
+    except (TypeError, ValueError):
+        return default
+
+
 def _parse_llm_fit_entry(data: dict[str, Any], base: ProductFitAssessment) -> ProductFitAssessment:
     neg = NegativeFlagAssessment(
         is_competitor=bool(data.get("is_competitor", base.negative.is_competitor)),
@@ -188,8 +234,8 @@ def _parse_llm_fit_entry(data: dict[str, Any], base: ProductFitAssessment) -> Pr
         else list(base.risks)
     )
     return ProductFitAssessment(
-        direct_offering_match=max(0.0, min(1.0, float(data.get("direct_offering_match", base.direct_offering_match)))),
-        segment_alignment=max(0.0, min(1.0, float(data.get("segment_alignment", base.segment_alignment)))),
+        direct_offering_match=_safe_unit_float(data.get("direct_offering_match"), base.direct_offering_match),
+        segment_alignment=_safe_unit_float(data.get("segment_alignment"), base.segment_alignment),
         matched_indicators=list(data.get("matched_indicators") or base.matched_indicators),
         evidence_ids=list(base.evidence_ids),
         candidate_reasons=[*llm_claims, *base.candidate_reasons],
@@ -328,6 +374,7 @@ class NeedScorerAgent:
         self.url_fetcher = url_fetcher
         self.rubric_builder = RubricBuilder(model=self.model, api_key=self.api_key)
         self.xai_engine = XAIEngine(weights=self.weights)
+        self.silver_xai_engine = SilverXAIEngine()
         self._client: AsyncOpenAI | None = None
 
     def _get_client(self) -> AsyncOpenAI | None:
@@ -351,6 +398,8 @@ class NeedScorerAgent:
             reference_date=self.reference_date,
             half_life_months=self.weights.half_life_months,
             unknown_factor=self.weights.unknown_date_factor,
+            min_factor=self.weights.min_recency_factor,
+            max_age_months=self.weights.max_signal_age_months,
         )
 
         for url in lead.source_urls:
@@ -384,6 +433,16 @@ class NeedScorerAgent:
                 snippet=", ".join(lead.products[:12]),
                 source_name="lead_products",
                 trust_weight=0.92,
+            )
+        if lead.tier == "silver" and not lead.description and primary_desc_url:
+            claim_text = " — ".join(p for p in (lead.company_name, lead.industry) if p)
+            registry.register(
+                signal_type="product_fit",
+                claim=f"Silver+ directory match: {claim_text}"[:280],
+                source_url=primary_desc_url,
+                snippet=claim_text[:300],
+                source_name="silver_directory",
+                trust_weight=0.75,
             )
 
         for sig in warehouse_signals:
@@ -471,6 +530,9 @@ class NeedScorerAgent:
             seg_ratio = 0.55
         else:
             seg_ratio = 0.15
+
+        if lead.tier == "silver" and not lead.description and not lead.products and seg_hits:
+            direct_ratio = max(direct_ratio, 0.55)
 
         # Universal profile-driven negative-signal detection
         neg = NegativeFlagAssessment()
@@ -565,6 +627,8 @@ class NeedScorerAgent:
                     }
                 )
             else:
+                if rec.recency_weight <= 0.0:
+                    continue
                 candidate_reasons.append(
                     {
                         "text": rec.claim,
@@ -576,13 +640,19 @@ class NeedScorerAgent:
                 )
 
         risks: list[str] = [scrub_pii_text(n) for n in neg.notes]
+        if lead.tier == "silver":
+            risks.append(
+                "سجل فضي (بيانات جزئية) — تمت المطابقة عبر النشاط واسم الشركة؛ الوصف غير متاح بعد"
+                if rubric.output_language == "ar"
+                else "Partial Silver record — matched by industry & company name; description not yet enriched"
+            )
         if rubric.scale_tier == "enterprise" and not lead.company_size:
             risks.append(
                 "حجم الطلب المحتمل غير مؤكد بعد (غير مؤكد)"
                 if rubric.output_language == "ar"
                 else "Purchase volume compatibility not yet confirmed (unconfirmed)"
             )
-        if not any(r.signal_type not in ("product_fit", "negative") for r in registry.records()):
+        if not any(r.signal_type not in ("product_fit", "negative") and r.recency_weight > 0.0 for r in registry.records()):
             risks.append(
                 "قد يعمل مع مورد حالي (غير مؤكد)"
                 if rubric.output_language == "ar"
@@ -612,6 +682,7 @@ class NeedScorerAgent:
             return base
         try:
             payload = {
+                "output_language": rubric.output_language,
                 "rubric": rubric.model_dump(mode="json"),
                 "lead": {
                     "company_name": lead.company_name,
@@ -658,6 +729,7 @@ class NeedScorerAgent:
                 return {lead.company_id: await self._assess_single_with_llm(lead, rubric, reg, base, usage_bucket)}
             try:
                 payload = {
+                    "output_language": rubric.output_language,
                     "rubric": rubric.model_dump(mode="json"),
                     "leads": [
                         {
@@ -839,6 +911,8 @@ class NeedScorerAgent:
         credit_policy: GoldenCreditPolicy | None = None,
         run_id: str | None = None,
         rubric: NeedRubric | None = None,
+        excluded_domains: list[str] | None = None,
+        excluded_competitors: list[str] | None = None,
     ) -> ScorerResponse:
         """Score, filter, explain, and rank leads against a client `CompanyProfile`. `rubric`: one made before."""
         started = time.perf_counter()
@@ -984,12 +1058,21 @@ class NeedScorerAgent:
                 if extra_url and extra_url not in lead.source_urls:
                     lead.source_urls.append(extra_url)
 
+        # Pre-compute explicit competitor watchlist exclusions BEFORE live search & LLM phases
+        watchlisted_ids: set[str] = set()
+        if excluded_domains or excluded_competitors:
+            for lead in eligible:
+                if _match_competitor_watchlist(lead, excluded_domains, excluded_competitors):
+                    watchlisted_ids.add(lead.company_id)
+
         # Fast offline pre-screen to prioritize live SearXNG search on top non-competitor buyers
         live_signals_by_id: dict[str, list] = {}
         if enable_live_search and self.live_searcher is not None and eligible:
             self.live_searcher.reset_budget()
             prelim_order: list[tuple[float, ScorerLeadInput]] = []
             for lead in eligible:
+                if lead.company_id in watchlisted_ids:
+                    continue
                 tmp_reg = self._populate_registry(lead, wh_signals.get(lead.company_id, []), [])
                 tmp_fit = self._assess_offline(lead, rubric, tmp_reg, profile=profile)
                 if tmp_fit.negative.is_competitor or tmp_fit.negative.is_inactive or tmp_fit.negative.is_non_b2b:
@@ -1061,16 +1144,17 @@ class NeedScorerAgent:
             )
             base_fits[lead.company_id] = self._assess_offline(lead, rubric, reg, profile=profile)
 
-        # Phase A: Batched concurrent LLM fit assessments (when use_llm=True)
+        # Phase A: Batched concurrent LLM fit assessments (when use_llm=True; skip watchlisted leads)
         sem = asyncio.Semaphore(self.max_concurrency)
         final_fits: dict[str, ProductFitAssessment] = dict(base_fits)
-        if effective_llm and eligible:
+        non_watchlisted = [lead for lead in eligible if lead.company_id not in watchlisted_ids]
+        if effective_llm and non_watchlisted:
             fit_batches = [
                 [
                     (lead, registries[lead.company_id], base_fits[lead.company_id])
-                    for lead in eligible[i : i + self.llm_batch_size]
+                    for lead in non_watchlisted[i : i + self.llm_batch_size]
                 ]
-                for i in range(0, len(eligible), self.llm_batch_size)
+                for i in range(0, len(non_watchlisted), self.llm_batch_size)
             ]
             batch_maps = await asyncio.gather(
                 *(self._assess_batch_with_llm(b, rubric, sem, usage_bucket) for b in fit_batches)
@@ -1078,29 +1162,80 @@ class NeedScorerAgent:
             for bm in batch_maps:
                 final_fits.update(bm)
 
+        # Enforce client competitor watchlist deterministically
+        for cid in watchlisted_ids:
+            fit = final_fits[cid]
+            fit.negative.is_competitor = True
+            if _WATCHLIST_REASON not in fit.negative.notes:
+                fit.negative.notes.append(_WATCHLIST_REASON)
+            if _WATCHLIST_REASON not in fit.risks:
+                fit.risks.insert(0, _WATCHLIST_REASON)
+
         # Phase B: Deterministic Glass-Box XAI scoring & Faithfulness Gate in Python
         eval_outputs: dict[str, tuple[Any, Any, list[ScoreReason], tuple[str, str]]] = {}
         for lead in eligible:
             cid = lead.company_id
             contact = contacts[cid]
             fit = final_fits[cid]
-            breakdown, xai, verified_reasons = self.xai_engine.evaluate(
-                lead=lead,
-                rubric=rubric,
-                registry=registries[cid],
-                fit=fit,
-                has_valid_phone=bool(contact.phone),
-                has_valid_email=bool(contact.email),
-                has_valid_website=bool(contact.website),
-            )
-            offline_narr = self._build_narrative_offline(lead, rubric, verified_reasons)
+            if lead.tier == "silver":
+                breakdown, xai, verified_reasons = self.silver_xai_engine.evaluate(
+                    lead=lead,
+                    rubric=rubric,
+                    registry=registries[cid],
+                    fit=fit,
+                    has_valid_phone=bool(contact.phone),
+                    has_valid_email=bool(contact.email),
+                    has_valid_website=bool(contact.website),
+                )
+            else:
+                breakdown, xai, verified_reasons = self.xai_engine.evaluate(
+                    lead=lead,
+                    rubric=rubric,
+                    registry=registries[cid],
+                    fit=fit,
+                    has_valid_phone=bool(contact.phone),
+                    has_valid_email=bool(contact.email),
+                    has_valid_website=bool(contact.website),
+                )
+                attach_promotion_xai(
+                    lead=lead,
+                    breakdown=breakdown,
+                    xai=xai,
+                    registry=registries[cid],
+                    weights=self.weights,
+                    lang=rubric.output_language,
+                    lead_tier="gold",
+                    estimated_scale=lead.estimated_scale,
+                )
+            if cid in watchlisted_ids:
+                xai.final_score = 0
+                xai.counterfactuals = []
+                if xai.promotion is not None:
+                    xai.promotion.score_without_signals = 0
+                    xai.promotion.band_without_signals = "later"
+                    xai.promotion.band_lifted_by_signals = False
+                if _WATCHLIST_REASON not in xai.top_negative_drivers:
+                    xai.top_negative_drivers.insert(0, _WATCHLIST_REASON)
+                if not any(r.text == _WATCHLIST_REASON for r in verified_reasons):
+                    verified_reasons.insert(
+                        0,
+                        ScoreReason(
+                            text=_WATCHLIST_REASON,
+                            evidence_id="watchlist",
+                            source_url="user_input://competitor_watchlist",
+                            category="negative",
+                        ),
+                    )
+                offline_narr = (_WATCHLIST_REASON, "")
+            else:
+                offline_narr = self._build_narrative_offline(lead, rubric, verified_reasons)
             eval_outputs[cid] = (breakdown, xai, verified_reasons, offline_narr)
 
-        # Phase C: Batched concurrent LLM narratives strictly conditioned on verified XAI results
+        # Phase C: Batched concurrent LLM narratives strictly conditioned on verified XAI results (skip watchlisted)
         narratives: dict[str, tuple[str, str]] = {
             lead.company_id: eval_outputs[lead.company_id][3] for lead in eligible
         }
-        if effective_llm and eligible:
+        if effective_llm and non_watchlisted:
             narr_batches = [
                 [
                     (
@@ -1109,9 +1244,9 @@ class NeedScorerAgent:
                         eval_outputs[lead.company_id][0].model_dump(),
                         eval_outputs[lead.company_id][3],
                     )
-                    for lead in eligible[i : i + self.llm_batch_size]
+                    for lead in non_watchlisted[i : i + self.llm_batch_size]
                 ]
-                for i in range(0, len(eligible), self.llm_batch_size)
+                for i in range(0, len(non_watchlisted), self.llm_batch_size)
             ]
             narr_maps = await asyncio.gather(
                 *(self._build_narratives_batch(b, rubric, use_llm=True, semaphore=sem, usage_bucket=usage_bucket) for b in narr_batches)
@@ -1124,13 +1259,14 @@ class NeedScorerAgent:
             cid = lead.company_id
             breakdown, xai, verified_reasons, _ = eval_outputs[cid]
             why_now, pitch_angle = narratives[cid]
+            band_weights = self.silver_xai_engine.weights if lead.tier == "silver" else self.weights
             scored_leads.append(
                 ScoredLead(
                     rank=0,
                     company_id=cid,
                     company_name=lead.company_name,
                     need_score=xai.final_score,
-                    band=self.weights.band_for(xai.final_score),
+                    band=band_weights.band_for(xai.final_score),
                     score_confidence=score_confidence_label(xai.confidence_score),
                     breakdown=breakdown,
                     why_now=why_now,

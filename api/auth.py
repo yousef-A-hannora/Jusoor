@@ -15,7 +15,11 @@ def hash_password(password, salt=None):
 
 
 def password_ok(password, stored):
-    return hmac.compare_digest(hash_password(password, bytes.fromhex(stored.split("$")[0])), stored)
+    try:
+        salt_hex = stored.split("$")[0]
+        return hmac.compare_digest(hash_password(password, bytes.fromhex(salt_hex)), stored)
+    except (ValueError, AttributeError):
+        return False
 
 
 def digest(token):

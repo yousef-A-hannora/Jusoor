@@ -13,8 +13,10 @@ import asyncio
 import os
 
 from agents.enricher import backlog, enricher
+from agents.scorer.evidence import _UnsafeUrl, _assert_public_url
 from shared.config import use_collector
 from shared.service import Service, start
+from shared.tickets import OPT_OUT_FILTER
 
 use_collector()
 from harness import robots  # noqa: E402
@@ -27,12 +29,16 @@ def load(conn, company_id):
     return conn.execute(
         """SELECT c.*, (SELECT s.source_url FROM analytics.company_sources s
                         WHERE s.company_key = c.company_key AND s.source_url <> '' LIMIT 1) AS source_url
-           FROM core.companies c WHERE c.company_id = %s""", (company_id,)).fetchone()
+           FROM core.companies c WHERE c.company_id = %s """ + OPT_OUT_FILTER, (company_id,)).fetchone()
 
 
 def page_reader(service, company, client):
-    """Reads one page of the company's site: robots.txt, the shared pace, and a block stops the site for good."""
+    """Reads one page of the company's site: SSRF check, robots.txt, the shared pace, and a block stops the site."""
     async def get_page(url):
+        try:
+            await asyncio.to_thread(_assert_public_url, url)
+        except _UnsafeUrl:
+            return None
         turn = await service.db(enricher.site_turn, frontier.domain_of(url), company["country"])
         if turn is None or not await asyncio.to_thread(robots.allowed, url):
             return None

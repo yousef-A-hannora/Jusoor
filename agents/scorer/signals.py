@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 from typing import Protocol
 
@@ -53,31 +54,63 @@ _SIGNAL_TYPE_MAP: dict[str, SignalType] = {
 }
 
 
+_EXPANSION_KEYWORDS = (
+    "new factory", "new line", "new lines", "production line", "new plant",
+    "new branch", "new facility", "expansion", "expand", "expanding",
+    "expanded", "expands", "مصنع جديد", "خط انتاج", "توسع", "التوسع", "توسعات",
+)
+_TENDER_KEYWORDS = ("tender", "tenders", "rfq", "rfp", "bid", "bids", "bidding", "مناقصه", "مناقصات", "طرح")
+_HIRING_KEYWORDS = (
+    "hiring", "vacancy", "vacancies", "recruiting", "recruitment", "now hiring",
+    "توظيف", "التوظيف", "وظائف", "مطلوب",
+)
+_NEW_PRODUCT_KEYWORDS = (
+    "launch", "launches", "launched", "launching", "new product", "new products",
+    "new range", "اطلاق", "منتج جديد",
+)
+_TRADE_SHOW_KEYWORDS = (
+    "exhibitor", "exhibitors", "exhibition", "exhibiting", "trade show", "trade fair",
+    "gulfood", "expo", "معرض", "المعرض", "معارض",
+)
+_FUNDING_KEYWORDS = (
+    "funding", "funding round", "raised", "series a", "series b", "seed round",
+    "تمويل", "جوله تمويل",
+)
+_REGULATION_KEYWORDS = (
+    "sfda", "regulation", "regulations", "labelling", "labeling", "تسجيل", "ترخيص",
+)
+
+
+def contains_whole_phrase(folded_text: str, phrase: str) -> bool:
+    """True when `phrase` occurs as whole word(s) in `folded_text` (Unicode/Arabic-safe)."""
+    if not folded_text or not phrase:
+        return False
+    return re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", folded_text) is not None
+
+
 def map_signal_type(raw_type: str | None, text: str = "") -> SignalType:
     """Normalize PostgreSQL or search signal labels into Agent 5's `SignalType`."""
     norm = fold_text(raw_type).replace(" ", "_")
     if norm in _SIGNAL_TYPE_MAP:
         return _SIGNAL_TYPE_MAP[norm]
+    norm_spaced = norm.replace("_", " ")
     for key, mapped in _SIGNAL_TYPE_MAP.items():
-        if key in norm:
+        if contains_whole_phrase(norm_spaced, key.replace("_", " ")):
             return mapped
     folded = fold_text(text)
-    if any(
-        k in folded
-        for k in ("new factory", "new line", "expansion", "expand", "capacity", "مصنع جديد", "توسع", "خط انتاج")
-    ):
+    if any(contains_whole_phrase(folded, k) for k in _EXPANSION_KEYWORDS):
         return "expansion"
-    if any(k in folded for k in ("tender", "rfq", "bid", "مناقصه", "مناقصات", "طرح")):
+    if any(contains_whole_phrase(folded, k) for k in _TENDER_KEYWORDS):
         return "tender"
-    if any(k in folded for k in ("hiring", "vacancy", "engineer", "recruiting", "توظيف", "وظائف", "مطلوب")):
+    if any(contains_whole_phrase(folded, k) for k in _HIRING_KEYWORDS):
         return "hiring"
-    if any(k in folded for k in ("launch", "new product", "new range", "اطلاق", "منتج جديد")):
+    if any(contains_whole_phrase(folded, k) for k in _NEW_PRODUCT_KEYWORDS):
         return "new_product"
-    if any(k in folded for k in ("exhibitor", "exhibition", "trade show", "gulfood", "expo", "معرض")):
+    if any(contains_whole_phrase(folded, k) for k in _TRADE_SHOW_KEYWORDS):
         return "trade_show"
-    if any(k in folded for k in ("funding", "raised", "investment", "تمويل", "استثمار")):
+    if any(contains_whole_phrase(folded, k) for k in _FUNDING_KEYWORDS):
         return "funding"
-    if any(k in folded for k in ("sfda", "eda", "regulation", "labelling", "labeling", "تسجيل", "ترخيص")):
+    if any(contains_whole_phrase(folded, k) for k in _REGULATION_KEYWORDS):
         return "regulation"
     return "news"
 
@@ -201,6 +234,7 @@ class PostgresSignalProvider:
                     FROM analytics.fact_signal
                     WHERE company_key = ANY(%s)
                       AND evidence_url IS NOT NULL
+                    ORDER BY published_date DESC NULLS LAST
                     """,
                     (list(company_keys),),
                 ).fetchall()
@@ -213,7 +247,7 @@ class PostgresSignalProvider:
             key, sig_type, evidence_text, url, source, published_date, published_text, collected_at = row
             if not key or not is_valid_http_url(url):
                 continue
-            parsed_date = parse_date(published_date) or parse_date(published_text) or parse_date(collected_at)
+            parsed_date = parse_date(published_date) or parse_date(published_text)
             mapped_type = map_signal_type(sig_type, str(evidence_text or ""))
             grouped.setdefault(str(key), []).append(
                 EvidenceRecord(

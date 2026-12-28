@@ -102,6 +102,8 @@ async def ask(texts, company, turn):
     await turn("llm:enricher")
     answer = await llm.ask_json(PROMPT, {"company_name": company["company_name"], "industries": INDUSTRIES,
                                          "text": "\n\n".join(text for _, text in texts)[:3 * PAGE_TEXT]})
+    if not isinstance(answer, dict):
+        return {}
     out = {}
     for name in ("industry", "description"):
         value, quote = answer.get(name), answer.get(name + "_quote")
@@ -114,7 +116,7 @@ async def ask(texts, company, turn):
 async def enrich(company, get_page, turn):
     """get_page: reads one page politely. turn(limit): waits for a shared pace."""
     need = missing(company)
-    if not need:
+    if not need and company.get("data_level") != "gold":
         return Found("enriched")
     values, team = {}, []
     if need == ["industry"]:
@@ -138,6 +140,8 @@ async def enrich(company, get_page, turn):
             team += people.extract(html, url)
         if "description" in values and not clean.clean_desc(values["description"][0], company["company_name"]):
             values.pop("description")                           # a slogan of two words, a template's text
+    if not need:
+        return Found("enriched", values, team)
     if any(f in need and f not in values for f in ("industry", "description")):
         for name, value in (await ask(texts, company, turn)).items():
             values.setdefault(name, value)

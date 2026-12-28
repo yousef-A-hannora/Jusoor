@@ -461,7 +461,10 @@ class XAIEngine:
         contributions.extend(pf_group)
 
         # 2. Timing Signals (0 .. timing_max) — atomic per-signal contributions with recency decay
-        timing_records = [r for r in registry.records() if r.signal_type in _TIMING_SIGNAL_TYPES]
+        timing_records = [
+            r for r in registry.records()
+            if r.signal_type in _TIMING_SIGNAL_TYPES and r.recency_weight > 0.0
+        ]
         timing_baseline = float(w.baseline_points.get("timing.signals", 0.0))
         timing_group: list[FeatureContribution] = []
 

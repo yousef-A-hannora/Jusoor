@@ -293,11 +293,11 @@ check(after["need_score"] > before["need_score"] and after["reasons"]["breakdown
 asked = []
 
 
-async def fake_score(profile, leads, *, use_llm, rubric):
+async def fake_score(profile, leads, *, use_llm, rubric, **watchlist):
     asked.append(use_llm)
-    return await real_agent_score(profile, leads, use_llm=False, rubric=rubric)
+    return await real_agent_score(profile, leads, use_llm=False, rubric=rubric, **watchlist)
 
-llm.available, scorer_service.LLM_LEADS = lambda: True, 2
+llm.available, scorer_service.LLM_LEADS, scorer_service.SIGNAL_LEADS = lambda: True, 2, 0
 one_scorer = scorer_service.make_service(DSN, slots=1)
 agent = one_scorer.handlers["score"].__self__.agent
 real_agent_score, agent.score = agent.score, fake_score
@@ -318,6 +318,101 @@ check({x["rank"] for x in tickets.leads(conn, short, user)} == {1, 2, 3} and len
       "the scored ones are the identifier's best; the others stay in the matches")
 del os.environ["SCORE_LEADS"]
 tickets.cancel(conn, short, user)
+
+print("\n-- buying signals persistence and live search integration")
+from agents.scorer.schemas import EvidenceRecord as _EvRec  # noqa: E402
+sig_ev = _EvRec(
+    evidence_id="ev_1", signal_type="expansion", claim="Delta Boxes opens a new line",
+    source_url="https://news.jusoor.com/delta-line", snippet="Delta Boxes opens a new line",
+    observed_date="2026-12-01", source_name="live_search", trust_weight=0.85,
+)
+scorer_service.save_signals(conn, box_key, "EG", [sig_ev])
+scorer_service.save_signals(conn, box_key, "EG", [sig_ev])
+dup_count = conn.execute(
+    "SELECT count(*) AS n FROM analytics.fact_signal WHERE company_key = %s AND evidence_url = %s",
+    (box_key, "https://news.jusoor.com/delta-line"),
+).fetchone()["n"]
+check(dup_count == 1, "the same event saved twice creates only one row")
+
+# ORDER BY published_date DESC NULLS LAST: dated rows come before undated rows
+conn.execute(
+    """INSERT INTO analytics.fact_signal (company_key, signal_type, country, evidence, evidence_url, source, published_date)
+       VALUES (%s, 'tender', 'EG', 'Delta Boxes undated tender', 'https://news.jusoor.com/undated', 'live_search', NULL)
+       ON CONFLICT DO NOTHING""",
+    (box_key,),
+)
+ordered_sigs = scorer_service.load_signals(conn, box_key)
+check(
+    ordered_sigs[0]["published_date"] is not None and ordered_sigs[-1]["published_date"] is None,
+    "load_signals orders dated signals before undated signals (NULLS LAST)",
+)
+
+# A company checked yesterday is not searched again
+check_calls = []
+hotel0 = row("Gulf Hotel 0")[0]
+hotel1 = row("Gulf Hotel 1")[0]
+conn.execute(
+    "INSERT INTO analytics.signal_checks (company_key, found, checked_at) VALUES (%s, 0, now() - interval '1 day')",
+    (hotel0["company_key"],),
+)
+check(scorer_service.recently_checked(conn, hotel0["company_key"], 30), "company checked yesterday is recently_checked")
+
+def _down_searxng(query):
+    check_calls.append(query)
+    raise ConnectionError("SearXNG offline")
+
+prev_llm, prev_ask, prev_sig_leads = llm.available, llm.ask_json, scorer_service.SIGNAL_LEADS
+prev_llm_leads = scorer_service.LLM_LEADS
+llm.available, scorer_service.SIGNAL_LEADS, scorer_service.LLM_LEADS = lambda: True, 20, 0
+sig_ticket = tickets.create(conn, user, CompanyInput(company_description=BRIEF), 10)
+work()
+asyncio.run(drain(scorer_service.make_service(DSN, slots=1, search_fetcher=_down_searxng)))
+sig_view = tickets.get(conn, sig_ticket, user)
+check(
+    sig_view["status"] == "done" and sig_view["leads"]["scored"] == sig_view["leads"]["total"] > 0,
+    "SearXNG down: leads are still scored and the ticket still finishes",
+)
+check(
+    conn.execute("SELECT 1 FROM analytics.signal_checks WHERE company_key = %s", (hotel1["company_key"],)).fetchone() is None,
+    "SearXNG down: no signal_checks row is saved",
+)
+check(
+    not any("Gulf Hotel 0" in q for q in check_calls),
+    "company checked yesterday is not searched again",
+)
+
+# When SearXNG + stand-in LLM succeed, signal is saved, signal_checks recorded, and timing > 0
+async def _mock_verify(system, data, model=None, max_tokens=900):
+    return {"results": [{
+        "id": 1, "same_company": True, "confidence": 0.9, "is_event": True, "type": "expansion",
+        "date": "2026-12-01", "quote": "opens a new factory in Kuwait",
+    }]}
+
+def _ok_searxng(query):
+    if "Gulf Hotel 1" in query:
+        return [{
+            "title": "Gulf Hotel 1 opens a new factory in Kuwait",
+            "content": "Expansion announced for Gulf Hotel 1.",
+            "url": "https://news.jusoor.com/gulf-hotel-1",
+            "publishedDate": "2026-12-01",
+        }]
+    return []
+
+llm.ask_json = _mock_verify
+h1_lead_row = conn.execute(
+    "SELECT lead_id FROM app.ticket_leads WHERE ticket_id = %s AND company_id = %s",
+    (sig_ticket, hotel1["company_id"]),
+).fetchone()
+conn.execute("UPDATE app.ticket_leads SET state = 'to_score' WHERE lead_id = %s", (h1_lead_row["lead_id"],))
+mq.put(conn, "score", h1_lead_row["lead_id"])
+asyncio.run(drain(scorer_service.make_service(DSN, slots=1, search_fetcher=_ok_searxng)))
+h1_scored = next(x for x in tickets.leads(conn, sig_ticket, user) if x["company_name"] == "Gulf Hotel 1")
+check(
+    h1_scored["reasons"]["breakdown"]["timing"] > 0
+    and conn.execute("SELECT found FROM analytics.signal_checks WHERE company_key = %s", (hotel1["company_key"],)).fetchone()["found"] == 1,
+    "successful live search saves signal + signal_checks and adds timing points",
+)
+llm.available, llm.ask_json, scorer_service.SIGNAL_LEADS, scorer_service.LLM_LEADS = prev_llm, prev_ask, prev_sig_leads, prev_llm_leads
 
 print("\n-- questions, cancel, failures")
 unclear = tickets.create(conn, user, CompanyInput(company_description="hello, we are a nice team"), 10)
@@ -433,6 +528,96 @@ check(sum(x.startswith("Steel") for x in names) == 20 and not any(x.startswith("
 
 removed = pipeline.reprocess_discovery(conn, "2000-01-01")
 check(tickets.leads(conn, ticket, user, only_new=True) != [], "rebuilding discovery keeps companies that are in a ticket")
+
+print("\n-- Silver+ backfill, ordering, micro_sme gate, and Silver->Gold promotion XAI")
+from agents.scorer import silver as silver_mod  # noqa: E402
+
+# Add a Silver+ SME/enterprise candidate with website + a phone-only micro_sme factory (matching real Overture rows)
+add(company_name="Gulf Packaging Group", country="KW", city="Kuwait City",
+    industry="Hospitality & Catering", phone="+96522229901", email="info@gulfpkg.com",
+    website="https://gulfpkg.com")
+add(company_name="مصنع كيماويات الخليج", country="KW", city="Shuwaikh",
+    industry="Chemicals", phone="+96522229902")
+pipeline.process(conn)
+sil_ent_row = row("Gulf Packaging Group")[0]
+sil_micro_row = row("مصنع كيماويات الخليج")[0]
+conn.execute("UPDATE core.companies SET industry_source = NULL WHERE company_id = %s", (sil_micro_row["company_id"],))
+check(sil_ent_row["data_level"] == "silver" and sil_micro_row["data_level"] == "silver",
+      "added Silver+ test companies (corporate + phone-only factory)")
+
+# 1) Backfill runs automatically when Gold < 100 and mixes Silver+ BELOW Gold capped <= 69
+silver_ticket = tickets.create(conn, user, CompanyInput(company_description=BRIEF), 50)
+work()
+asyncio.run(scorers())
+sil_shown = tickets.leads(conn, silver_ticket, user)
+tiers = [x["lead_tier"] for x in sil_shown]
+gold_indices = [i for i, t in enumerate(tiers) if t == "gold"]
+silver_indices = [i for i, t in enumerate(tiers) if t == "silver_plus"]
+check(
+    gold_indices and silver_indices and max(gold_indices) < min(silver_indices),
+    "Silver+ leads are mixed BELOW Gold in the same list",
+)
+sil_gc = next(x for x in sil_shown if x["company_name"] == "Gulf Packaging Group")
+check(
+    sil_gc["need_score"] <= 69
+    and sil_gc["band"] != "hot"
+    and sil_gc["reasons"]["xai_track"] == "silver_plus"
+    and sil_gc["reasons"]["score_cap"] == 69,
+    f"Silver+ lead capped <= 69 with silver_plus XAI (score={sil_gc['need_score']}, band={sil_gc['band']})",
+)
+
+# 2) Phone-only micro_sme factory allowed for SME client, excluded for enterprise client
+from shared.schemas.output_schemas import CompanyProfile, Evidence, Offering  # noqa: E402
+sme_client = CompanyProfile(
+    company_name="Small Chem Co", country="KW", languages=["English"], primary_domain="Chemicals",
+    business_model="distributor",
+    offerings=[Offering(name="Bulk cleaners", kind="product", description="Cleaning chemicals", category="Chemicals",
+                        evidence=[Evidence(source_url="https://smallchem.example", snippet="Cleaning chemicals")])],
+    target_buyer_segments=["Chemicals", "Hotels"], geography_served=["Kuwait"], size_signals=["10 employees"], confidence=0.8,
+)
+ent_client = sme_client.model_copy(update={"company_name": "Giant Chem Corp", "size_signals": ["5000+ employees", "ISO 9001"]})
+plan_kw = {"categories": ["Chemicals"], "priority_keywords": ["Chemicals"], "countries": ["KW"]}
+bf_sme = silver_mod.find_silver_backfill(conn, sme_client, plan_kw, needed=10, exclude_ids=set(), client_scale_tier="sme")
+bf_ent = silver_mod.find_silver_backfill(conn, ent_client, plan_kw, needed=10, exclude_ids=set(), client_scale_tier="enterprise")
+check(
+    sil_micro_row["company_id"] in {cid for cid, *_ in bf_sme}
+    and sil_micro_row["company_id"] not in {cid for cid, *_ in bf_ent},
+    "phone-only micro_sme factory backfilled for SME client and excluded for enterprise client",
+)
+
+# 3) No backfill when Gold >= SILVER_BACKFILL_THRESHOLD
+prev_thr = silver_mod.SILVER_BACKFILL_THRESHOLD
+silver_mod.SILVER_BACKFILL_THRESHOLD = 5
+no_bf_ticket = tickets.create(conn, user, CompanyInput(company_description=BRIEF), 50)
+work()
+asyncio.run(scorers())
+no_bf_tiers = {x["lead_tier"] for x in tickets.leads(conn, no_bf_ticket, user)}
+silver_mod.SILVER_BACKFILL_THRESHOLD = prev_thr
+check(no_bf_tiers == {"gold"}, "no Silver+ backfill runs when Gold count >= threshold")
+
+# 4) Promoting Silver+ -> Gold via enrich + follow_up updates existing row with promoted_gold XAI
+CHEM_HTML = """<html><head><title>Gulf Packaging Group</title><meta name="description" content="Gulf Packaging Group in Kuwait operates hotels, catering kitchens and laundries needing bulk detergents and cleaning chemicals."></head><body><h1>Gulf Packaging Group</h1></body></html>"""
+
+async def fake_chem_fetch(client, url, **kwargs):
+    return {"status": 200, "url": url, "html": CHEM_HTML, "error": "", "blocked": False}
+
+enricher_service.fetcher.fetch = fake_chem_fetch
+mq.put(conn, "enrich", sil_ent_row["company_id"])
+asyncio.run(drain(enricher_service.make_service(None, DSN, slots=2)))
+pipeline.process(conn)
+check(row("Gulf Packaging Group")[0]["data_level"] == "gold", "Gulf Packaging Group promoted to gold in core.companies")
+asyncio.run(drain(embedder.make_service(DSN)))
+work()
+asyncio.run(scorers())
+promoted_rows = [x for x in tickets.leads(conn, silver_ticket, user) if x["company_name"] == "Gulf Packaging Group"]
+check(
+    len(promoted_rows) == 1
+    and promoted_rows[0]["lead_tier"] == "gold"
+    and promoted_rows[0]["promoted_from_silver"] is True
+    and promoted_rows[0]["reasons"]["xai_track"] == "promoted_gold"
+    and promoted_rows[0]["reasons"]["promotion"]["previous_score"] == sil_gc["need_score"],
+    f"follow_up upgrades existing Silver+ row to promoted_gold XAI ({sil_gc['need_score']} -> {promoted_rows[0]['need_score']})",
+)
 
 conn.close()
 print("\n" + ("all service checks passed" if not FAIL else str(len(FAIL)) + " FAILED:\n  " + "\n  ".join(FAIL)))

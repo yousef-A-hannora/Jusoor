@@ -69,6 +69,7 @@ services:
   web:                                             # website and API
     <<: *service
     command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment: {<<: *env, JUSOOR_AUTO_WORKERS: "0"}   # the workers are the services below
     ports: ["127.0.0.1:${DEV_WEB_PORT:-8000}:8000"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health/live', timeout=3)"]

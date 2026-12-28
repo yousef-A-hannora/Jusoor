@@ -137,9 +137,11 @@ def wanted_host(host):
 
 
 def http_json(url, timeout=30):
+    if urllib.parse.urlparse(url).scheme not in ("http", "https"):
+        raise ValueError("Unsupported URL scheme")
     request = urllib.request.Request(url, headers={"User-Agent": config.USER_AGENT, "Accept": "application/json"})
     with urllib.request.urlopen(request, timeout=timeout) as response:
-        body = response.read().decode("utf-8", errors="replace")
+        body = response.read(10 * 1024 * 1024).decode("utf-8", errors="replace")
     return body
 
 
@@ -239,10 +241,12 @@ def query_done(conn, engine, query):
 
 def add_candidates(conn, urls, origin, country=None, category=None):
     """New domains -> discovery.candidates + crawl.sites + home page queued. Returns how many were new."""
+    from harness.collector.pipeline import _is_opted_out
+
     added = 0
     for url in urls:
         host = host_of(url)
-        if not wanted_host(host):
+        if not wanted_host(host) or _is_opted_out(conn, host):
             continue
         known = conn.execute("SELECT 1 FROM core.companies WHERE domain = %s LIMIT 1", (host,)).fetchone()
         if known:

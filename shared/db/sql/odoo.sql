@@ -29,4 +29,5 @@ CREATE INDEX IF NOT EXISTS odoo_leads_company ON app.odoo_leads (user_id, compan
 -- the job kind of this service, for databases made before it
 ALTER TABLE work.jobs DROP CONSTRAINT IF EXISTS jobs_kind_check;
 ALTER TABLE work.jobs ADD CONSTRAINT jobs_kind_check
-    CHECK (kind IN ('profile', 'match', 'score', 'enrich', 'embed', 'follow_up', 'odoo_send'));
+    CHECK (kind IN ('profile', 'match', 'score', 'enrich', 'embed', 'follow_up', 'odoo_send',
+                    'signal_feed', 'signal_company'));

@@ -24,6 +24,8 @@ x-env: &env
   EMBED_API_KEY: ${EMBED_API_KEY:-}
   JUSOOR_SEARXNG_URL: http://searxng:8080
   SCRAPLING_MCP_COMMAND: scrapling
+  DEFAULT_OUTPUT_LANGUAGE: ${DEFAULT_OUTPUT_LANGUAGE:-ar}
+  COMPLIANCE_API_KEY: ${COMPLIANCE_API_KEY:-}
 
 services:
   postgres:
@@ -53,7 +55,12 @@ services:
   # ---- the client's side: talks through the queue ----
   api:
     <<: *service
-    environment: {<<: *env, LEADS_DB_PATH: "postgresql://jusoor:${POSTGRES_PASSWORD}@postgres:5432/jusoor", CRM_SECRET_KEY: "${CRM_SECRET_KEY:-}"}
+    environment:
+      <<: *env
+      LEADS_DB_PATH: "postgresql://jusoor:${POSTGRES_PASSWORD}@postgres:5432/jusoor"
+      CRM_SECRET_KEY: "${CRM_SECRET_KEY:-}"
+      JUSOOR_AUTO_WORKERS: "0"
+      FORWARDED_ALLOW_IPS: "*"                    # only the proxy on this server reaches the port: its X-Forwarded-For is the visitor
     command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
     ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
 
@@ -69,7 +76,14 @@ services:
 
   scorer:
     <<: *service
-    environment: *env
+    environment:
+      <<: *env
+      JUSOOR_SEARXNG_URL: "http://searxng:8080"
+      SIGNAL_CHECK_MODEL: ${SIGNAL_CHECK_MODEL:-google/gemini-2.5-flash-lite}
+      SIGNAL_CHECK_FALLBACK_MODEL: ${SIGNAL_CHECK_FALLBACK_MODEL-openai/gpt-4.1-mini}
+      SIGNAL_CHECK_MIN_CONFIDENCE: ${SIGNAL_CHECK_MIN_CONFIDENCE:-0.70}
+      SIGNAL_LEADS: ${SIGNAL_LEADS:-0}
+      SIGNAL_LIVE_FALLBACK: ${SIGNAL_LIVE_FALLBACK:-0}
     command: ["agents.scorer.service"]
 
   # ---- the database's side: 24/7, knows nothing about clients ----
@@ -92,7 +106,20 @@ services:
     environment: *env
     command: ["agents.embedder.service"]
 
-  searxng:                                        # web search of the collector and the enricher
+  signal-collector:
+    <<: *service
+    environment:
+      <<: *env
+      SIGNAL_CHECK_MODEL: ${SIGNAL_CHECK_MODEL:-google/gemini-2.5-flash-lite}
+      SIGNAL_CHECK_FALLBACK_MODEL: ${SIGNAL_CHECK_FALLBACK_MODEL-openai/gpt-4.1-mini}
+      SIGNAL_CHECK_MIN_CONFIDENCE: ${SIGNAL_CHECK_MIN_CONFIDENCE:-0.70}
+      SIGNAL_CHECK_BATCH_SIZE: ${SIGNAL_CHECK_BATCH_SIZE:-8}
+      SIGNALS_TRIAL: ${SIGNALS_TRIAL:-200}
+      JUSOOR_SIGNALS_APPROVED: ${JUSOOR_SIGNALS_APPROVED:-0}
+      SIGNAL_COLLECTOR_SLOTS: ${SIGNAL_COLLECTOR_SLOTS:-4}
+    command: ["agents.signal_collector.service"]
+
+  searxng:                                        # web search of the collector, the enricher and the signal collector
     image: searxng/searxng:latest
     restart: unless-stopped
     environment:

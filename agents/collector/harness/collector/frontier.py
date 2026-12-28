@@ -1,6 +1,7 @@
 """Per-site queue in PostgreSQL. Politeness is enforced here: a claim moves the site's next_allowed_at forward
 by its delay in the same transaction, so any number of workers never hit one site faster than its delay."""
 
+import math
 import re
 import json
 from urllib.parse import urlparse
@@ -11,8 +12,13 @@ CRAWLABLE = ("active", "trial", "approved")
 
 
 def domain_of(url):
-    host = urlparse(url).netloc.lower().split("@")[-1].split(":")[0]
-    return host[4:] if host.startswith("www.") else host
+    raw = str(url or "").strip()
+    if not raw:
+        return ""
+    if "://" not in raw:
+        raw = "https://" + raw
+    host = (urlparse(raw).hostname or "").lower().rstrip(".")
+    return host.removeprefix("www.")
 
 
 def add_site(conn, domain, kind, status, origin, country=None, category=None, source_id=None):
@@ -106,8 +112,15 @@ def set_needs_browser(conn, site_id):
 
 
 def set_delay(conn, site_id, seconds):
+    try:
+        val = float(seconds)
+    except (TypeError, ValueError):
+        return
+    if not math.isfinite(val) or val < 0:
+        return
+    val = min(val, 60.0)
     conn.execute("UPDATE crawl.sites SET delay_seconds = greatest(%s, %s) WHERE site_id = %s",
-                 (config.DELAY_SECONDS, float(seconds), site_id))
+                 (config.DELAY_SECONDS, val, site_id))
 
 
 def ready_count(conn, browser):

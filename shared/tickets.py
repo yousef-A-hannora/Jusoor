@@ -1,6 +1,7 @@
 """Tickets in the database: opened by the API, moved forward by the services. Every function takes a connection."""
 
 import os
+import re
 
 from psycopg.types.json import Jsonb
 
@@ -9,6 +10,25 @@ from shared import mq
 WATCH_DAYS = 90        # how long new gold companies are added to a finished ticket
 TARGET_LEADS = 100     # companies the identifier finds for a ticket
 WORTH_SENDING = 30     # to a CRM: in the live runs of 2026-12-28, competitors and companies of another kind were below it
+BOUNCE_OUTCOMES = frozenset({"bounced", "wrong_number", "closed_company"})
+OPT_OUT_FILTER = (
+    "AND NOT EXISTS (SELECT 1 FROM meta.opt_out_companies o "
+    "WHERE (c.domain IS NOT NULL AND (lower(c.domain) = o.domain "
+    "OR right(lower(c.domain), length(o.domain) + 1) = '.' || o.domain)) "
+    "OR (o.company_key IS NOT NULL AND o.company_key = c.company_key))"
+)
+_VALID_DOMAIN_RE = re.compile(
+    r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z]{2,63}$"
+)
+
+
+def normalize_opt_out_domain(raw: str) -> str | None:
+    from agents.scorer.evidence import extract_domain
+
+    dom = extract_domain(raw)
+    if not dom or len(dom) > 253 or not _VALID_DOMAIN_RE.match(dom):
+        return None
+    return dom
 
 
 class TicketError(ValueError):
@@ -37,11 +57,12 @@ def get(conn, ticket_id, user_id):
     session = ticket.pop("session") or {}
     ticket["questions"] = session.get("questions", []) if ticket["status"] == "needs_input" else []
     ticket["leads"] = conn.execute(
-        """SELECT count(*) AS total, count(*) FILTER (WHERE state = 'scored') AS scored,
-                  count(*) FILTER (WHERE state = 'failed') AS failed,
-                  count(*) FILTER (WHERE state = 'to_score') AS waiting,
-                  count(*) FILTER (WHERE NOT first_batch) AS added_later
-           FROM app.ticket_leads WHERE ticket_id = %s""", (ticket_id,)).fetchone()
+        """SELECT count(*) AS total, count(*) FILTER (WHERE l.state = 'scored') AS scored,
+                  count(*) FILTER (WHERE l.state = 'failed') AS failed,
+                  count(*) FILTER (WHERE l.state = 'to_score') AS waiting,
+                  count(*) FILTER (WHERE NOT l.first_batch) AS added_later
+           FROM app.ticket_leads l JOIN core.companies c USING (company_id)
+           WHERE l.ticket_id = %s """ + OPT_OUT_FILTER, (ticket_id,)).fetchone()
     return ticket
 
 
@@ -79,10 +100,11 @@ def cancel(conn, ticket_id, user_id):
 
 
 def leads(conn, ticket_id, user_id, only_new=False, limit=100, offset=0):
-    """Scored leads, best first. Company data and decision makers are read live, never copied into the ticket, so a
-    correction or a person's removal shows at once."""
+    """Scored leads, Gold always above Silver+, best first. Company data and decision makers are read live, never
+    copied into the ticket, so a correction or a person's removal shows at once."""
     return conn.execute(
-        """SELECT l.lead_id, l.rank, l.need_score, l.band, l.reasons, l.explanation, NOT l.first_batch AS added_later,
+        """SELECT l.lead_id, l.rank, l.need_score, l.band, l.lead_tier, l.estimated_scale, l.promoted_from_silver,
+                  l.reasons, l.explanation, NOT l.first_batch AS added_later,
                   l.scored_at, c.company_name, c.country, c.city, c.industry, c.description, c.phone, c.email,
                   c.website, c.address,
                   (SELECT coalesce(jsonb_agg(DISTINCT s.source_url), '[]') FROM analytics.company_sources s
@@ -96,7 +118,9 @@ def leads(conn, ticket_id, user_id, only_new=False, limit=100, offset=0):
                    ORDER BY o.state = 'sent' DESC, o.state = 'queued' DESC LIMIT 1) AS odoo
            FROM app.ticket_leads l JOIN app.tickets t USING (ticket_id) JOIN core.companies c USING (company_id)
            WHERE l.ticket_id = %s AND t.user_id = %s AND l.state = 'scored' AND (NOT %s OR NOT l.first_batch)
-           ORDER BY l.need_score DESC, l.rank LIMIT %s OFFSET %s""",
+             """ + OPT_OUT_FILTER + """
+           ORDER BY CASE WHEN l.lead_tier = 'gold' THEN 0 ELSE 1 END, l.need_score DESC, l.rank
+           LIMIT %s OFFSET %s""",
         (ticket_id, user_id, only_new, limit, offset)).fetchall()
 
 
@@ -113,7 +137,7 @@ def matches(conn, ticket_id, user_id, limit=100, offset=0):
         """SELECT l.rank, l.fit_score, c.company_name, c.country, c.city, c.industry, c.description, c.phone, c.email,
                   c.website
            FROM app.ticket_leads l JOIN app.tickets t USING (ticket_id) JOIN core.companies c USING (company_id)
-           WHERE l.ticket_id = %s AND t.user_id = %s ORDER BY l.rank LIMIT %s OFFSET %s""",
+           WHERE l.ticket_id = %s AND t.user_id = %s """ + OPT_OUT_FILTER + """ ORDER BY l.rank LIMIT %s OFFSET %s""",
         (ticket_id, user_id, limit, offset)).fetchall()
 
 
@@ -124,25 +148,62 @@ def match_summary(conn, ticket_id, user_id):
         out[name] = conn.execute(
             "SELECT c." + name + """ AS name, count(*) AS total
                FROM app.ticket_leads l JOIN app.tickets t USING (ticket_id) JOIN core.companies c USING (company_id)
-               WHERE l.ticket_id = %s AND t.user_id = %s GROUP BY 1 ORDER BY 2 DESC LIMIT 10""",
+               WHERE l.ticket_id = %s AND t.user_id = %s """ + OPT_OUT_FILTER + """ GROUP BY 1 ORDER BY 2 DESC LIMIT 10""",
             (ticket_id, user_id)).fetchall()
     return out
 
 
+def opt_out_company(conn, domain, reason=None, requested_by=None):
+    """Record a PDPL / Egypt Law 151 opt-out for a domain without revealing whether it exists in core.companies."""
+    normalized = normalize_opt_out_domain(domain)
+    if not normalized:
+        raise ValueError("Invalid domain")
+    with conn.transaction():
+        row = conn.execute(
+            "SELECT company_key FROM core.companies WHERE lower(domain) = %s LIMIT 1",
+            (normalized,),
+        ).fetchone()
+        company_key = row["company_key"] if row else None
+        conn.execute(
+            """INSERT INTO meta.opt_out_companies (domain, company_key, reason, requested_by)
+               VALUES (%s, %s, %s, %s)
+               ON CONFLICT (domain) DO UPDATE SET
+                   company_key = COALESCE(EXCLUDED.company_key, meta.opt_out_companies.company_key),
+                   reason = COALESCE(EXCLUDED.reason, meta.opt_out_companies.reason),
+                   requested_by = COALESCE(EXCLUDED.requested_by, meta.opt_out_companies.requested_by)""",
+            (normalized, company_key, reason, requested_by),
+        )
+    return normalized
+
+
 def feedback(conn, lead_id, user_id, outcome, note=None):
-    """Saved for the client, and with the score's breakdown for the scorer's weights (agents/scorer/feedback.py)."""
+    """Saved for the client, and with the score's breakdown for the scorer's weights (agents/scorer/feedback.py).
+    Bounce/data-quality outcomes skip analytics.scorer_outcomes and trigger a priority-1 enrich re-check."""
     with conn.transaction():
         saved = conn.execute(
             """INSERT INTO app.lead_feedback (lead_id, outcome, note)
                SELECT l.lead_id, %s, %s FROM app.ticket_leads l JOIN app.tickets t USING (ticket_id)
                WHERE l.lead_id = %s AND t.user_id = %s""", (outcome, note, lead_id, user_id)).rowcount == 1
         if saved:
-            conn.execute(
-                """INSERT INTO analytics.scorer_outcomes (company_key, sector, outcome, feature_vector)
-                   SELECT c.company_key, coalesce(p.profile->>'primary_domain', 'general'), %s, l.reasons->'breakdown'
-                   FROM app.ticket_leads l JOIN core.companies c USING (company_id) JOIN app.tickets t USING (ticket_id)
-                   JOIN app.profiles p USING (profile_id)
-                   WHERE l.lead_id = %s AND l.reasons->'breakdown' IS NOT NULL""", (outcome, lead_id))
+            if outcome in BOUNCE_OUTCOMES:
+                lead = conn.execute(
+                    "SELECT company_id FROM app.ticket_leads WHERE lead_id = %s",
+                    (lead_id,),
+                ).fetchone()
+                if lead:
+                    cid = lead["company_id"]
+                    conn.execute(
+                        "UPDATE core.enrichment_state SET next_try_at = now() WHERE company_id = %s",
+                        (cid,),
+                    )
+                    mq.put(conn, "enrich", cid, priority=1)
+            else:
+                conn.execute(
+                    """INSERT INTO analytics.scorer_outcomes (company_key, user_id, sector, outcome, feature_vector)
+                       SELECT c.company_key, %s, coalesce(p.profile->>'primary_domain', 'general'), %s, l.reasons->'breakdown'
+                       FROM app.ticket_leads l JOIN core.companies c USING (company_id) JOIN app.tickets t USING (ticket_id)
+                       JOIN app.profiles p USING (profile_id)
+                       WHERE l.lead_id = %s AND l.reasons->'breakdown' IS NOT NULL""", (user_id, outcome, lead_id))
     return saved
 
 
@@ -159,16 +220,19 @@ def fail(conn, ticket_id, error):
 
 
 def add_leads(conn, ticket_id, rows, first_batch):
-    """rows: [(company_id, rank, fit_score, explanation)]; returns how many are new. Puts one score job per lead: of the
-    first batch only the best SCORE_LEADS (default 50), the rest stay 'matched' and are shown without a score."""
+    """rows: [(company_id, rank, fit_score, explanation)] or 6-tuples adding (lead_tier, estimated_scale); returns how many
+    are new. Puts one score job per lead: of the first batch only the best SCORE_LEADS (default 50), the rest stay
+    'matched' and are shown without a score."""
     to_score = int(os.environ.get("SCORE_LEADS") or 50)
     added, jobs = 0, []
-    for company_id, rank, fit_score, explanation in rows:
+    for item in rows:
+        company_id, rank, fit_score, explanation, lead_tier, estimated_scale = item if len(item) == 6 else (*item, "gold", None)
         state = "to_score" if rank <= to_score or not first_batch else "matched"
         row = conn.execute(
-            """INSERT INTO app.ticket_leads (ticket_id, company_id, rank, fit_score, explanation, first_batch, state)
-               VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (ticket_id, company_id) DO NOTHING RETURNING lead_id""",
-            (ticket_id, company_id, rank, fit_score, explanation, first_batch, state)).fetchone()
+            """INSERT INTO app.ticket_leads (ticket_id, company_id, rank, fit_score, explanation, first_batch, state,
+                                             lead_tier, estimated_scale)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (ticket_id, company_id) DO NOTHING RETURNING lead_id""",
+            (ticket_id, company_id, rank, fit_score, explanation, first_batch, state, lead_tier, estimated_scale)).fetchone()
         if row:
             added += 1
             if state == "to_score":
@@ -176,6 +240,50 @@ def add_leads(conn, ticket_id, rows, first_batch):
     # a client who is waiting comes before leads added to a finished ticket
     mq.put_many(conn, "score", jobs, priority=2 if first_batch else 4)
     return added
+
+
+def promote_lead(conn, ticket_id, company_id, fit_score, explanation):
+    """Upgrade an existing silver_plus lead row to gold, preserving previous need_score/band for promotion XAI."""
+    row = conn.execute(
+        """UPDATE app.ticket_leads
+           SET lead_tier = 'gold',
+               promoted_from_silver = TRUE,
+               state = 'to_score',
+               first_batch = FALSE,
+               fit_score = %s,
+               explanation = %s
+           WHERE ticket_id = %s AND company_id = %s AND lead_tier = 'silver_plus'
+           RETURNING lead_id, rank""",
+        (fit_score, explanation, ticket_id, company_id),
+    ).fetchone()
+    if row:
+        mq.put(conn, "score", row["lead_id"], priority=4, rank=row["rank"])
+        return True
+    return False
+
+
+def refresh_leads_for_company(conn, company_id):
+    """Queue a priority-4 re-score for already-scored leads in active watched tickets when fresh high-intent signals arrive.
+
+    Preserves previous need_score/band so agents/scorer/service.py emits signal_promoted XAI deltas.
+    Safely ignores cancelled, failed, expired (watch_until <= now()), and already-to_score rows.
+    """
+    rows = conn.execute(
+        """UPDATE app.ticket_leads l
+           SET state = 'to_score',
+               first_batch = FALSE
+           FROM app.tickets t
+           WHERE l.ticket_id = t.ticket_id
+             AND l.company_id = %s
+             AND l.state = 'scored'
+             AND t.status IN ('scoring', 'done')
+             AND t.watch_until > now()
+           RETURNING l.lead_id, l.rank""",
+        (company_id,),
+    ).fetchall()
+    if rows:
+        mq.put_many(conn, "score", [(row["lead_id"], row["rank"]) for row in rows], priority=4)
+    return len(rows)
 
 
 def close_if_done(conn, ticket_id):

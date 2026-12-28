@@ -54,6 +54,9 @@ CREATE TABLE IF NOT EXISTS app.ticket_leads (
     first_batch  BOOLEAN NOT NULL,               -- false: became gold after the first result
     need_score   INTEGER CHECK (need_score BETWEEN 0 AND 100),
     band         TEXT CHECK (band IN ('hot', 'warm', 'later')),
+    lead_tier    TEXT NOT NULL DEFAULT 'gold' CHECK (lead_tier IN ('gold', 'silver_plus')),
+    estimated_scale TEXT CHECK (estimated_scale IS NULL OR estimated_scale IN ('micro_sme', 'sme', 'mid_enterprise')),
+    promoted_from_silver BOOLEAN NOT NULL DEFAULT FALSE,
     reasons      JSONB,                          -- breakdown and reasons, each with its quote and link
     scored_at    TIMESTAMPTZ,
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -64,10 +67,82 @@ ALTER TABLE app.ticket_leads DROP CONSTRAINT IF EXISTS ticket_leads_state_check;
 ALTER TABLE app.ticket_leads ADD CONSTRAINT ticket_leads_state_check
     CHECK (state IN ('matched', 'to_score', 'scored', 'failed'));
 
+-- Idempotent column upgrades for existing databases created before Silver+ backfill
+ALTER TABLE app.ticket_leads
+    ADD COLUMN IF NOT EXISTS lead_tier TEXT NOT NULL DEFAULT 'gold'
+        CHECK (lead_tier IN ('gold', 'silver_plus')),
+    ADD COLUMN IF NOT EXISTS estimated_scale TEXT
+        CHECK (estimated_scale IS NULL OR estimated_scale IN ('micro_sme', 'sme', 'mid_enterprise')),
+    ADD COLUMN IF NOT EXISTS promoted_from_silver BOOLEAN NOT NULL DEFAULT FALSE;
+
 CREATE TABLE IF NOT EXISTS app.lead_feedback (
     lead_id     BIGINT NOT NULL REFERENCES app.ticket_leads (lead_id),
     outcome     TEXT NOT NULL CHECK (outcome IN
-                ('contacted', 'replied', 'meeting', 'quote', 'deal', 'not_interested')),
+                ('contacted', 'replied', 'meeting', 'quote', 'deal', 'not_interested',
+                 'bounced', 'wrong_number', 'closed_company')),
     note        TEXT,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Idempotent CHECK upgrade for existing databases created before bounce-to-demote outcomes
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'lead_feedback_outcome_check'
+          AND conrelid = 'app.lead_feedback'::regclass
+          AND pg_get_constraintdef(oid) LIKE '%closed_company%'
+    ) THEN
+        IF EXISTS (
+            SELECT 1 FROM pg_constraint
+            WHERE conname = 'lead_feedback_outcome_check'
+              AND conrelid = 'app.lead_feedback'::regclass
+        ) THEN
+            ALTER TABLE app.lead_feedback DROP CONSTRAINT lead_feedback_outcome_check;
+        END IF;
+        ALTER TABLE app.lead_feedback
+            ADD CONSTRAINT lead_feedback_outcome_check CHECK (outcome IN
+                ('contacted', 'replied', 'meeting', 'quote', 'deal', 'not_interested',
+                 'bounced', 'wrong_number', 'closed_company'));
+    END IF;
+END $$;
+
+-- PDPL / Egypt Law 151 automated opt-out & erasure registry
+CREATE SCHEMA IF NOT EXISTS meta;
+
+CREATE TABLE IF NOT EXISTS meta.opt_out_companies (
+    domain        TEXT PRIMARY KEY,
+    company_key   TEXT,
+    reason        TEXT,
+    requested_by  TEXT,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS opt_out_companies_key
+    ON meta.opt_out_companies (company_key) WHERE company_key IS NOT NULL;
+
+-- Wave 2: Hybrid SaaS plans, quotas & country gating
+CREATE TABLE IF NOT EXISTS app.user_plans (
+    user_id            UUID PRIMARY KEY REFERENCES app.users (user_id) ON DELETE CASCADE,
+    plan_tier          TEXT NOT NULL DEFAULT 'starter'
+                       CHECK (plan_tier IN ('free', 'starter', 'growth', 'scale', 'agency')),
+    monthly_run_limit  INTEGER NOT NULL DEFAULT 15 CHECK (monthly_run_limit >= 0),
+    overage_runs       INTEGER NOT NULL DEFAULT 0 CHECK (overage_runs >= 0),
+    allowed_countries  TEXT[] NOT NULL DEFAULT ARRAY['AE', 'SA', 'EG', 'KW'],
+    signals_addon      BOOLEAN NOT NULL DEFAULT FALSE,
+    workspace_id       UUID,
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Wave 2: Per-client calibration column on analytics.scorer_outcomes (idempotent)
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.tables
+        WHERE table_schema = 'analytics' AND table_name = 'scorer_outcomes'
+    ) THEN
+        ALTER TABLE analytics.scorer_outcomes ADD COLUMN IF NOT EXISTS user_id UUID;
+        CREATE INDEX IF NOT EXISTS scorer_outcomes_user_idx
+            ON analytics.scorer_outcomes (user_id, sector, recorded_at DESC)
+            WHERE user_id IS NOT NULL;
+    END IF;
+END $$;

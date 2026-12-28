@@ -68,6 +68,23 @@ def drop_taken_domain(conn, rec, old, source_url):
         rec["domain"], rec["website"] = None, None
 
 
+def _is_opted_out(conn, domain, company_key=None):
+    """True when domain/subdomain or company_key is listed in meta.opt_out_companies (if table exists)."""
+    if not domain and not company_key:
+        return False
+    reg = conn.execute("SELECT to_regclass('meta.opt_out_companies') AS t").fetchone()
+    if not reg or reg["t"] is None:
+        return False
+    row = conn.execute(
+        """SELECT 1 FROM meta.opt_out_companies o
+           WHERE lower(%s::text) = o.domain OR right(lower(%s::text), length(o.domain) + 1) = '.' || o.domain
+              OR o.company_key = %s::text
+           LIMIT 1""",
+        (domain, domain, company_key),
+    ).fetchone()
+    return row is not None
+
+
 def process_one(conn, row):
     raw = row["record"]
     rec, reasons = clean.to_company(raw)
@@ -79,6 +96,8 @@ def process_one(conn, row):
                      (row["record_id"], source, str(raw.get("company_name") or "")[:300], raw.get("country"),
                       "; ".join(reasons), source_url))
         return "rejected"
+    if _is_opted_out(conn, rec.get("domain"), rec.get("company_key")):
+        return "opted_out"
     old = find_company(conn, rec, raw.get("_company_id"))
     if old is None and raw.get("_company_id") is not None:
         return "company_gone"
@@ -121,7 +140,7 @@ def queue_embedding(conn, key, old):
     """A gold company that is new, just became gold or changed its text: agents/embedder makes its vector, then the
     follow-up looks for clients it fits."""
     now = conn.execute("SELECT * FROM core.companies WHERE company_key = %s", (key,)).fetchone()
-    if now["data_level"] != "gold":
+    if now is None or now["data_level"] != "gold":
         return
     if old is None or old["data_level"] != "gold" or any(old[f] != now[f] for f in EMBEDDED):
         conn.execute("INSERT INTO work.jobs (kind, key, priority) VALUES ('embed', %s, 5) ON CONFLICT DO NOTHING",

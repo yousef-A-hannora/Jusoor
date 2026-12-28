@@ -9,6 +9,7 @@ Never stored: people without a decision-making title, free-mail addresses, a gue
 not say. A person must be tied to this company by the page: listed inside its organisation, worksFor it, or using
 an email on its domain. That leaves out article authors and customers quoted in a testimonial."""
 
+import json
 import re
 from urllib.parse import urlparse
 
@@ -60,9 +61,21 @@ def _host(url):
     return host[4:] if host.startswith("www.") else host
 
 
+_PUBLIC_SUFFIXES = frozenset({
+    "com.eg", "org.eg", "net.eg", "com.sa", "net.sa", "org.sa",
+    "co.ae", "com.kw", "co.uk", "com.jo",
+})
+
+
 def _on_domain(email, host):
-    domain = str(email or "").lower().replace("mailto:", "").strip().rpartition("@")[2]
-    return bool(host and domain and (domain == host or host.endswith("." + domain) or domain.endswith("." + host)))
+    raw = str(email or "").lower().replace("mailto:", "").strip()
+    if "@" not in raw:
+        return False
+    domain = raw.rpartition("@")[2].rstrip(".")
+    host = str(host or "").lower().rstrip(".")
+    if not host or not domain or domain in _PUBLIC_SUFFIXES:
+        return False
+    return domain == host or host.endswith("." + domain) or domain.endswith("." + host)
 
 
 def _works_for(person, orgs, host):
@@ -175,8 +188,12 @@ def forget(conn, company_key, full_name):
         rows = conn.execute("""SELECT record_id, record->'decision_makers' AS people FROM staging.records
                                WHERE jsonb_typeof(record->'decision_makers') = 'array'""").fetchall()
         for row in rows:
-            if any(name_key(p.get("full_name")) == key for p in row["people"] if isinstance(p, dict)):
-                conn.execute("UPDATE staging.records SET record = record - 'decision_makers' WHERE record_id = %s",
-                             (row["record_id"],))
+            people_list = row["people"] if isinstance(row["people"], list) else []
+            kept = [p for p in people_list if not (isinstance(p, dict) and name_key(p.get("full_name")) == key)]
+            if len(kept) != len(people_list):
+                conn.execute(
+                    "UPDATE staging.records SET record = jsonb_set(record, '{decision_makers}', %s::jsonb) WHERE record_id = %s",
+                    (json.dumps(kept, ensure_ascii=False), row["record_id"]),
+                )
         return conn.execute("DELETE FROM core.decision_makers WHERE company_key = %s AND name_key = %s",
                             (company_key, key)).rowcount
