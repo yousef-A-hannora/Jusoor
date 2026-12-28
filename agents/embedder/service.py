@@ -8,6 +8,8 @@ import asyncio
 import hashlib
 import logging
 
+from openai import OpenAIError
+
 from agents.checker import reviewer, store
 from agents.checker.run import run as check_all
 from agents.embedder import model
@@ -80,7 +82,16 @@ async def handle(job, service):
         return lambda conn: store.save(conn, company, changes) or mq.put(conn, "embed", company["company_id"])
     text, vector = model.company_text(after), None
     if company["text_hash"] != digest(text):
-        vector = (await asyncio.to_thread(model.embed_companies, [text]))[0]
+        try:
+            vector = (await asyncio.to_thread(model.embed_companies, [text]))[0]
+        except OpenAIError as problem:                       # no money or nobody there: the vector can wait, the check is kept
+            if checked:
+                raise Later(f"the embedding API does not answer ({type(problem).__name__})", 1800) from None
+
+            def save_check(conn):
+                store.save(conn, company, changes)
+                mq.put(conn, "embed", company["company_id"])
+            return save_check
 
     def save(conn):
         if not checked and store.save(conn, company, changes) is None:
@@ -106,7 +117,10 @@ def make_service(dsn=None):
 async def main():
     if llm.available():
         await check_all()
-    await asyncio.to_thread(fill_missing)
+    try:
+        await asyncio.to_thread(fill_missing)
+    except OpenAIError as problem:                           # the checks go on; the jobs wait for the vectors
+        logger.warning("the embedding API does not answer (%s): vectors are made later", problem)
     await make_service().run()
 
 

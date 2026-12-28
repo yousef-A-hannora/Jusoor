@@ -93,6 +93,37 @@ for status in (429, 402, 503):                       # used up, no money, not th
     assert session.request("extract", "p") == {} and session.usage["rate_limits"] == 1 and session.request("extract", "p") == {}
     assert session.usage["quota_skips"] == 1
 
+# ---------- the verifier goes on when the embedding API does not answer ----------
+from openai import OpenAIError  # noqa: E402
+
+from agents.embedder import service as embedder  # noqa: E402
+
+checks = []
+
+
+async def fake_check(company, known=None):
+    checks.append(company["company_id"])
+    return []
+
+
+def no_vectors(texts):
+    raise OpenAIError("no money")
+
+
+embedder.reviewer.check, embedder.model.embed_companies = fake_check, no_vectors
+company = conn.execute("""INSERT INTO core.companies (company_key, normalized_name, company_name, country, city, industry, phone, description,
+                          data_level, outreach_readiness) VALUES ('n:v', 'v', 'Nile Valves', 'EG', 'Cairo', 'Industrial Machinery',
+                          '+20223456780', 'Steel valves for water networks in Egypt.', 'gold', 'high') RETURNING company_id""").fetchone()["company_id"]
+embedder.mq.put(conn, "embed", company)
+service = embedder.make_service(DSN)
+asyncio.run(service.drain())
+job = conn.execute("SELECT state, attempts, run_after > now() AS later FROM work.jobs WHERE kind = 'embed' AND state = 'queued'").fetchone()
+assert checks == [company] and job["later"] and job["attempts"] == 0, "checked once, and only the vector waits"
+embedder.model.embed_companies = lambda texts: [[0.1] * 768 for _ in texts]
+conn.execute("UPDATE work.jobs SET run_after = now()")
+asyncio.run(service.drain())
+assert checks == [company] and conn.execute("SELECT count(*) AS n FROM core.company_embeddings").fetchone()["n"] == 1, "not checked again"
+
 # ---------- watched tickets: five new scores a day ----------
 user = conn.execute("INSERT INTO app.users (email, password_hash) VALUES ('a@b.co', 'x') RETURNING user_id").fetchone()["user_id"]
 ticket = conn.execute("INSERT INTO app.tickets (user_id, status, input) VALUES (%s, 'done', '{}') RETURNING ticket_id", (user,)).fetchone()["ticket_id"]
