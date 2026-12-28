@@ -8,6 +8,7 @@ collector's pipeline. Nothing here writes to core.companies.
 Facebook pages stay off: that tool reads them without looking at robots.txt, which agents/collector/agents/RULES.md forbids."""
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from agents.enricher.adaptive import AdaptivePipeline
@@ -59,6 +60,9 @@ class Engine:
 
     def __init__(self, service, cache_dir=None):
         self.service, self.loop = service, asyncio.get_running_loop()
+        # Its own threads: a company waits in its thread for the database, which works in the shared ones. When the
+        # companies took all of those (a server with few CPUs), everything waited for ever.
+        self.threads = ThreadPoolExecutor(service.slots, "enrich")
         cfg = get_enricher_settings()
         folder = Path(cache_dir or cfg.output_dir)      # OUTPUT_DIR
         search = SharedSearch(self._search_turn, base_url=cfg.jusoor_searxng_url, timeout=cfg.request_timeout,
@@ -102,7 +106,7 @@ class Engine:
                             company_name=company["company_name"], country=company["country"], city=company["city"], known=known,
                             missing_fields=[f for f in ENRICHABLE_FIELDS if not company.get(f)], tier=company["data_level"],
                             dry_run=True)
-        result = await asyncio.to_thread(self.pipeline.enrich, job)
+        result = await self.loop.run_in_executor(self.threads, self.pipeline.enrich, job)
         self.last = result
         if not result.filled and "search_unavailable" in result.notes:
             raise Later("the web search is not available", 900)

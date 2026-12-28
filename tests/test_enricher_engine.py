@@ -6,6 +6,7 @@ import asyncio
 import os
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 DSN = os.environ.get("JUSOOR_TEST_PG_DSN")
 if not DSN:
@@ -57,6 +58,7 @@ PoliteFetcher._allowed_by_robots = lambda self, url: "private" not in url
 
 
 async def drain():
+    asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(2))      # as on a small server: both slots busy
     service = enricher_service.make_service(None, DSN, slots=2, adaptive=True)
     await service.drain()
     service.conn.close()
