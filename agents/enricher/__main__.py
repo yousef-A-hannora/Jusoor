@@ -1,4 +1,4 @@
-"""CLI entrypoint for Agent 4 (Enricher): eval-snapshot | eval | init | seed | run-once | run | stats."""
+"""CLI entrypoint for Agent 4 (Enricher)."""
 
 import argparse
 import json
@@ -18,6 +18,11 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(prog="python -m agents.enricher")
     sub = parser.add_subparsers(dest="cmd", required=True)
+
+    smoke = sub.add_parser("smoke", help="Run three masked Gold companies through live discovery (dry run)")
+    smoke.add_argument("--snapshot", type=Path, default=Path(cfg.output_dir) / "gold_100.json")
+    smoke.add_argument("--out-dir", type=Path, default=Path(cfg.output_dir) / "smoke")
+    smoke.add_argument("--replay", type=Path, help="Offline replay from a previous Gold benchmark directory")
 
     p_snap = sub.add_parser("eval-snapshot", help="Freeze a stratified Gold sample from DuckDB")
     p_snap.add_argument("--duckdb", default=cfg.leads_db_path)
@@ -47,7 +52,18 @@ def main() -> None:
 
     args = parser.parse_args()
 
-    if args.cmd == "eval-snapshot":
+    if args.cmd == "smoke":
+        from agents.enricher.evaluation.smoke import run_smoke
+
+        if not args.snapshot.is_file():
+            parser.error("Missing Gold snapshot. Run python -m agents.enricher eval-snapshot first.")
+        try:
+            ok = run_smoke(args.snapshot, args.out_dir, replay=args.replay)
+        except ValueError as exc:
+            parser.error(str(exc))
+        if not ok:
+            raise SystemExit(1)
+    elif args.cmd == "eval-snapshot":
         from agents.enricher.evaluation.scoring import snapshot_gold_duckdb
 
         sample = snapshot_gold_duckdb(args.duckdb, size=args.size, seed=args.seed, out_path=args.out)

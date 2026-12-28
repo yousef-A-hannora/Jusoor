@@ -49,9 +49,9 @@ def next_action(c: CompanyContext, query_limit: int, page_limit: int, llm: bool)
             and not missing & {"industry", "description"}
             and not any(step["reason"] == "official website" for step in c.trace)):
         if domain:
-            query = f'site:{domain} "{name}"'
+            query = f"site:{domain} {name}"
         else:
-            query = f'"{c.alias or name}" {country} official website contact -site:facebook.com'
+            query = f"{c.alias or name} {country} official website contact -site:facebook.com"
         if query not in c.queries:
             return Action("search", query, "official website")
     if contact and not (missing & {"industry", "description"}) and c.wanted and (
@@ -65,17 +65,17 @@ def next_action(c: CompanyContext, query_limit: int, page_limit: int, llm: bool)
     if budget > 0 and (not c.accepted_site or need_contact):
         queries = []
         if domain and not c.accepted_site and c.site_attempts < 2:
-            queries.append((f'site:{domain} "{name}"', "email domain"))
+            queries.append((f"site:{domain} {name}", "email domain"))
         phone = c.hint("phone")
         if phone and not contact:
-            queries.append((f'"{phone}" "{name}" {country}', "check candidate phone"))
+            queries.append((f'"{phone}" {name} {country}', "check candidate phone"))
         if c.alias:
-            queries.append((f'"{c.alias}" {city} {country}', "bilingual alias"))
+            queries.append((f"{c.alias} {city} {country}", "bilingual alias"))
         if not c.queries:
-            queries.append((f'"{name}" "{city}" {country}' if city else f'"{name}" {country}', "initial identity"))
+            queries.append((f"{name} {city} {country}", "initial identity"))
         industry = facts.get("industry")
         if industry and need_contact and not phone and not c.facebook:
-            queries.append((f'"{name}" {city} {str(industry)[:55]} contact', "industry hint"))
+            queries.append((f"{name} {city} {str(industry)[:55]} contact", "industry hint"))
         if not c.sources and not c.facebook:
             queries.append((f"{name} {city or country}", "broaden discovery"))
         for query, reason in queries:
@@ -92,13 +92,13 @@ def next_action(c: CompanyContext, query_limit: int, page_limit: int, llm: bool)
         location = " ".join(part for part in (city, country) if part)
         followups = []
         if missing & {"website", "domain"} and not c.accepted_site and page_limit and c.site_attempts < 2:
-            followups.append((f'"{label}" {location} official website -site:facebook.com', "target website"))
+            followups.append((f"{label} {location} official website -site:facebook.com", "target website"))
         if missing & {"phone", "email"} and c.accepted_site:
             followups.append((f'site:{c.accepted_site} (contact OR "اتصل بنا")', "site contact"))
         if "phone" in missing:
-            followups.append((f'"{label}" {location} (phone OR WhatsApp OR هاتف OR واتساب)', "target phone"))
+            followups.append((f"{label} {location} (phone OR WhatsApp OR هاتف OR واتساب)", "target phone"))
         if "email" in missing:
-            followups.append((f'"{label}" {location} (email OR بريد)', "target email"))
+            followups.append((f"{label} {location} (email OR بريد)", "target email"))
         for query, reason in followups:
             if query not in c.queries:
                 return Action("search", query, reason)

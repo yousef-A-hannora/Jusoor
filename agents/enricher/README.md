@@ -274,6 +274,28 @@ Keep the source DuckDB snapshot read-only for reproducible comparisons. Use Post
 
 ## Evaluation
 
+### Three-company website discovery test
+
+Run from the repository root. The live command uses SearXNG, public websites and the configured provider, which may incur API charges. It bypasses search and evidence caches and never writes to PostgreSQL.
+
+```powershell
+python -m agents.enricher smoke
+```
+
+The test takes the first three eligible companies with distinct websites from `data/enricher/gold_100.json`. Keep this snapshot unchanged to repeat the same cases. If missing, create it with `python -m agents.enricher eval-snapshot`. Use `--snapshot PATH` for another frozen sample.
+
+Each job starts at Bronze with only name, country and city as company facts. The website, domain, address, company key, source URLs, contacts, industry and description are withheld. The report compares normalized website domains and saves the masked inputs, action traces, sources, outcomes and field scores in `data/enricher/smoke/<UTC timestamp>/results.json`. Treat reports as contact data. Exit code 0 means all three websites matched. Exit code 1 means at least one missed, differed or encountered a search outage.
+
+For offline replay, pass a previous Gold benchmark directory containing `query_cache.sqlite` and company evidence files. Replay uses exact recorded queries and URLs, reports gaps, and disables social and model calls. Incomplete recordings limit recovery.
+
+```powershell
+python -m agents.enricher smoke --replay data/enricher/live_mask10_1226/run2
+```
+
+For deterministic checks with synthetic companies and no saved data or services, run `python -m pytest -q tests/test_enricher_smoke.py`.
+
+### Gold snapshots
+
 New Gold snapshots require a nonblank name, industry, description and at least one contact. When evaluating older snapshots, the report flags records missing required Gold fields with `reference_incomplete` and includes them in the totals for reproducibility.
 
 ### Adaptive workflow

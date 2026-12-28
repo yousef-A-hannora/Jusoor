@@ -147,7 +147,7 @@ class FacebookLookupTool:
 
         query_name = re.split(r"\s*[|–—]\s*", company_name)[0].strip() or company_name
         queries: list[str] = [
-            f'"{query_name}"{hint} facebook',
+            f"{query_name}{hint} facebook",
             f"{query_name} facebook",
             f"{query_name} فيسبوك",
         ]

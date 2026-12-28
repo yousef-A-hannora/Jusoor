@@ -37,6 +37,21 @@ def job():
     )
 
 
+@pytest.mark.parametrize("name,city", [("Nile Pack", "New Cairo"), ("نيل باك", "القاهرة الجديدة")])
+def test_unquoted_discovery_rejects_unrelated_business(name, city):
+    record = job()
+    record.company_name, record.city = name, city
+    pipeline = make_pipeline([
+        SearchHit("https://other.example/", "Delta Motors", f"{city} +201001234567 sales@other.example"),
+    ], limit=10)
+    result = pipeline.enrich(record)
+    assert result.queries_used[0] == f"{name} {city} Egypt"
+    assert f"{name} {city} facebook" in result.queries_used
+    assert all('"' not in query for query in result.queries_used)
+    assert not result.filled
+    pipeline.fetcher.fetch.assert_not_called()
+
+
 @pytest.mark.parametrize("limit", [0, 1, 2, 3, 4])
 def test_search_budget_includes_social(limit):
     pipeline = make_pipeline([], limit)
