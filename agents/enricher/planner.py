@@ -1,85 +1,114 @@
-"""Which companies the enricher works on next. Small batches, so the order follows what clients ask for today.
+"""Select one next action, then reconsider after observing its result."""
+from typing import NamedTuple
 
-    1  what clients searched for and did not get enough of: their industries and countries
-    2  bronze with contact and description: only the industry is missing, no website to read
-    3  silver B2B with a website: only the description is missing
-    4  bronze with a website
-Consumer places (restaurants, shops, clinics) and companies without a website wait: agents/enricher/search.py."""
-
-import os
-
-from shared import llm, mq
-from shared.config import use_collector
-from shared.db.duckdb_repository import normalize_country_codes
-
-use_collector()
-from harness.collector.pipeline import enricher_approved  # noqa: E402
-
-BATCH = 500
-TRIAL = int(os.environ.get("ENRICHER_TRIAL", "200"))     # companies before a person approves (RULES.md)
-
-CONSUMER = (r"restaurant|cafe|café|coffee|dining|\ybar\y|juice|bakery|dessert|ice.cream|pizza|burger|food.truck|salon|barber|"
-            r"\yspa\y|beauty|nail|tattoo|massage|gym|fitness|sport|pharmacy|clinic|dentist|dental|doctor|hospital|"
-            r"health.care|medical.center|veterinar|\ypet|store|shop|boutique|supermarket|grocery|\ymall\y|retail|jewel|"
-            r"florist|flower|hotel|resort|hostel|lodging|landmark|historic|museum|\ypark\y|beach|cinema|entertainment|"
-            r"night|wedding|laundry|gas.station|fuel|parking|tour|preschool|kindergarten|school|college|university|"
-            r"government|mosque|church|worship|embassy|police|post.office|library|amenity=|leisure=|tourism=")
-
-FREE = """NOT EXISTS (SELECT 1 FROM core.enrichment_state e WHERE e.company_id = c.company_id
-                      AND (e.next_try_at IS NULL OR e.next_try_at > now()))
-          AND NOT EXISTS (SELECT 1 FROM work.jobs j WHERE j.kind = 'enrich' AND j.key = c.company_id::text
-                          AND j.state IN ('queued', 'running'))"""
-ONLY_INDUSTRY = ("c.data_level = 'bronze' AND (c.phone IS NOT NULL OR c.email IS NOT NULL)"
-                 " AND c.description IS NOT NULL AND c.industry IS NULL")
-GROUPS = [
-    (2, ONLY_INDUSTRY),
-    (3, "c.data_level = 'silver' AND c.website IS NOT NULL AND c.industry !~* %(consumer)s"),
-    (4, "c.data_level = 'bronze' AND c.website IS NOT NULL AND coalesce(c.industry, '') !~* %(consumer)s"),
-]
+from agents.enricher.context import CompanyContext
+from agents.enricher.pipeline import COUNTRY_NAMES
 
 
-def pick(conn, where, limit, **params):
-    return [row["company_id"] for row in conn.execute(
-        "SELECT c.company_id FROM core.companies c WHERE " + where + " AND " + FREE
-        + " ORDER BY c.company_id LIMIT %(limit)s", {"consumer": CONSUMER, "limit": limit, **params}).fetchall()]
+class Action(NamedTuple):
+    kind: str
+    target: str
+    reason: str
 
 
-def demand(conn, limit):
-    """Companies in the industries and countries of watched tickets that found fewer leads than asked for."""
-    if conn.execute("SELECT to_regclass('app.tickets') AS t").fetchone()["t"] is None:
-        return []
-    found = []
-    for ticket in conn.execute(
-            """SELECT t.search_plan FROM app.tickets t
-               WHERE t.status IN ('scoring', 'done') AND t.watch_until > now()
-                 AND (SELECT count(*) FROM app.ticket_leads l WHERE l.ticket_id = t.ticket_id) < t.target_leads
-               ORDER BY t.created_at DESC LIMIT 20""").fetchall():
-        plan = ticket["search_plan"]
-        words = [w for w in plan["priority_keywords"] if len(w) >= 4][:15]
-        countries = normalize_country_codes(plan["countries"])
-        if words and countries and len(found) < limit:
-            found += pick(conn, """c.data_level IN ('silver', 'bronze') AND c.website IS NOT NULL
-                                   AND c.country = ANY(%(countries)s) AND c.industry ILIKE ANY(%(words)s)""",
-                          min(limit - len(found), limit // 4 or 1), countries=list(countries),
-                          words=["%" + w + "%" for w in words])
-    return list(dict.fromkeys(found))
+def next_action(c: CompanyContext, query_limit: int, page_limit: int, llm: bool) -> Action | None:
+    missing = set(c.remaining())
+    if not missing:
+        return None
+    facts = c.facts()
+    name = c.job.company_name.split("|")[0].strip()
+    country = COUNTRY_NAMES.get(c.job.country, c.job.country)
+    city = c.hint("city") or ""
+    contact = facts.get("phone") or facts.get("email")
+    need_contact = not contact and bool(missing & {"phone", "email"})
+    needs_text = bool(missing & {"description", "industry", "city", "address"})
+    budget = query_limit - len(c.queries) if not c.search_down else 0
+    domain = c.mail_domain()
+    sites = [(u, c.ownership_hint(u)) for u in c.sites if u not in c.visited]
+    if not c.accepted_site and c.site_attempts < 2 and page_limit:
+        for reason in ("known domain", "social link", "email domain", "brand domain"):
+            for url, hint in sites:
+                if hint == reason:
+                    return Action("visit", url, reason)
+    if c.accepted_site and len(c.visited) < page_limit and missing & {"phone", "email", "description"}:
+        for url in c.links:
+            if url not in c.visited:
+                return Action("contact_page", url, "same-site evidence")
+
+    # A second pass must have new, substantive evidence from a page.
+    rich = any(m != "search_snippets" and len(t) >= 180 for _, t, m in c.sources)
+    can_extract = llm and not c.extraction_count and needs_text and c.sources
+    if llm and c.extraction_count == 1 and contact and missing & {"industry", "description"}:
+        if follow_up_sources(c):
+            return Action("extract", "", "new page evidence for promotion")
+    if can_extract and (rich or len(c.sources) >= 3 and need_contact or contact and len(c.sources) >= 2):
+        return Action("extract", "", "use current evidence before further discovery")
+    # Spend at most one spare query before stopping at promotion.
+    if (contact and missing & {"website", "domain"} and not c.accepted_site
+            and page_limit and c.site_attempts < 2 and budget > 0
+            and not missing & {"industry", "description"}
+            and not any(step["reason"] == "official website" for step in c.trace)):
+        if domain:
+            query = f'site:{domain} "{name}"'
+        else:
+            query = f'"{c.alias or name}" {country} official website contact -site:facebook.com'
+        if query not in c.queries:
+            return Action("search", query, "official website")
+    if contact and not (missing & {"industry", "description"}) and c.wanted and (
+        "phone" in c.wanted or "email" in c.wanted
+    ):
+        return None
+
+    if need_contact and not c.social_done and any(v.score >= 88 for v in c.facebook.values()):
+        return Action("social", "", "reuse strong social candidate")
+
+    if budget > 0 and (not c.accepted_site or need_contact):
+        queries = []
+        if domain and not c.accepted_site and c.site_attempts < 2:
+            queries.append((f'site:{domain} "{name}"', "email domain"))
+        phone = c.hint("phone")
+        if phone and not contact:
+            queries.append((f'"{phone}" "{name}" {country}', "check candidate phone"))
+        if c.alias:
+            queries.append((f'"{c.alias}" {city} {country}', "bilingual alias"))
+        if not c.queries:
+            queries.append((f'"{name}" "{city}" {country}' if city else f'"{name}" {country}', "initial identity"))
+        industry = facts.get("industry")
+        if industry and need_contact and not phone and not c.facebook:
+            queries.append((f'"{name}" {city} {str(industry)[:55]} contact', "industry hint"))
+        if not c.sources and not c.facebook:
+            queries.append((f"{name} {city or country}", "broaden discovery"))
+        for query, reason in queries:
+            query = " ".join(query.split())
+            if query not in c.queries:
+                return Action("search", query, reason)
+
+    if not c.social_done and (budget > 0 or c.facebook) and (
+        need_contact or (not rich and missing & {"industry", "description"})
+    ):
+        return Action("social", "", "unresolved promotion fields")
+    if budget > 0:
+        label = c.alias or name
+        location = " ".join(part for part in (city, country) if part)
+        followups = []
+        if missing & {"website", "domain"} and not c.accepted_site and page_limit and c.site_attempts < 2:
+            followups.append((f'"{label}" {location} official website -site:facebook.com', "target website"))
+        if missing & {"phone", "email"} and c.accepted_site:
+            followups.append((f'site:{c.accepted_site} (contact OR "اتصل بنا")', "site contact"))
+        if "phone" in missing:
+            followups.append((f'"{label}" {location} (phone OR WhatsApp OR هاتف OR واتساب)', "target phone"))
+        if "email" in missing:
+            followups.append((f'"{label}" {location} (email OR بريد)', "target email"))
+        for query, reason in followups:
+            if query not in c.queries:
+                return Action("search", query, reason)
+    if can_extract:
+        return Action("extract", "", "remaining semantic fields")
+    return None
 
 
-def top_up(conn):
-    """Add work when the queue is nearly empty. Returns the number of companies added."""
-    waiting = conn.execute("SELECT count(*) AS n FROM work.jobs WHERE kind = 'enrich' AND state IN ('queued', 'running')"
-                           ).fetchone()["n"]
-    room = BATCH - waiting if waiting < BATCH // 5 else 0
-    if not enricher_approved():
-        used = conn.execute("SELECT count(*) AS n FROM core.enrichment_state").fetchone()["n"] + waiting
-        room = min(room, TRIAL - used)
-    added = 0
-    # without an LLM nobody can choose the industry, so that group waits
-    groups = [group for group in GROUPS if group[1] != ONLY_INDUSTRY or llm.available()]
-    for priority, where in [(1, None), *groups]:
-        if added >= room:
-            break
-        ids = demand(conn, room) if where is None else pick(conn, where, room - added)
-        mq.put_many(conn, "enrich", [(company_id, 0) for company_id in ids], priority=priority)
-        added += len(ids)
-    return added
+def follow_up_sources(c: CompanyContext):
+    previous = {" ".join(t.split()).casefold() for _, t, _ in c.sources[:c.extracted_through]}
+    return [(url, text, method) for url, text, method in c.sources[c.extracted_through:]
+            if method != "search_snippets" and len(text.strip()) >= 100
+            and " ".join(text.split()).casefold() not in previous]

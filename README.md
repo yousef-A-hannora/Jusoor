@@ -48,7 +48,7 @@ flowchart TB
 | # | Agent | Question it answers | Runs as | Status | Code |
 |---|---|---|---|---|---|
 | 1 | Collector | Which companies exist, and what do we know about them? | `collector`, 24/7 | Built | [`agents/collector/`](agents/collector) |
-| 4 | Enricher | What is missing about a company, and can we prove it from the web? | `enricher` × N, 24/7 | Built for companies with a website; the web search is not connected yet | [`agents/enricher/`](agents/enricher) |
+| 4 | Enricher | What is missing about a company, and can we prove it from the web? | `enricher` × N, 24/7 | Built; starts as a trial a person approves | [`agents/enricher/`](agents/enricher) |
 | 2 | Profiler | Who is the client, what does it sell, to whom? | `ticket-worker` | Built | [`agents/profiler/`](agents/profiler) |
 | 3 | Identifier | Which gold companies could buy from the client? | `ticket-worker` | Built | [`agents/identifier/`](agents/identifier) |
 | 5 | Need scorer | Which leads need the client's offering, and why? | `scorer` × N | Built; needs buying signals for the timing part | [`agents/scorer/`](agents/scorer) |
@@ -212,7 +212,7 @@ Repeat it with `python -m agents.embedder.compare_models` (needs `numpy`). Anoth
 they are gold, with proof for every value.
 
 **How it works**
-- **Order of work** ([`planner.py`](agents/enricher/planner.py)): first the industries and countries of clients who got
+- **Order of work** ([`backlog.py`](agents/enricher/backlog.py)): first the industries and countries of clients who got
   fewer leads than they asked for; then bronze companies that only miss an industry; then silver and bronze B2B companies
   with a website. Restaurants, shops and clinics are left for later.
 - **Reads the company's own website** (home, contact, team) with the collector's code: robots.txt, one shared pace per
@@ -226,10 +226,26 @@ they are gold, with proof for every value.
 - **Starts as a trial:** 200 companies, whose records wait in `staging.records`. After a person checks them and sets
   `JUSOOR_ENRICHER_APPROVED=1` it goes on with all.
 
-**Not connected yet:** the search for companies without a website. It is one function,
-[`search_company`](agents/enricher/search.py).
+**The engine** ([`adaptive.py`](agents/enricher/adaptive.py), joined to the service by [`engine.py`](agents/enricher/engine.py))
+chooses one step at a time: search the web, open a page, or let the LLM read the evidence, and looks again at what is still
+missing after each step. A page counts only when it proves it is about this company. Its reader of Facebook pages is off,
+because it does not look at robots.txt. Benchmark on 20 gold companies with hidden fields: 42 of 57 fields filled, 30 the
+same as the hidden value ([details](agents/enricher/README.md#adaptive-benchmark-results)).
 
 Spec: [`agents/enricher/PLAN.md`](agents/enricher/PLAN.md)
+
+### Checker: only good data becomes searchable
+
+A company is gold when its fields are filled; that does not mean they are right. Before a gold company gets a vector,
+[`agents/checker/`](agents/checker) reads it:
+
+- **Fixed rules** find a phone that cannot exist, a template email, a page title instead of a name ("Home"), a city of another
+  country, a description of another branch, an industry that contradicts the name.
+- **An LLM** decides about what needs judgement. It may only use what the record says, and code checks every cure.
+- A field that cannot be cured is cleared and the company becomes silver, without a vector. Old values stay in
+  `core.quality_changes`. `python -m agents.checker.run --dry-run --report out.csv` shows what would change.
+
+First run: 34,764 gold companies, 308 cured, 1,233 made silver.
 
 ### 5. Need scorer: who needs it now
 

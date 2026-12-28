@@ -22,7 +22,7 @@ os.environ["EMBED_API_URL"] = "http://127.0.0.1:9"       # nobody answers there:
 
 from agents.embedder import service as embedder  # noqa: E402
 from agents.identifier import search  # noqa: E402
-from agents.enricher import enricher, planner, service as enricher_service  # noqa: E402
+from agents.enricher import backlog, enricher, service as enricher_service  # noqa: E402
 from agents.scorer import service as scorer_service  # noqa: E402
 from api import auth  # noqa: E402
 from shared import llm, mq, service as service_module, tickets  # noqa: E402
@@ -422,10 +422,10 @@ for i in range(20):
         website="https://burgerplace%d.com" % i)
 pipeline.process(conn)
 os.environ.pop("JUSOOR_ENRICHER_APPROVED")
-planner.TRIAL = 11                                   # one company was enriched above
-check(planner.top_up(conn) == 10 and planner.top_up(conn) == 0, "before approval: never more than the trial")
+backlog.TRIAL = 11                                   # one company was enriched above
+check(backlog.top_up(conn) == 10 and backlog.top_up(conn) == 0, "before approval: never more than the trial")
 os.environ["JUSOOR_ENRICHER_APPROVED"] = "1"
-planner.top_up(conn)
+backlog.top_up(conn)
 names = [x["company_name"] for x in conn.execute(
     """SELECT c.company_name FROM work.jobs j JOIN core.companies c ON c.company_id = j.key::int WHERE j.kind = 'enrich'""")]
 check(sum(x.startswith("Steel") for x in names) == 20 and not any(x.startswith("Burger") for x in names),
