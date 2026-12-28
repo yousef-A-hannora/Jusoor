@@ -175,6 +175,7 @@ Settings are read from the repository `.env` file (`agents/enricher/config.py`).
 | `REQUEST_TIMEOUT` | `15` | HTTP timeout in seconds |
 | `MAX_RESPONSE_BYTES` | `1500000` | Maximum website response size in bytes |
 | `SITE_DELAY_SECONDS` | `2.0` | Minimum gap between requests to the same site |
+| `USE_SCRAPLING_WEBSITES` | `true` | Allow one Scrapling render per eligible company page after HTTP |
 | `MAX_PAGES_PER_SITE` | `3` | Home page plus about/contact pages |
 | `USE_STEALTHY_SOCIAL` | `false` | Use Scrapling `StealthyFetcher` for Facebook pages |
 | `SOCIAL_ENABLED` | `true` | Turn the Facebook step on or off |
@@ -193,6 +194,14 @@ Settings are read from the repository `.env` file (`agents/enricher/config.py`).
 
 > [!TIP]
 The sample report tracks model calls and token usage per record and for the full run. The worker honors provider cooldowns and preserves job attempts when deferring work. The Gold description evaluator uses its own client.
+
+### JavaScript company pages
+
+Install the browser runtime with `scrapling install`. The worker, sampler and evaluation commands try HTTP first. A successful HTML page with a script and fewer than 180 characters of visible text can trigger one additional browser navigation. Contact evidence, contact links, login forms, detected challenges and robots exclusions suppress the attempt. The browser uses the same user agent and domain delay. It requests same-origin scripts and data, so sites that require third-party scripts may remain incomplete.
+
+The browser retries the same page within the planner's page budget. It adds time and network requests but consumes no search queries. Rendered content goes through the existing extraction and identity checks. Look for `website_browser:rendered`, `website_browser:no_improvement` or `website_browser:error:<type>` in result notes. Failed attempts retain the HTTP page.
+
+Set `USE_SCRAPLING_WEBSITES=false` for HTTP-only company pages. Facebook uses the separate `USE_STEALTHY_SOCIAL` setting.
 
 ### Adaptive search budget
 
@@ -362,7 +371,7 @@ The enricher stores verified field responses and selected candidate IDs in `evid
 Search and website fetching use separate HTTP connection pools. The connection reuse test runs a temporary loopback server and requires local network access.
 
 ```powershell
-py -m pytest tests/test_enricher.py tests/test_enricher_profile.py tests/test_enricher_budget.py tests/test_enricher_worker.py tests/test_enricher_adaptive.py tests/test_enricher_evaluation/gold_report.py -v --durations=10
+py -m pytest tests -o "python_files=test_enricher*.py" -v --durations=10
 ```
 
 The suite runs offline with fake search, fetch and social tools. It covers normalization, identity checks, structured extraction and verbatim gates, the circuit breaker, the Facebook fast path and judge, progressive chaining, the evidence pool, and masked Gold scoring. One test reads the DuckDB snapshot if it is present and skips otherwise.

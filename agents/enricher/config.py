@@ -27,6 +27,7 @@ class EnricherSettings(BaseSettings):
     site_delay_seconds: float = 2.0
     max_response_bytes: int = 1_500_000
     max_pages_per_site: int = 3
+    use_scrapling_websites: bool = True
     use_stealthy_social: bool = False  # Opt-in Scrapling StealthyFetcher for social fallback
 
     # Social circuit breaker

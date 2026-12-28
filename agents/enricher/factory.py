@@ -26,6 +26,7 @@ def build_pipeline(*, dry_run: bool = False) -> AdaptivePipeline:
         timeout=cfg.request_timeout,
         site_delay_seconds=cfg.site_delay_seconds,
         max_bytes=cfg.max_response_bytes,
+        render_websites=cfg.use_scrapling_websites,
     )
     api_key, base_url, model = cfg.llm_credentials()
     extractor = LLMFieldExtractor(api_key=api_key, base_url=base_url, model=model)

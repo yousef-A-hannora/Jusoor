@@ -70,6 +70,8 @@ class AdaptivePipeline:
         if not subpage:
             c.site_attempts += 1
         page = self.fetcher.fetch(url, country=c.job.country)
+        if page.browser_outcome:
+            c.notes.append(f"website_browser:{page.browser_outcome}")
         if page.blocked or page.error or not page.text:
             c.notes.append(f"site_unavailable: {url}")
             return
