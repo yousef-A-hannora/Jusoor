@@ -518,10 +518,8 @@ leads, best first, with the reasons).
 
 `POST /input/{user_id}` is gone: it stopped the server to ask questions in the terminal. A ticket does the same through the API.
 
-Environment variables: `OPENROUTER_API_KEY`, `PROFILE_MODEL`, `LEADS_MODEL`, `LEADS_DB_PATH`,
-`SCRAPLING_INTERNAL_REQUESTS` (0 or 1), `JUSOOR_PG_DSN`, `SCORER_MODEL`, `SCORER_SLOTS`, `SCORE_LEADS`, `SCORER_LLM_LEADS`, `ENRICHER_SLOTS`,
-`ENRICHER_TRIAL`, `JUSOOR_ENRICHER_APPROVED`, `EMBED_API_KEY`, `EMBED_API_URL`, `EMBED_MODEL`. `LEADS_DB_PATH` is a `.duckdb` file, or the collector's
-Postgres (`postgresql://...`) to give the API the same live data as the workflow. Keys live only in `.env`, which git ignores.
+**Settings:** [`.env.example`](.env.example) lists every environment variable with its default and what it does. Only the first part must
+be filled in. Keys live only in `.env`, which git ignores.
 
 ---
 
@@ -539,6 +537,7 @@ python -m tests.test_workflow --live
 # the scorer and the mapping tables (no database)
 python -m tests.test_scorer
 python -m tests.test_mapping
+python -m tests.test_env_example        # every setting the code reads is in .env.example
 python -m tests.test_checker            # with JUSOOR_TEST_PG_DSN also the database part
 python -m tests.test_odoo               # the same
 python -m tests.test_enricher_engine    # needs JUSOOR_TEST_PG_DSN

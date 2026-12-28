@@ -4,7 +4,8 @@
 #   crawler  app + browsers and the Scrapling MCP server: collector and enricher
 FROM python:3.13-slim AS app
 COPY requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir -r /tmp/requirements.txt
+# the cache keeps what was downloaded, so a build that a bad connection stopped goes on from there
+RUN --mount=type=cache,target=/root/.cache/pip pip install --retries 10 --timeout 60 -r /tmp/requirements.txt
 WORKDIR /srv/jusoor
 ENV PYTHONPATH=/srv/jusoor \
     PYTHONUNBUFFERED=1 \
@@ -14,4 +15,5 @@ ENTRYPOINT ["python", "-m"]
 
 FROM app AS crawler
 COPY agents/collector/requirements.txt /tmp/collector.txt
-RUN pip install --no-cache-dir -r /tmp/collector.txt "scrapling[ai]" && scrapling install && rm -rf /var/lib/apt/lists/*
+RUN --mount=type=cache,target=/root/.cache/pip pip install --retries 10 --timeout 60 -r /tmp/collector.txt "scrapling[ai]"
+RUN scrapling install && rm -rf /var/lib/apt/lists/*
