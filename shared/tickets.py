@@ -59,7 +59,7 @@ def get(conn, ticket_id, user_id):
     ticket["leads"] = conn.execute(
         """SELECT count(*) AS total, count(*) FILTER (WHERE l.state = 'scored') AS scored,
                   count(*) FILTER (WHERE l.state = 'failed') AS failed,
-                  count(*) FILTER (WHERE l.state = 'to_score') AS waiting,
+                  count(*) FILTER (WHERE l.state = 'to_score' AND l.first_batch) AS waiting,
                   count(*) FILTER (WHERE NOT l.first_batch) AS added_later
            FROM app.ticket_leads l JOIN core.companies c USING (company_id)
            WHERE l.ticket_id = %s """ + OPT_OUT_FILTER, (ticket_id,)).fetchone()
@@ -224,7 +224,11 @@ def add_leads(conn, ticket_id, rows, first_batch):
     are new. Puts one score job per lead: of the first batch only the best SCORE_LEADS (default 50), the rest stay
     'matched' and are shown without a score."""
     to_score = int(os.environ.get("SCORE_LEADS") or 50)
-    added, jobs = 0, []
+    per_day = int(os.environ.get("RESCORE_PER_DAY") or 5)
+    if not first_batch:                              # found later for a watched ticket: a few a day, the rest on the next days
+        ahead = conn.execute("""SELECT count(*) AS n FROM app.ticket_leads WHERE ticket_id = %s AND NOT first_batch
+                                AND (state = 'to_score' OR scored_at >= date_trunc('day', now()))""", (ticket_id,)).fetchone()["n"]
+    added = 0
     for item in rows:
         company_id, rank, fit_score, explanation, lead_tier, estimated_scale = item if len(item) == 6 else (*item, "gold", None)
         state = "to_score" if rank <= to_score or not first_batch else "matched"
@@ -236,9 +240,9 @@ def add_leads(conn, ticket_id, rows, first_batch):
         if row:
             added += 1
             if state == "to_score":
-                jobs.append((row["lead_id"], rank))
-    # a client who is waiting comes before leads added to a finished ticket
-    mq.put_many(conn, "score", jobs, priority=2 if first_batch else 4)
+                # a client who is waiting comes before leads added to a finished ticket
+                mq.put_many(conn, "score", [(row["lead_id"], rank)], priority=2 if first_batch else 4,
+                            wait_days=0 if first_batch else (ahead + added - 1) // per_day)
     return added
 
 
@@ -278,8 +282,10 @@ def refresh_leads_for_company(conn, company_id):
              AND l.state = 'scored'
              AND t.status IN ('scoring', 'done')
              AND t.watch_until > now()
+             AND (SELECT count(*) FROM app.ticket_leads x WHERE x.ticket_id = t.ticket_id AND NOT x.first_batch
+                  AND (x.state = 'to_score' OR x.scored_at >= date_trunc('day', now()))) < %s
            RETURNING l.lead_id, l.rank""",
-        (company_id,),
+        (company_id, int(os.environ.get("RESCORE_PER_DAY") or 5)),
     ).fetchall()
     if rows:
         mq.put_many(conn, "score", [(row["lead_id"], row["rank"]) for row in rows], priority=4)

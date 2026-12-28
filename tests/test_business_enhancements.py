@@ -263,7 +263,7 @@ class TestFeedbackAndChecker(unittest.TestCase):
             self.assertTrue(any("UPDATE core.enrichment_state SET next_try_at = now()" in s for s, _ in conn.calls))
             self.assertEqual(len(conn.many_calls), 1)
             _, rows = conn.many_calls[0]
-            self.assertEqual(rows, [("enrich", "777", 0, 1)])
+            self.assertEqual(rows, [("enrich", "777", 0, 1, 0, 0)])
 
     def test_positive_feedback_still_writes_scorer_outcomes(self):
         conn = _FakeConn(lambda sql, params: _FakeResult(rowcount=1))
@@ -344,7 +344,7 @@ class TestFeedbackAndChecker(unittest.TestCase):
         conn.many_calls.clear()
         n = checker.enqueue_rechecks(conn, days=90, limit=50)
         self.assertEqual(n, 1)
-        self.assertEqual(conn.many_calls[0][1], [("enrich", "11", 0, 2)])
+        self.assertEqual(conn.many_calls[0][1], [("enrich", "11", 0, 2, 0, 0)])
 
 
 class TestCompetitorWatchlistAndUI(unittest.TestCase):

@@ -21,14 +21,15 @@ def put(conn, kind, key, priority=5, rank=0):
     put_many(conn, kind, [(key, rank)], priority)
 
 
-def put_many(conn, kind, keys, priority=5):
-    """keys: [(key, rank)]."""
+def put_many(conn, kind, keys, priority=5, wait_days=0):
+    """keys: [(key, rank)]. wait_days: not before the start of that day from now (UTC)."""
     with conn.cursor() as cur:
         cur.executemany(
-            """INSERT INTO work.jobs (kind, key, rank, priority) VALUES (%s, %s, %s, %s)
+            """INSERT INTO work.jobs (kind, key, rank, priority, run_after)
+               VALUES (%s, %s, %s, %s, CASE WHEN %s > 0 THEN date_trunc('day', now()) + make_interval(days => %s) ELSE now() END)
                ON CONFLICT (kind, key) WHERE state IN ('queued', 'running')
                DO UPDATE SET priority = least(work.jobs.priority, EXCLUDED.priority)""",
-            [(kind, str(key), rank, priority) for key, rank in keys])
+            [(kind, str(key), rank, priority, wait_days, wait_days) for key, rank in keys])
 
 
 def claim(conn, kinds, worker):

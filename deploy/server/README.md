@@ -18,6 +18,18 @@ ssh -i <private key> -L 8080:127.0.0.1:8000 ubuntu@<server>
 
 Then open http://localhost:8080.
 
+## Which model the agents use
+
+**Rule: every agent that works 24/7 to make the data better uses Oracle's models** (verifier, enricher, signal collector, and
+any new one: give it `*data-env` in the compose file). The service `oracle-llm` ([`shared/llm_gateway.py`](../../shared/llm_gateway.py))
+sends their requests to Oracle. It has no key: the Oracle policy `jusoor-llm` allows only this server to use `generative-ai-chat`.
+
+- All agents together spend at most `LLM_DAILY_USD` (5) a day. After that their jobs wait; nothing is lost.
+- Start it once: `docker compose -f deploy/docker-compose.yml up -d oracle-llm`, with `DATA_LLM_*` in `deploy/.env`.
+- What each agent used: `SELECT * FROM work.llm_spend ORDER BY day DESC, usd DESC`.
+- It is paid from the Oracle credit. When the trial ends, remove `DATA_LLM_*`: the agents then use the same model as the rest.
+- On a new server: change the server's id in the policy.
+
 ## Tests and deploy
 
 [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) runs the tests on every push. A push to `main` that passes them goes live.

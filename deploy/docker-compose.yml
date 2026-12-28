@@ -27,6 +27,19 @@ x-env: &env
   DEFAULT_OUTPUT_LANGUAGE: ${DEFAULT_OUTPUT_LANGUAGE:-ar}
   COMPLIANCE_API_KEY: ${COMPLIANCE_API_KEY:-}
 
+# The agents that work on the data 24/7 (verifier in the embedder, enricher, signal collector) use the model of DATA_LLM_*:
+# on the Oracle server the service oracle-llm, with its daily cap. Without DATA_LLM_* they use the same one as the rest.
+x-data-env: &data-env
+  <<: *env
+  OPENROUTER_BASE_URL: ${DATA_LLM_BASE_URL:-${OPENROUTER_BASE_URL:-}}
+  OPENROUTER_API_KEY: ${DATA_LLM_API_KEY:-${OPENROUTER_API_KEY:-}}
+  LEADS_MODEL: ${DATA_LLM_MODEL:-${LEADS_MODEL:-openrouter/free}}
+  CHECK_MODEL: ${DATA_LLM_MODEL:-SovereignEG/Qwen4-35B-A3B}
+  CHECK_BACKUP_MODEL: ${DATA_LLM_MODEL:-gpt-oss-120b}
+  ENRICHER_MODEL: ${DATA_LLM_MODEL:-openrouter/free}
+  SIGNAL_CHECK_MODEL: ${DATA_LLM_MODEL:-google/gemini-2.5-flash-lite}
+  SIGNAL_CHECK_FALLBACK_MODEL: ${DATA_LLM_MODEL:-openai/gpt-4.1-mini}
+
 services:
   postgres:
     image: pgvector/pgvector:pg17-trixie          # postgres:17 + pgvector, same Debian: the old data keeps its order
@@ -96,22 +109,28 @@ services:
     working_dir: /srv/jusoor/agents/collector
     command: ["harness.collector", "run", "--minutes", "1440"]
 
+  oracle-llm:                                     # Oracle's models for the agents; needs a server that Oracle's policy allows
+    <<: *service
+    image: jusoor/oracle-llm:1
+    build: {context: .., dockerfile: deploy/Dockerfile, target: oracle-llm}
+    profiles: [oracle]
+    environment: {<<: *env, LLM_DAILY_USD: "${LLM_DAILY_USD:-5}"}
+    command: ["shared.llm_gateway"]
+
   enricher:
     <<: *service
-    environment: {<<: *env, JUSOOR_ENRICHER_APPROVED: "${JUSOOR_ENRICHER_APPROVED:-0}"}
+    environment: {<<: *data-env, JUSOOR_ENRICHER_APPROVED: "${JUSOOR_ENRICHER_APPROVED:-0}"}
     command: ["agents.enricher.service"]
 
-  embedder:
+  embedder:                                       # checks new gold companies (the verifier), then makes their vectors
     <<: *service
-    environment: *env
+    environment: *data-env
     command: ["agents.embedder.service"]
 
   signal-collector:
     <<: *service
     environment:
-      <<: *env
-      SIGNAL_CHECK_MODEL: ${SIGNAL_CHECK_MODEL:-google/gemini-2.5-flash-lite}
-      SIGNAL_CHECK_FALLBACK_MODEL: ${SIGNAL_CHECK_FALLBACK_MODEL-openai/gpt-4.1-mini}
+      <<: *data-env
       SIGNAL_CHECK_MIN_CONFIDENCE: ${SIGNAL_CHECK_MIN_CONFIDENCE:-0.70}
       SIGNAL_CHECK_BATCH_SIZE: ${SIGNAL_CHECK_BATCH_SIZE:-8}
       SIGNALS_TRIAL: ${SIGNALS_TRIAL:-200}

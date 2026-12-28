@@ -74,7 +74,7 @@ class ProviderSession:
         if time.monotonic() < self.resume_at:
             self.usage["quota_skips"] += 1
             return {}
-        from openai import OpenAI, RateLimitError, APIError
+        from openai import APIConnectionError, APIError, APIStatusError, OpenAI, RateLimitError
 
         if self.client is None:
             self.client = OpenAI(api_key=self.api_key, base_url=self.base_url, max_retries=0, timeout=30)
@@ -103,6 +103,9 @@ class ProviderSession:
             delay = int(retry) if retry.isdecimal() else 300
             self.resume_at = time.monotonic() + max(1, delay)
             self.usage["rate_limits"] += 1
-        except (APIError, ValueError, IndexError, TypeError):
+        except (APIError, ValueError, IndexError, TypeError) as exc:
             self.usage["errors"] += 1
+            if isinstance(exc, APIConnectionError) or (isinstance(exc, APIStatusError) and exc.status_code in (401, 402, 403, 500, 502, 503)):
+                self.resume_at = time.monotonic() + 300      # nobody there, or no money: the same as a used-up limit
+                self.usage["rate_limits"] += 1
         return {}
