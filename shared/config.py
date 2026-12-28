@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     profile_model: str = "openrouter/free" 
     leads_model: str = "openrouter/free"
     leads_db_path: str = "data/jusoor_levels.duckdb"
+    gold_lead_threshold: int = 100
+    enricher_timeout: float = 60.0
+    scorer_url: str = ""
+    enricher_url: str = ""
     scrapling_internal_requests: int = 3
     max_pages: int = 12
     timeout: int = 20

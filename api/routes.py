@@ -3,6 +3,7 @@ from fastapi import APIRouter, HTTPException
 
 from shared.schemas.lead_schemas import LeadMatchRequest, LeadMatchResponse
 
+from agents.identifier.clients import EnricherClient, ScorerClient
 from agents.identifier.matcher import LeadMatcherAgent
 
 from shared.config import get_settings
@@ -59,6 +60,10 @@ async def match_leads(payload: LeadMatchRequest) -> LeadMatchResponse:
             repository=repo,
             model=settings.leads_model,
             api_key=settings.openrouter_api_key.get_secret_value(),
+            gold_lead_threshold=settings.gold_lead_threshold,
+            enricher_timeout=settings.enricher_timeout,
+            scorer_client=ScorerClient(scorer_url=settings.scorer_url),
+            enricher_client=EnricherClient(enricher_url=settings.enricher_url),
         )
         return await agent.match(
             profile=payload.company_profile,
