@@ -2,7 +2,7 @@
 # (agents/collector_operator.md) starts in the background on that run's report while the next run starts at once;
 # at most one Devin at a time (if the last one is still working, this run's report is skipped).
 # Devin's process id is written to stats/operator/devin.pid: while it runs, the collector does not start crawling
-# new trial sources (Devin may be running their trial itself; one site must not get two crawlers). Postgres + SearXNG come from deploy/docker-compose.yml (started here if Docker is up).
+# new trial sources (Devin may be running their trial itself; one site must not get two crawlers). Postgres + SearXNG come from <repo>/deploy/docker-compose.yml (started here if Docker is up).
 # Stop: Ctrl+C (the current run stops after its current pages; nothing is lost, unfinished pages go back to the queue).
 #
 #   powershell -ExecutionPolicy Bypass -File agents\collector\scripts\collector_forever.ps1
@@ -18,7 +18,7 @@ $ErrorActionPreference = "Continue"
 $Harness = Split-Path -Parent $PSScriptRoot
 $Repo = Split-Path -Parent (Split-Path -Parent $Harness)      # <repo>/agents/collector -> <repo>
 $Python = Join-Path $Repo ".venv\Scripts\python.exe"
-$EnvFile = Join-Path $Harness "deploy\.env"
+$EnvFile = Join-Path $Repo "deploy\.env"      # one database for all agents: the main stack, never agents/collector/deploy
 $ReportDir = Join-Path $Harness "stats\collector_runs"
 $OperatorDir = Join-Path $Harness "stats\operator"
 New-Item -ItemType Directory -Force $ReportDir, $OperatorDir | Out-Null
@@ -36,7 +36,7 @@ $env:PYTHONIOENCODING = "utf-8"
 $env:PYTHONUNBUFFERED = "1"
 
 Set-Location $Harness
-docker compose -f deploy\docker-compose.yml --env-file $EnvFile up -d postgres searxng
+docker compose -f (Join-Path $Repo "deploy\docker-compose.yml") --env-file $EnvFile up -d postgres searxng
 
 $PidFile = Join-Path $OperatorDir "devin.pid"
 $devinProc = $null

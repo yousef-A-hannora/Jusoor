@@ -2,7 +2,7 @@
 $Harness = Split-Path -Parent $PSScriptRoot
 $Repo = Split-Path -Parent (Split-Path -Parent $Harness)      # <repo>/agents/collector -> <repo>
 $vars = @{}
-Get-Content (Join-Path $Harness "deploy\.env") | Where-Object { $_ -match "^\s*([A-Z_]+)=(.*)$" } | ForEach-Object {
+Get-Content (Join-Path $Repo "deploy\.env") | Where-Object { $_ -match "^\s*([A-Z_]+)=(.*)$" } | ForEach-Object {
     $vars[$Matches[1]] = $Matches[2].Trim()
 }
 $port = if ($vars["PG_PORT"]) { $vars["PG_PORT"] } else { "5432" }
