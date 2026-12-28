@@ -48,6 +48,8 @@ class FakeOdoo(BaseHTTPRequestHandler):
             return {"lang": "en_US"}
         if model == "res.country":
             return [{"id": 65}]
+        if method == "fields_get":
+            return {"iap_enrich_done": {"type": "boolean"}}
         table = cls.tags if model == "crm.tag" else cls.records
         if method == "create":
             new = max(table, default=0) + 1
@@ -129,6 +131,7 @@ def test_calls():
         odoo = Odoo(URL, "shop", "sales@shop.com", KEY)
         assert odoo.connect() == version
         first = service.send(odoo, LEAD)
+        assert FakeOdoo.records[first]["iap_enrich_done"] is True                    # no paid look-up from the client's credits
         assert service.send(odoo, LEAD) == first and len(FakeOdoo.records) == 1 and len(FakeOdoo.tags) == 1      # never twice
         FakeOdoo.records[first]["active"] = False
         assert service.send(odoo, LEAD) == first                                                                  # also when it was lost

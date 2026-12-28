@@ -82,6 +82,7 @@ ok([r["name"] for r in rows] == [c[0] for c in COMPANIES], "names, Arabic too: "
 ok([r["priority"] for r in rows] == ["3", "2", "1"], "hot, warm and later became 3, 2 and 1 stars")
 ok(all(r["country_id"] and r["tag_ids"] and r["type"] == "opportunity" and r["stage_id"] for r in rows),
    "country, tag and pipeline stage: " + str([r["country_id"][1] for r in rows]) + " " + str(rows[0]["stage_id"][1]))
+ok(odoo.search_read("crm.lead", [["id", "=", rows[0]["id"]]], ["iap_enrich_done"])[0]["iap_enrich_done"], "Odoo's paid enrichment is not used on them")
 ok("Fast delivery" in rows[0]["description"] and "test-company.com/about" in rows[0]["description"] and "<i>food" not in rows[0]["description"],
    "the notes hold the reasons with their sources, and web text is escaped")
 

@@ -102,7 +102,12 @@ class Odoo:
         info = self._rpc_version()
         self.version = int(re.match(r"\D*(\d+)", str(info)).group(1))
         if self.version >= 19:
-            context = self.call("res.users", "context_get")
+            try:
+                context = self.call("res.users", "context_get")
+            except OdooError as error:
+                if "status 404" in str(error):
+                    raise OdooError("This Odoo has no database with this name.") from None
+                raise
             if not isinstance(context, dict):
                 raise OdooError("Odoo refused the API key.")
         else:

@@ -38,7 +38,11 @@ def send(odoo, lead):
     if found:
         return found[0]["id"]
     country = odoo.search_read("res.country", [["code", "=", lead["country"]]], ["id"], 1)
-    return odoo.create("crm.lead", mapping.opportunity(lead, country[0]["id"] if country else None, tag(odoo)))
+    values = mapping.opportunity(lead, country[0]["id"] if country else None, tag(odoo))
+    # Odoo's paid "Lead Enrichment" looks up every new lead with an email, from the client's credits. Ours are complete.
+    if odoo.call("crm.lead", "fields_get", allfields=["iap_enrich_done"], attributes=["type"]):
+        values["iap_enrich_done"] = True
+    return odoo.create("crm.lead", values)
 
 
 class Sender:
