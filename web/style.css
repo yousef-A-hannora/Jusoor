@@ -79,6 +79,8 @@ a { color: var(--accent); }
 /* forms */
 label { display: block; margin-bottom: 16px; color: var(--ink); font-weight: 500; }
 input, textarea { display: block; width: 100%; margin-top: 6px; padding: 12px 14px; border: 1px solid #c6d3ce; border-radius: 10px; background: #fff; color: var(--ink); font: inherit; }
+.secret { -webkit-text-security: disc; text-security: disc; }
+.check input { display: inline-block; width: auto; margin: 0 8px 0 0; }
 .sign { width: min(420px, 100% - 40px); margin: 9vh auto; }
 .error { color: var(--error); }
 

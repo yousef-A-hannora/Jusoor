@@ -7,10 +7,10 @@ from pydantic import BaseModel, Field
 
 from api.tickets import current_user, database
 from integrations.odoo import store
-from integrations.odoo.client import Odoo, OdooError
+from integrations.odoo.client import NeedMore, Odoo, OdooError
+from shared.tickets import WORTH_SENDING
 
 route = APIRouter(prefix="/odoo")
-WORTH_SENDING = 30         # below it, in the live runs of 2026-12-28: competitors and companies of another kind
 NOT_CONNECTED = HTTPException(status_code=409, detail="Connect your Odoo first")
 
 
@@ -21,8 +21,8 @@ class Settings(BaseModel):
 
 class Connection(Settings):
     url: str = Field(min_length=4, max_length=300)
-    database: str = Field(min_length=1, max_length=100)
-    login: str = Field(min_length=1, max_length=254)
+    database: str = Field(default="", max_length=100)        # asked for only when Odoo does not tell
+    login: str = Field(default="", max_length=254)           # the same: Odoo 18 and before
     api_key: str = Field(min_length=8, max_length=300, repr=False)
 
 
@@ -38,11 +38,14 @@ def connection(user_id=Depends(current_user), conn=Depends(database)):
 
 @route.put("")
 def connect(given: Connection, user_id=Depends(current_user), conn=Depends(database)):
-    """Saved only after Odoo accepted the key and showed that this user may make leads."""
+    """The address and the key are enough for most. `need` names a field to ask the client for. Saved only after Odoo accepted
+    the key and showed that this user may read leads."""
     try:
-        odoo = Odoo(given.url, given.database, given.login, given.api_key)
+        odoo = Odoo(given.url, given.api_key, given.database, given.login)
         odoo.connect()
         odoo.search_read("crm.lead", [], ["id"], 1)
+    except NeedMore as more:
+        return {"connection": store.show(conn, user_id), "need": more.field, "message": str(more)}
     except OdooError as error:
         raise HTTPException(status_code=422, detail=str(error)) from None
     try:

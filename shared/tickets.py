@@ -8,6 +8,7 @@ from shared import mq
 
 WATCH_DAYS = 90        # how long new gold companies are added to a finished ticket
 TARGET_LEADS = 100     # companies the identifier finds for a ticket
+WORTH_SENDING = 30     # to a CRM: in the live runs of 2026-12-28, competitors and companies of another kind were below it
 
 
 class TicketError(ValueError):

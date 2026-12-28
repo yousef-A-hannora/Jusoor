@@ -295,10 +295,15 @@ the LLM profiler and LLM lead scoring.
 
 ---
 
-## Leads in the client's own Odoo
+## Leads in the client's own CRM
 
-A client connects their Odoo once on the page **Odoo** of the website, with its address, database, login and an API key. Nothing
-is installed in Odoo. Code: [`integrations/odoo/`](integrations/odoo), service `python -m integrations.odoo.service`.
+**Any CRM:** the button **Download CSV** on the page Final candidates gives the leads with a score of at least 30
+([`integrations/csv_file.py`](integrations/csv_file.py)). Odoo's import recognises all its columns by itself.
+
+### Odoo, connected
+
+A client connects their Odoo once on the page **Odoo** of the website, with its address and an API key. Odoo 18 and before also
+need the login; the database name is found, and asked for only when a server has several. Nothing is installed in Odoo. Code: [`integrations/odoo/`](integrations/odoo), service `python -m integrations.odoo.service`.
 
 - **Sent:** each scored lead becomes an opportunity in the pipeline of the user whose key it is: company, phone, email, website,
   address, stars from the band, the tag "Jusoor", and notes with the score, the reasons and their sources.
@@ -506,6 +511,7 @@ leads, best first, with the reasons).
 | `POST /tickets/{id}/cancel` | stop a ticket |
 | `POST /leads/{id}/feedback` | contacted, replied, meeting, quote, deal, not_interested |
 | `GET`, `PUT`, `PATCH`, `DELETE /odoo` | the client's Odoo connection (the API key is never returned) |
+| `GET /tickets/{id}/leads.csv` | the good leads as a file for any CRM |
 | `POST /odoo/leads` | send leads of a ticket to it: `{"ticket_id": ..., "lead_ids": [...]}`, without `lead_ids` all with a score of 30 or more |
 | `GET /health/live`, `GET /leads/stats` | liveness; companies per level |
 | `POST /leads/match` | gold leads for a `CompanyProfile`, without a ticket |

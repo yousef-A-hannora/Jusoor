@@ -4,11 +4,12 @@ from typing import Literal
 from uuid import UUID
 
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
 from api import auth
+from integrations.csv_file import leads_csv
 from shared import tickets
 from shared.db.setup import connect
 from shared.schemas.input_schemas import CompanyInput
@@ -101,6 +102,16 @@ def answer_questions(ticket_id: UUID, answers: dict[str, str], user_id=Depends(c
 def show_leads(ticket_id: UUID, only_new: bool = False, limit: int = Query(default=100, ge=1, le=1000),
                offset: int = Query(default=0, ge=0), user_id=Depends(current_user), conn=Depends(database)):
     return {"leads": tickets.leads(conn, ticket_id, user_id, only_new, limit, offset)}
+
+
+@route.get("/tickets/{ticket_id}/leads.csv")
+def download_leads(ticket_id: UUID, user_id=Depends(current_user), conn=Depends(database)):
+    """For the import of Odoo or any other CRM: the leads worth calling, best first."""
+    if tickets.get(conn, ticket_id, user_id) is None:
+        raise NOT_FOUND
+    found = [x for x in tickets.leads(conn, ticket_id, user_id, limit=1000) if x["need_score"] >= tickets.WORTH_SENDING]
+    return Response(leads_csv(found), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="jusoor-leads.csv"'})
 
 
 @route.get("/tickets/{ticket_id}/matches")

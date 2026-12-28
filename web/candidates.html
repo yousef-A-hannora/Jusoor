@@ -49,6 +49,23 @@
       <button class="button quiet small" data-lead="${safe(c.lead_id)}">Send to Odoo</button>`;
   }
 
+  // The file needs the token in a header, so it cannot be a plain link.
+  async function download(button) {
+    button.disabled = true;
+    try {
+      const response = await fetch(`/tickets/${ticket.ticket_id}/leads.csv`, { headers: { Authorization: "Bearer " + localStorage.token } });
+      if (!response.ok) throw new Error("Could not make the file. Try again.");
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(await response.blob());
+      link.download = "jusoor-leads.csv";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    } catch (problem) {
+      button.textContent = problem.message;
+    }
+    button.disabled = false;
+  }
+
   async function sendToOdoo(button, leadIds) {
     button.disabled = true;
     try {
@@ -78,11 +95,12 @@
     if (!ticket.leads.scored) return showEmpty("No scores yet", "We score your matches one by one. Come back in a moment.");
     const left = ticket.leads.waiting;
     document.querySelector("#content").innerHTML = `
-      <div class="page-head"><h1>Final candidates</h1> <button class="button small" id="all" title="Companies with a score of at least 30">Send the good ones to Odoo</button></div>
+      <div class="page-head"><h1>Final candidates</h1> <div class="actions" style="margin:0"><button class="button quiet small" id="csv">Download CSV</button> <button class="button small" id="all" title="Companies with a score of at least 30">Send the good ones to Odoo</button></div></div>
       <p class="lead">Your best matches, the ones that need you most first.${left ? ` ${left} are still being scored: refresh to see them.` : ""}</p>
       <div id="list" style="margin-top:30px"></div>
       <button class="button quiet" id="more" hidden>Show more</button>`;
     document.querySelector("#more").onclick = more;
+    document.querySelector("#csv").onclick = (event) => download(event.target);
     document.querySelector("#all").onclick = (event) => sendToOdoo(event.target, null);
     more();
   })();

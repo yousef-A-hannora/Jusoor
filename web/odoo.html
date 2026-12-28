@@ -15,16 +15,18 @@
   <div class="card" id="state" style="margin:30px 0" hidden></div>
   <form class="card" style="max-width:560px">
     <h2 id="title" style="font-size:1.4rem">Connect your Odoo</h2>
-    <label>Odoo address <input name="url" placeholder="https://your-company.odoo.com" required maxlength="300"></label>
-    <label>Database name <input name="database" placeholder="your-company" required maxlength="100"></label>
-    <label>Your Odoo login <input name="login" type="text" autocomplete="off" required maxlength="254"></label>
-    <label>API key <input name="api_key" type="password" autocomplete="off" required minlength="8" maxlength="300"></label>
-    <p>In Odoo: your picture &rarr; My Profile or Preferences &rarr; Security &rarr; New API Key. We keep it encrypted and never show it again.</p>
-    <label><input name="auto_send" type="checkbox" style="width:auto"> Send new leads by themselves</label>
+    <label>Odoo address <input name="url" placeholder="https://your-company.odoo.com" autocomplete="off" required maxlength="300"></label>
+    <label>API key <input name="api_key" class="secret" type="text" autocomplete="off" spellcheck="false" data-1p-ignore data-lpignore="true" required minlength="8" maxlength="300"></label>
+    <p>In Odoo: your picture &rarr; My Preferences &rarr; Security &rarr; New API Key. Copy it at once: Odoo shows it only one time. We keep it encrypted.</p>
+    <p id="need" role="status" hidden></p>
+    <label data-need="login" hidden>Your Odoo email <input name="login" type="text" autocomplete="off" spellcheck="false" data-1p-ignore data-lpignore="true" maxlength="254"></label>
+    <label data-need="database" hidden>Database name <input name="database" type="text" autocomplete="off" spellcheck="false" data-1p-ignore data-lpignore="true" maxlength="100"></label>
+    <label class="check"><input name="auto_send" type="checkbox"> Send new leads by themselves</label>
     <label>Lowest score to send by itself <input name="min_score" type="number" min="0" max="100" value="40"></label>
     <p class="error" role="alert" hidden></p>
     <button class="button">Test and connect</button>
   </form>
+  <p style="margin-top:30px; max-width:560px">Another CRM, or no API key? Open <a href="candidates.html">Final candidates</a> and choose “Download CSV”. Every CRM can import that file.</p>
 </main>
 
 <script src="app.js"></script>
@@ -32,6 +34,18 @@
   const form = document.querySelector("form");
   const error = document.querySelector(".error");
   const state = document.querySelector("#state");
+  const need = document.querySelector("#need");
+
+  // Most clients see two fields. An older Odoo needs one or two more: they appear only then.
+  function ask(field, message) {
+    need.textContent = message || "";
+    need.hidden = !message;
+    if (!field) return;
+    const label = document.querySelector(`[data-need="${field}"]`);
+    label.hidden = false;
+    label.querySelector("input").required = true;
+    label.querySelector("input").focus();
+  }
 
   function show(connection) {
     state.hidden = !connection;
@@ -39,8 +53,6 @@
     if (!connection) return;
     const n = connection.leads;
     form.url.value = connection.url;
-    form.database.value = connection.database;
-    form.login.value = connection.login;
     form.auto_send.checked = connection.auto_send;
     form.min_score.value = connection.min_score;
     state.innerHTML = `<h2 style="font-size:1.4rem">Connected</h2>
@@ -65,7 +77,10 @@
   async function run(action) {
     error.hidden = true;
     try {
-      show((await action()).connection);
+      const answer = await action();
+      show(answer.connection);
+      ask(answer.need, answer.message);
+      return !answer.need;
     } catch (problem) {
       error.textContent = problem.message;
       error.hidden = false;
@@ -76,10 +91,10 @@
     event.preventDefault();
     const button = form.querySelector("button");
     button.disabled = true;
-    await run(() => api("/odoo", { method: "PUT", body: JSON.stringify({
+    const done = await run(() => api("/odoo", { method: "PUT", body: JSON.stringify({
       url: form.url.value, database: form.database.value, login: form.login.value, api_key: form.api_key.value,
       auto_send: form.auto_send.checked, min_score: Number(form.min_score.value) }) }));
-    form.api_key.value = "";
+    if (done) form.api_key.value = "";
     button.disabled = false;
   };
 

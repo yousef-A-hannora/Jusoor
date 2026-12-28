@@ -59,12 +59,17 @@ async def work():
     s.conn.close()
 
 
-form = {"url": url, "database": database, "login": login, "api_key": key}
-bad = web.put("/odoo", json={**form, "api_key": "0123456789abcdef0123456789abcdef"}, headers=me)
+form = {"url": url, "api_key": key}
+bad = web.put("/odoo", json={**form, "login": login, "api_key": "0123456789abcdef0123456789abcdef"}, headers=me)
 ok(bad.status_code == 422, "a wrong API key: " + bad.json()["detail"])
-bad = web.put("/odoo", json={**form, "database": "no_such_database"}, headers=me)
+bad = web.put("/odoo", json={**form, "database": "no_such_database", "login": login}, headers=me)
 ok(bad.status_code == 422, "a wrong database: " + bad.json()["detail"])
 good = web.put("/odoo", json=form, headers=me)
+if good.json().get("need") == "login":
+    ok(True, "asks for the login: " + good.json()["message"])
+    good = web.put("/odoo", json={**form, "login": login}, headers=me)
+else:
+    ok(good.json()["connection"]["login"] == login, "the address and the key were enough")
 ok(good.status_code == 200, "connected: " + str(good.json().get("detail") or "Odoo " + str(good.json()["connection"]["version"])))
 ok(web.post("/odoo/leads", json={"ticket_id": str(ticket)}, headers=me).json() == {"queued": 3}, "three leads in the queue")
 asyncio.run(work())

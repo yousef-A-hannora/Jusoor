@@ -23,6 +23,14 @@ class OdooError(Exception):
         self.retry = retry
 
 
+class NeedMore(Exception):
+    """The address and the key are not enough for this Odoo: `field` is what to ask the client for."""
+
+    def __init__(self, field, message):
+        super().__init__(message)
+        self.field = field
+
+
 def local_allowed():
     return os.environ.get("JUSOOR_ODOO_LOCAL") == "1"
 
@@ -61,8 +69,10 @@ def readable(text):
 
 
 class Odoo:
-    def __init__(self, url, database, login, key):
-        self.url, self.database, self.login, self.key = clean_url(url), database.strip(), login.strip(), key.strip()
+    """database and login may be empty: connect() finds them where Odoo allows it."""
+
+    def __init__(self, url, key, database="", login=""):
+        self.url, self.key, self.database, self.login = clean_url(url), key.strip(), database.strip(), login.strip()
         self.http = requests.Session()
         self.version = None
         self.uid = None
@@ -98,23 +108,67 @@ class Odoo:
         return data.get("result")
 
     def connect(self):
-        """Finds the version and checks the key. Returns the version's main number."""
+        """Finds the version, checks the key and fills in the database and the login. Returns the version's main number."""
         info = self._rpc_version()
         self.version = int(re.match(r"\D*(\d+)", str(info)).group(1))
         if self.version >= 19:
+            self._connect_with_key()
+        else:
+            self._connect_with_login()
+        return self.version
+
+    def _connect_with_key(self):
+        """Odoo 19 and later knows the user by the key, and the database by the address when the server has only one."""
+        given = self.database
+        for name in [given] if given else ["", *self._databases()]:
+            self.database = name
             try:
                 context = self.call("res.users", "context_get")
             except OdooError as error:
-                if "status 404" in str(error):
-                    raise OdooError("This Odoo has no database with this name.") from None
+                if "status 404" in str(error):               # no such database, or the server has several
+                    continue
                 raise
-            if not isinstance(context, dict):
+            if not isinstance(context, dict) or not context.get("uid"):
                 raise OdooError("Odoo refused the API key.")
-        else:
-            self.uid = self._rpc("common", "authenticate", self.database, self.login, self.key, {})
+            user = self.search_read("res.users", [["id", "=", context["uid"]]], ["login"], 1)
+            self.login = user[0]["login"] if user else self.login
+            return
+        self.database = given
+        if given:
+            raise OdooError("This Odoo has no database with this name.")
+        raise NeedMore("database", "This server has more than one database. Write the name of yours: it is on Odoo's login page.")
+
+    def _connect_with_login(self):
+        """Odoo 18 and before: the key works only together with the user's login and the database."""
+        if not self.login:
+            raise NeedMore("login", f"Your Odoo is version {self.version}. It also needs the email you log in with.")
+        given = self.database
+        for name in [given] if given else self._databases():
+            try:
+                self.uid = self._rpc("common", "authenticate", name, self.login, self.key, {})
+            except OdooError as error:
+                if "no database" in str(error) and not given:
+                    continue
+                raise
             if not self.uid:
-                raise OdooError("Odoo refused the login. Check the database name, the email and the API key.")
-        return self.version
+                raise OdooError("Odoo refused the login. Check the email and the API key.")
+            self.database = name
+            return
+        raise NeedMore("database", "We could not find the name of your database. It is on Odoo's login page, or ask who manages your Odoo.")
+
+    def _databases(self):
+        """Names to try: the server's only database, else the first part of the address (my-company.odoo.com)."""
+        names = []
+        try:
+            _, data = self._post("/web/database/list", {"jsonrpc": "2.0", "method": "call", "params": {}})
+            listed = data.get("result") if isinstance(data, dict) else None
+            names = listed if isinstance(listed, list) and len(listed) == 1 else []
+        except OdooError as error:
+            if error.retry:
+                raise
+        host = urlsplit(self.url).hostname
+        guess = host.split(".")[0] if re.search(r"[a-z]", host) and "." in host else ""
+        return list(dict.fromkeys(name for name in [*names, guess] if isinstance(name, str) and name))
 
     def _rpc_version(self):
         _, data = self._post("/web/webclient/version_info", {"jsonrpc": "2.0", "method": "call", "params": {}})
@@ -131,7 +185,8 @@ class Odoo:
         if self.version >= 19:
             body = {**({"ids": ids} if ids is not None else {}), **({"context": context} if context else {}), **named}
             status, data = self._post(f"/json/2/{model}/{method}", body,
-                                      {"Authorization": "bearer " + self.key, "X-Odoo-Database": self.database})
+                                      {"Authorization": "bearer " + self.key,
+                                       **({"X-Odoo-Database": self.database} if self.database else {})})
             if status >= 400:
                 name = data.get("name", "") if isinstance(data, dict) else ""
                 if status == 401:

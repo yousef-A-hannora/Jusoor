@@ -5,6 +5,8 @@
 tests/live_odoo.py does the same against a real Odoo."""
 
 import asyncio
+import csv
+import io
 import json
 import os
 import threading
@@ -14,8 +16,9 @@ from cryptography.fernet import Fernet
 
 os.environ["CRM_SECRET_KEY"] = Fernet.generate_key().decode()
 
+from integrations import csv_file  # noqa: E402
 from integrations.odoo import client, mapping, secret, service, store  # noqa: E402
-from integrations.odoo.client import Odoo, OdooError  # noqa: E402
+from integrations.odoo.client import NeedMore, Odoo, OdooError  # noqa: E402
 
 KEY = "good-key-123456"
 LEAD = {"lead_id": 7, "need_score": 81, "band": "hot", "company_name": "Nile <b>Steel</b>", "country": "EG", "city": "Cairo",
@@ -27,7 +30,8 @@ LEAD = {"lead_id": 7, "need_score": 81, "band": "hot", "company_name": "Nile <b>
 
 
 class FakeOdoo(BaseHTTPRequestHandler):
-    version, records, tags, fail_next, die_after_create, seen = 19, {}, {}, None, False, []
+    version, records, tags, fail_next, seen = 19, {}, {}, None, []
+    databases = ["shop"]                             # None: the server does not list them
 
     def log_message(self, *args):
         pass
@@ -45,7 +49,7 @@ class FakeOdoo(BaseHTTPRequestHandler):
     def run(self, model, method, named):
         cls = type(self)
         if model == "res.users":
-            return {"lang": "en_US"}
+            return {"lang": "en_US", "uid": 2} if method == "context_get" else [{"id": 2, "login": "sales@shop.com"}]
         if model == "res.country":
             return [{"id": 65}]
         if method == "fields_get":
@@ -69,6 +73,8 @@ class FakeOdoo(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/web/webclient/version_info":
             return self.reply({"result": {"server_version_info": [cls.version, 0, 0, "final", 0, ""]}})
+        if self.path == "/web/database/list":
+            return self.reply({"result": cls.databases} if cls.databases is not None else {"error": {"message": "Access Denied"}})
         cls.seen.append(self.path)
         if cls.fail_next:
             status, cls.fail_next = cls.fail_next, None
@@ -78,7 +84,11 @@ class FakeOdoo(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             return self.end_headers()
         if self.path.startswith("/json/2/"):
-            assert self.headers["X-Odoo-Database"] == "shop"
+            name = self.headers["X-Odoo-Database"]
+            if name != "shop" and (name or cls.databases != ["shop"]):       # unknown, or not said and there are several
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
             if self.headers["Authorization"] != "bearer " + KEY:
                 return self.reply({"name": "werkzeug.exceptions.Unauthorized", "message": "Invalid apikey"}, 401)
             _, _, _, model, method = self.path.split("/")
@@ -86,6 +96,8 @@ class FakeOdoo(BaseHTTPRequestHandler):
                 return self.reply({"name": "odoo.exceptions.ValidationError", "message": "Not allowed here"}, 422)
             return self.reply(self.run(model, method, body))
         params = body["params"]
+        if params["method"] == "authenticate" and params["args"][0] != "shop":
+            return self.reply({"error": {"message": "x", "data": {"name": "psycopg2.OperationalError", "message": 'database "x" does not exist'}}})
         if params["method"] == "authenticate":
             return self.reply({"result": 2 if params["args"][2] == KEY else False})
         _, uid, key, model, method, args, named = params["args"]
@@ -121,14 +133,14 @@ def test_address():
     for bad in ("https://user:pass@shop.odoo.com", "ftp://x.com", "https://", "https://x.com:99999"):
         refused(lambda: client.clean_url(bad), "not a valid address")
     for inside in ("https://127.0.0.1", "https://10.0.0.5", "https://169.254.169.254", "https://localhost", "https://[::1]"):
-        refused(lambda: Odoo(inside, "d", "l", KEY).connect(), "cannot be reached")
+        refused(lambda: Odoo(inside, KEY).connect(), "cannot be reached")
     os.environ["JUSOOR_ODOO_LOCAL"] = "1"
 
 
 def test_calls():
     for version in (19, 18):
         FakeOdoo.version, FakeOdoo.records, FakeOdoo.tags, FakeOdoo.seen = version, {}, {}, []
-        odoo = Odoo(URL, "shop", "sales@shop.com", KEY)
+        odoo = Odoo(URL, KEY, "shop", "sales@shop.com")
         assert odoo.connect() == version
         first = service.send(odoo, LEAD)
         assert FakeOdoo.records[first]["iap_enrich_done"] is True                    # no paid look-up from the client's credits
@@ -136,12 +148,54 @@ def test_calls():
         FakeOdoo.records[first]["active"] = False
         assert service.send(odoo, LEAD) == first                                                                  # also when it was lost
         assert all(path.startswith("/json/2/") == (version == 19) for path in FakeOdoo.seen)
-        refused(lambda: Odoo(URL, "shop", "sales@shop.com", "bad-key-123456").connect(), "refused", retry=False)
+        refused(lambda: Odoo(URL, "bad-key-123456", "shop", "sales@shop.com").connect(), "refused", retry=False)
         FakeOdoo.fail_next = 503
         refused(lambda: odoo.search_read("crm.lead", [], ["id"]), "busy", retry=True)
         FakeOdoo.fail_next = 302
         refused(lambda: odoo.search_read("crm.lead", [], ["id"]), "redirects", retry=False)
-    refused(lambda: Odoo("http://127.0.0.1:9", "d", "l", KEY).connect(), "does not answer", retry=True)
+    refused(lambda: Odoo("http://127.0.0.1:9", KEY).connect(), "does not answer", retry=True)
+
+
+def asked(key=KEY, **given):
+    """What the client must still tell: 'login', 'database' or nothing."""
+    odoo = Odoo(URL, key, **given)
+    try:
+        odoo.connect()
+    except NeedMore as more:
+        return more.field
+    assert (odoo.database or "shop", odoo.login) == ("shop", "sales@shop.com"), (odoo.database, odoo.login)
+    return None
+
+
+def test_two_fields():
+    FakeOdoo.version, FakeOdoo.databases = 19, ["shop"]
+    assert asked() is None                                            # the address and the key are enough
+    FakeOdoo.databases = ["shop", "other"]
+    assert asked() == "database" and asked(database="shop") is None
+    FakeOdoo.version = 18
+    assert asked() == "login" and asked(login="sales@shop.com") == "database"
+    assert asked(login="sales@shop.com", database="shop") is None
+    FakeOdoo.databases = ["shop"]
+    assert asked(login="sales@shop.com") is None                      # its only database is found
+    FakeOdoo.databases = None
+    assert asked(login="sales@shop.com") == "database"
+    for version in (18, 19):
+        FakeOdoo.version, FakeOdoo.databases = version, ["shop"]
+        refused(lambda: Odoo(URL, "bad-key-123456", login="sales@shop.com").connect(), "refused")
+        refused(lambda: Odoo(URL, KEY, "wrong", "sales@shop.com").connect(), "no database with this name")
+    odoo = Odoo("https://my-company.odoo.com", KEY)
+    odoo._post = lambda *a, **k: (200, {"error": {}})
+    assert odoo._databases() == ["my-company"]                        # Odoo Online: the first part of the address
+
+
+def test_csv():
+    text = csv_file.leads_csv([LEAD, {**LEAD, "company_name": '=HYPERLINK("http://x")', "phone": None, "band": "later", "reasons": None,
+                                      "decision_makers": [], "city": "@cmd", "country": "SA"}])
+    assert text.startswith("\ufeff")
+    rows = list(csv.DictReader(io.StringIO(text[1:])))
+    assert rows[0]["Phone"] == "+20223456780" and rows[0]["Country"] == "Egypt" and rows[0]["Priority"] == "Very High"
+    assert rows[0]["Contact Name"] == "Mona Adel" and "81 / 100" in rows[0]["Notes"]
+    assert rows[1]["Company Name"].startswith("'=") and rows[1]["City"] == "'@cmd" and rows[1]["Phone"] == ""      # never a formula
 
 
 def test_mapping():
@@ -210,7 +264,11 @@ def test_database(dsn):
     ids = [company(n) for n in ("Alpha", "Beta", "boom")]
     first, leads = ticket("ann@a.com", [(ids[0], 80), (ids[1], 40)])
     FakeOdoo.version, FakeOdoo.records, FakeOdoo.tags = 19, {}, {}
-    form = {"url": URL, "database": "shop", "login": "sales@shop.com", "api_key": KEY}
+    form = {"url": URL, "api_key": KEY}
+    FakeOdoo.version, FakeOdoo.databases = 18, ["shop"]
+    more = web.put("/odoo", json=form, headers=ann).json()
+    assert more["need"] == "login" and "18" in more["message"] and more["connection"] is None, more
+    FakeOdoo.version = 19
     assert web.get("/odoo").status_code in (401, 403)
     assert web.post("/odoo/leads", json={"ticket_id": str(first)}, headers=ann).status_code == 409
     wrong = web.put("/odoo", json={**form, "api_key": "bad-key-123456"}, headers=ann)
@@ -227,6 +285,9 @@ def test_database(dsn):
     assert sorted(r["name"] for r in FakeOdoo.records.values()) == ["Alpha", "Beta"]
     shown = web.get(f"/tickets/{first}/leads", headers=ann).json()["leads"]
     assert [x["odoo"]["state"] for x in shown] == ["sent", "sent"]
+    file = web.get(f"/tickets/{first}/leads.csv", headers=ann)
+    assert file.status_code == 200 and "attachment" in file.headers["content-disposition"] and "Alpha" in file.text and "Beta" in file.text
+    assert web.get(f"/tickets/{first}/leads.csv", headers=bob).status_code == 404 and web.get(f"/tickets/{first}/leads.csv").status_code in (401, 403)
 
     # another ticket finds Alpha again: not sent twice; the refused one is shown, and does not stop the others
     second, _ = ticket("ann@a.com", [(ids[0], 90), (ids[2], 70)])
@@ -277,7 +338,7 @@ def test_database(dsn):
 
 
 if __name__ == "__main__":
-    for test in (test_address, test_calls, test_mapping, test_secret):
+    for test in (test_address, test_calls, test_two_fields, test_csv, test_mapping, test_secret):
         test()
         print("ok  ", test.__name__)
     if os.environ.get("JUSOOR_TEST_PG_DSN"):

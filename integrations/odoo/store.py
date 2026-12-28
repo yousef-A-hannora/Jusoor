@@ -46,7 +46,7 @@ def client(conn, user_id):
     row = conn.execute("SELECT * FROM app.odoo_connections WHERE user_id = %s", (user_id,)).fetchone()
     if row is None:
         return None
-    return Odoo(row["url"], row["database"], row["login"], secret.unlock(row["secret"]))
+    return Odoo(row["url"], secret.unlock(row["secret"]), row["database"], row["login"])
 
 
 def queue(conn, user_id, ticket_id=None, lead_ids=None, min_score=0):
