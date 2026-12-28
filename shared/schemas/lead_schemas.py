@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field, field_validator
 from shared.schemas.output_schemas import CompanyProfile
 
 LeadTier = Literal["golden", "bronze", "silver"]
+TicketStatus = Literal["pending", "final"]
 
 
 class DecisionMaker(BaseModel):
@@ -82,10 +83,22 @@ class LeadMatchRequest(BaseModel):
         return profile
 
 
+class EnricherCompletion(BaseModel):
+    """Completion signal returned by the Enricher after processing Silver leads."""
+
+    ticket_id: str
+    promoted_ids: list[str] = Field(default_factory=list)
+    failed_ids: list[str] = Field(default_factory=list)
+    timed_out: bool = False
+
+
 class LeadMatchResponse(BaseModel):
-    """Response payload of matched companies passed downstream to Agent 3 (enrichment)."""
+    """Response payload of matched companies passed downstream to Scorer."""
 
     company_name: str
+    ticket_id: str | None = None
+    ticket_status: TicketStatus = "final"
+    shortfall: int = 0
     total_requested: int
     total_returned: int
     tier_breakdown: dict[str, int]

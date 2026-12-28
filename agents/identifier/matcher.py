@@ -5,10 +5,12 @@ import logging
 import os
 import re
 from typing import Any
+from uuid import uuid4
 
 from dotenv import load_dotenv
 from openai import AsyncOpenAI, OpenAIError
 
+from agents.identifier.clients import EnricherClient, ScorerClient
 from agents.identifier.prompts import (
     BATCH_SCORING_PROMPT,
     CATEGORY_EXPANSION_PROMPT,
@@ -16,6 +18,7 @@ from agents.identifier.prompts import (
 from shared.db.duckdb_repository import COUNTRY_NAME_TO_CODE, normalize_country_codes
 from shared.schemas.lead_schemas import (
     DecisionMaker,
+    EnricherCompletion,
     LeadMatchResponse,
     LeadRecord,
     LeadTier,
@@ -118,6 +121,10 @@ class LeadMatcherAgent:
         batch_size: int = 10,
         tiers: tuple[LeadTier, ...] = ("golden",),
         by_meaning: bool = True,
+        gold_lead_threshold: int | None = None,
+        enricher_timeout: float | None = None,
+        scorer_client: ScorerClient | None = None,
+        enricher_client: EnricherClient | None = None,
     ):
         self.by_meaning = by_meaning
         self.tiers = tiers
@@ -126,6 +133,18 @@ class LeadMatcherAgent:
         self.api_key = api_key if api_key is not None else os.getenv("OPENROUTER_API_KEY", "")
         self.base_url = os.getenv("OPENROUTER_BASE_URL") or "https://openrouter.ai/api/v1"
         self.batch_size = batch_size
+        self.gold_lead_threshold = (
+            gold_lead_threshold
+            if gold_lead_threshold is not None
+            else int(os.getenv("GOLD_LEAD_THRESHOLD", "100"))
+        )
+        self.enricher_timeout = (
+            enricher_timeout
+            if enricher_timeout is not None
+            else float(os.getenv("ENRICHER_TIMEOUT", "60"))
+        )
+        self.scorer_client = scorer_client or ScorerClient()
+        self.enricher_client = enricher_client or EnricherClient()
         self._client: AsyncOpenAI | None = None
 
     def _get_client(self) -> AsyncOpenAI | None:
@@ -166,6 +185,17 @@ class LeadMatcherAgent:
         )
         return scored.fit_score, scored.matched.explanation
 
+    async def _attach_decision_makers(self, leads: list[MatchedLead]) -> None:
+        if not leads or not hasattr(self.repository, "decision_makers"):
+            return
+        people = await asyncio.to_thread(
+            self.repository.decision_makers, [lead.id for lead in leads]
+        )
+        for lead in leads:
+            lead.decision_makers = [
+                DecisionMaker(**person) for person in people.get(lead.id, [])
+            ]
+
     async def match(
         self,
         profile: CompanyProfile,
@@ -173,13 +203,16 @@ class LeadMatcherAgent:
         use_llm: bool = True,
         plan: dict[str, Any] | None = None,
     ) -> LeadMatchResponse:
-        """use_llm: the LLM writes the plan and scores the candidates. With a ready `plan` it is not asked for one."""
+        """Execute the 8-step Gold-first + Silver SQL fallback + Enricher + Scorer ticket flow."""
         plan = plan or await self.make_plan(profile, use_llm=use_llm)
         target_categories, priority_keywords = plan["categories"], plan["priority_keywords"]
         keywords, target_countries = set(plan["keywords"]), set(plan["countries"])
-        quotas = _compute_tier_quotas(total_leads, self.tiers)
+        gold_target = max(total_leads, self.gold_lead_threshold) if self.tiers == ("golden",) else total_leads
+        quotas = _compute_tier_quotas(gold_target, self.tiers)
         self_name_norm = profile.company_name.strip().lower()
+        ticket_id = uuid4().hex
 
+        # Step 1: Query Gold first (RAG + SQL).
         shortlists_by_tier: dict[LeadTier, list[_ScoredLead]] = {}
         for tier in self.tiers:
             shortlist_limit = max(quotas[tier] + 10, int(quotas[tier] * 1.5))
@@ -207,7 +240,6 @@ class LeadMatcherAgent:
             else:
                 candidates = await asyncio.to_thread(self.repository.get_by_tier, tier)
 
-            # Found by meaning first, then what only the words find. The client itself is never a lead.
             candidates = [
                 lead
                 for lead in [*close, *(lead for lead in candidates if lead.id not in similarity)]
@@ -248,25 +280,175 @@ class LeadMatcherAgent:
         selected, tier_breakdown = self._select_with_quotas(
             scored_by_tier=scored_by_tier,
             quotas=quotas,
-            total_leads=total_leads,
+            total_leads=gold_target,
+        )
+        gold_leads = [item.matched for item in selected]
+        await self._attach_decision_makers(gold_leads)
+        gold_count = len(gold_leads)
+
+        # Step 2: Normal path when Gold meets or exceeds GOLD_LEAD_THRESHOLD.
+        if gold_count >= self.gold_lead_threshold:
+            await self.scorer_client.send(
+                ticket_id=ticket_id,
+                ticket_status="final",
+                profile=profile,
+                leads=gold_leads,
+            )
+            return LeadMatchResponse(
+                company_name=profile.company_name,
+                ticket_id=ticket_id,
+                ticket_status="final",
+                shortfall=0,
+                total_requested=total_leads,
+                total_returned=gold_count,
+                tier_breakdown=tier_breakdown,
+                leads=gold_leads,
+            )
+
+        # Step 3: Query Silver via direct SQL (no embeddings or RAG), excluding Gold matches.
+        needed = self.gold_lead_threshold - gold_count
+        gold_ids = {lead.id for lead in gold_leads}
+        gold_names = {lead.company_name.strip().lower() for lead in gold_leads}
+
+        if hasattr(self.repository, "search_silver_sql"):
+            silver_candidates = await asyncio.to_thread(
+                self.repository.search_silver_sql,
+                keywords=keywords | _tokenize(" ".join(target_categories)),
+                countries=target_countries,
+                home_country=profile.country or "",
+                exclude_company_name=profile.company_name,
+                exclude_ids=gold_ids,
+                exclude_names=gold_names,
+                limit=needed,
+                priority_keywords=priority_keywords,
+                business_model=profile.business_model,
+            )
+        else:
+            raw_silver = await asyncio.to_thread(self.repository.get_by_tier, "silver")
+            silver_candidates = [
+                lead
+                for lead in raw_silver
+                if lead.id not in gold_ids
+                and lead.company_name.strip().lower() not in gold_names
+                and lead.company_name.strip().lower() != self_name_norm
+            ][:needed]
+
+        # Step 4: Send Gold companies to Scorer immediately.
+        if not silver_candidates:
+            await self.scorer_client.send(
+                ticket_id=ticket_id,
+                ticket_status="final",
+                profile=profile,
+                leads=gold_leads,
+            )
+            shortfall = self.gold_lead_threshold - gold_count
+            logger.warning(
+                "Shortfall [ticket=%s]: gold=%d < threshold=%d and no matching Silver companies found (shortfall=%d).",
+                ticket_id,
+                gold_count,
+                self.gold_lead_threshold,
+                shortfall,
+            )
+            return LeadMatchResponse(
+                company_name=profile.company_name,
+                ticket_id=ticket_id,
+                ticket_status="final",
+                shortfall=shortfall,
+                total_requested=total_leads,
+                total_returned=gold_count,
+                tier_breakdown=tier_breakdown,
+                leads=gold_leads,
+            )
+
+        await self.scorer_client.send(
+            ticket_id=ticket_id,
+            ticket_status="pending",
+            profile=profile,
+            leads=gold_leads,
         )
 
-        # Added after scoring, so people's details never go to the LLM.
-        if hasattr(self.repository, "decision_makers"):
-            people = await asyncio.to_thread(
-                self.repository.decision_makers, [item.matched.id for item in selected]
+        # Step 5 & 6: Send Silver to Enricher with same ticket_id, wait for completion, fetch promoted Gold by ID.
+        completion: EnricherCompletion = await self.enricher_client.enrich_and_wait(
+            ticket_id=ticket_id,
+            profile=profile,
+            silver_leads=silver_candidates,
+            timeout=self.enricher_timeout,
+        )
+
+        promoted_records: list[LeadRecord] = []
+        if completion.promoted_ids:
+            if hasattr(self.repository, "fetch_gold_by_ids"):
+                promoted_records = await asyncio.to_thread(
+                    self.repository.fetch_gold_by_ids, completion.promoted_ids
+                )
+            else:
+                all_gold = await asyncio.to_thread(self.repository.get_by_tier, "golden")
+                wanted_ids = set(completion.promoted_ids)
+                promoted_records = [lead for lead in all_gold if lead.id in wanted_ids]
+
+        # Exclude any company already sent in Step 4 and the supplier itself.
+        newly_promoted_records: list[LeadRecord] = []
+        seen_new_ids = set(gold_ids)
+        seen_new_names = set(gold_names)
+        for rec in promoted_records:
+            norm_name = rec.company_name.strip().lower()
+            if rec.id in seen_new_ids or norm_name in seen_new_names or norm_name == self_name_norm:
+                continue
+            seen_new_ids.add(rec.id)
+            seen_new_names.add(norm_name)
+            newly_promoted_records.append(rec)
+
+        newly_promoted_scored = [
+            self._deterministic_score(
+                lead=rec,
+                profile=profile,
+                target_categories=target_categories,
+                keywords=keywords,
+                target_countries=target_countries,
             )
-            for item in selected:
-                item.matched.decision_makers = [
-                    DecisionMaker(**person) for person in people.get(item.matched.id, [])
-                ]
+            for rec in newly_promoted_records
+        ]
+        if use_llm and self._get_client() is not None and newly_promoted_scored:
+            newly_promoted_scored = await self._llm_refine_matches(
+                profile, newly_promoted_scored, semaphore=asyncio.Semaphore(4)
+            )
+        newly_promoted_leads = [item.matched for item in newly_promoted_scored]
+        await self._attach_decision_makers(newly_promoted_leads)
+
+        # Step 7 & 8: Send ONLY newly promoted companies to Scorer, mark "final", log any shortfall.
+        await self.scorer_client.send(
+            ticket_id=ticket_id,
+            ticket_status="final",
+            profile=profile,
+            leads=newly_promoted_leads,
+        )
+
+        combined_leads = [*gold_leads, *newly_promoted_leads]
+        total_final = len(combined_leads)
+        shortfall = max(0, self.gold_lead_threshold - total_final)
+        if shortfall > 0 or completion.timed_out or completion.failed_ids:
+            logger.warning(
+                "Shortfall/enrichment summary [ticket=%s]: gold=%d silver_sent=%d promoted=%d failed=%d timed_out=%s total=%d/%d shortfall=%d.",
+                ticket_id,
+                gold_count,
+                len(silver_candidates),
+                len(newly_promoted_leads),
+                len(completion.failed_ids),
+                completion.timed_out,
+                total_final,
+                self.gold_lead_threshold,
+                shortfall,
+            )
 
         return LeadMatchResponse(
             company_name=profile.company_name,
+            ticket_id=ticket_id,
+            ticket_status="final",
+            shortfall=shortfall,
             total_requested=total_leads,
-            total_returned=len(selected),
-            tier_breakdown=tier_breakdown,
-            leads=[item.matched for item in selected],
+            total_returned=total_final,
+            tier_breakdown={"golden": total_final},
+            leads=combined_leads,
         )
 
     async def _expand_profile(
