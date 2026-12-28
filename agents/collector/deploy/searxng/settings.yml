@@ -1,13 +1,12 @@
 # Private SearXNG for discovery (localhost only, JSON output). Engines that accept metasearch traffic.
 # When an engine blocks or asks for a CAPTCHA we stop using it (no CAPTCHA solving, no proof-of-work engines):
 # duckduckgo (CAPTCHA since 2026-12-19), qwant (access denied) and mojeek (proof-of-work CAPTCHA) are left out.
+# bing is left out too: it answers metasearch with unrelated pages (2026-12-29: the website of 0 of 20 known companies, yahoo 16).
 use_default_settings:
   engines:
-    keep_only: [brave, bing, yahoo]
+    keep_only: [brave, yahoo]
 engines:
   - name: brave
-    disabled: false
-  - name: bing
     disabled: false
   - name: yahoo
     disabled: false
