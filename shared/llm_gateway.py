@@ -4,7 +4,8 @@
 
 There is no key: the server itself is allowed (instance principal). The address is only open inside Docker's network.
 LLM_DAILY_USD (default 5) is the most that all agents together spend in one day (UTC). After it every request gets 429 and
-the agents put their jobs off. work.llm_spend shows which agent used what."""
+the agents put their jobs off. The last LLM_CLIENT_USD (default 1) of it are only for the client's side, so that the work on
+the data never stops the website. work.llm_spend shows which agent used what."""
 
 import datetime
 import json
@@ -26,6 +27,8 @@ logger = logging.getLogger("jusoor.oracle_llm")
 REGION = os.environ.get("ORACLE_REGION", "me-riyadh-1")
 MODEL_REGIONS = os.environ.get("ORACLE_MODEL_REGIONS", "eu-frankfurt-1")      # where the model runs; Riyadh has none on demand
 DAILY_USD = float(os.environ.get("LLM_DAILY_USD", "5"))
+CLIENT_USD = float(os.environ.get("LLM_CLIENT_USD", "1"))
+CLIENT_SIDE = {"api", "ticket-worker", "scorer"}
 PRICES = {"openai.gpt-oss-120b": (0.15, 0.60), "openai.gpt-oss-20b": (0.07, 0.30)}      # USD for a million tokens in, out
 THINKING = 3000               # tokens on top of what the agent asked for: these models think first, and that counts too
 FINISH = {"max_tokens": "length", "length": "length"}
@@ -69,9 +72,8 @@ def record(agent, model, tokens_in, tokens_out):
        (agent, model, tokens_in, tokens_out, (tokens_in * price[0] + tokens_out * price[1]) / 1e6))
 
 
-@lru_cache(maxsize=256)
 def agent_name(address):
-    """Docker's name of the caller: jusoor-enricher-1.jusoor_default -> enricher."""
+    """Docker's name of the caller: jusoor-enricher-1.jusoor_default -> enricher. Not kept: an address moves to another container."""
     try:
         name = socket.gethostbyaddr(address)[0].split(".")[0]
     except OSError:
@@ -140,8 +142,9 @@ def complete(body, agent):
         return refuse(400, f"use one of: {', '.join(PRICES)}", "unknown_model")
     if body.get("stream") or body.get("tools") or not all(isinstance(m.get("content"), str) for m in body.get("messages") or [{}]):
         return refuse(400, "only plain text messages, without streaming or tools", "not_supported")
-    if spent() >= DAILY_USD:
-        return refuse(429, f"the agents' {DAILY_USD:g} USD for today are used up", "daily_cap", min(3600, until_tomorrow()))
+    limit = DAILY_USD if agent in CLIENT_SIDE else DAILY_USD - CLIENT_USD
+    if spent() >= limit:
+        return refuse(429, f"the {limit:g} USD of today for {agent} are used up", "daily_cap", min(3600, until_tomorrow()))
     try:
         answer = call_oracle(to_oracle(body, signer().tenancy_id))
     except requests.RequestException as error:

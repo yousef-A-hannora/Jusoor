@@ -12,7 +12,7 @@ READS = [r"os\.environ(?:\.get|\.pop|\.setdefault)?[\(\[]\s*[\"']([A-Z][A-Z0-9_]
 # Not for .env.example, with the reason
 LEFT_OUT = {
     "deploy/.env.example has them": "POSTGRES_PASSWORD PG_PORT PG_VOLUME API_PORT DATA_LLM_BASE_URL "
-                                    "DATA_LLM_API_KEY DATA_LLM_MODEL LLM_DAILY_USD ORACLE_REGION ORACLE_MODEL_REGIONS",
+                                    "DATA_LLM_API_KEY DATA_LLM_MODEL LLM_DAILY_USD LLM_CLIENT_USD ORACLE_REGION ORACLE_MODEL_REGIONS",
     "set by code, scripts or images": "PYTHONPATH PYTHONIOENCODING PYTHONUNBUFFERED PGDATA ENV_ARGS SCRAPLING_MCP_COMMAND "
                                       "SCRAPLING_MCP_ARGS JUSOOR_OPERATOR_PID_FILE JUSOOR_CALL_LOG JUSOOR_DEVIN_MODEL OUTPUT_DIR",
     "deploy/server scripts: have defaults, or come from SSH": "BACKUP_REMOTE KEEP_DAYS KEEP_LOCAL LOCAL_DIR PROJECT_DIR SSH_ORIGINAL_COMMAND",

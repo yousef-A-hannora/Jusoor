@@ -114,7 +114,7 @@ services:
     image: jusoor/oracle-llm:1
     build: {context: .., dockerfile: deploy/Dockerfile, target: oracle-llm}
     profiles: [oracle]
-    environment: {<<: *env, LLM_DAILY_USD: "${LLM_DAILY_USD:-5}"}
+    environment: {<<: *env, LLM_DAILY_USD: "${LLM_DAILY_USD:-5}", LLM_CLIENT_USD: "${LLM_CLIENT_USD:-1}"}
     command: ["shared.llm_gateway"]
 
   enricher:

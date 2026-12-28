@@ -12,6 +12,7 @@ if not DSN:
     print("skip (set JUSOOR_TEST_PG_DSN to an empty test database)")
     sys.exit(0)
 os.environ["JUSOOR_PG_DSN"], os.environ["LLM_DAILY_USD"] = DSN, "0.001"
+os.environ["LLM_CLIENT_USD"] = "0"
 
 import httpx2 as httpx  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -64,6 +65,11 @@ assert client.post("/v1/chat/completions", json=ask).status_code == 200, "below 
 full = client.post("/v1/chat/completions", json=ask)
 assert full.status_code == 429 and full.headers["x-should-retry"] == "false" and int(full.headers["retry-after"]) <= 3600
 assert len(sent) == 2, "nothing is sent to Oracle after the cap"
+
+gateway.CLIENT_USD, gateway.DAILY_USD = 0.001, 0.002           # 0.0015 are spent: the data agents stop, a client does not
+assert client.post("/v1/chat/completions", json=ask).status_code == 429
+gateway.agent_name = lambda address: "ticket-worker"
+assert client.post("/v1/chat/completions", json=ask).status_code == 200
 
 # ---------- what the agents do then ----------
 calls = []
