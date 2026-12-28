@@ -1,58 +1,136 @@
-# The work environment: database with the gold companies and their vectors, website, API, profiler and identifier.
-#   1. cp .env.example .env          and set EMBED_API_KEY
-#   2. put jusoor_vectors.dump (from the team) in data/
-#   3. docker compose up -d --build  then open http://localhost:8000
-# The whole system with the 24/7 collector and enricher is in deploy/docker-compose.yml.
+# The full Jusoor project in one command.
+#
+#   1. cp .env.example .env            and set OPENROUTER_API_KEY and EMBED_API_KEY (on SovereignEG one key does both)
+#   2. put the team's database file in data/ as jusoor.dump
+#   3. docker compose up -d --build    then open http://localhost:8000
+#
+# Step 3 starts the client's side: database, website and API, profiler, identifier, scorer, checker, embedder and Odoo sender.
+# The part that works 24/7 (collector and enricher) reads other people's websites and uses the LLM, so it starts only when asked:
+#
+#   docker compose --profile collect up -d --build
+#
+# deploy/docker-compose.yml is the same system for a server, with its own passwords.
 name: jusoor-dev
 
+x-service: &service
+  image: jusoor/app:1
+  build: {context: ., dockerfile: deploy/Dockerfile, target: app}
+  restart: unless-stopped
+  init: true
+  volumes: [".:/srv/jusoor"]                       # an edit in the code needs only: docker compose restart <service>
+  env_file: [{path: .env, required: false}]        # keys and models
+  environment: &env
+    JUSOOR_PG_DSN: postgresql://jusoor:${DEV_PG_PASSWORD:-jusoor}@postgres:5432/jusoor
+    LEADS_DB_PATH: postgresql://jusoor:${DEV_PG_PASSWORD:-jusoor}@postgres:5432/jusoor
+    JUSOOR_SEARXNG_URL: http://searxng:8080
+    SCRAPLING_MCP_COMMAND: scrapling
+  depends_on:
+    setup: {condition: service_completed_successfully}
+
+x-crawler: &crawler
+  <<: *service
+  profiles: [collect]
+  image: jusoor/crawler:1                          # the same, with browsers for pages that need JavaScript
+  build: {context: ., dockerfile: deploy/Dockerfile, target: crawler}
+  shm_size: 512m
+
 services:
-  postgres:
+  # ------------------------------------------------------------------ data
+  postgres:                                        # companies, vectors (pgvector) and the message queue
     image: pgvector/pgvector:pg17-trixie
+    restart: unless-stopped
     environment:
       POSTGRES_USER: jusoor
       POSTGRES_PASSWORD: ${DEV_PG_PASSWORD:-jusoor}         # only reachable from this computer
       POSTGRES_DB: jusoor
+      DB_DUMP: ${DB_DUMP:-jusoor.dump}
     configs:
-      - source: restore                                   # Postgres runs this once, when its volume is new
+      - source: restore                            # Postgres runs this once, when its volume is new
         target: /docker-entrypoint-initdb.d/restore.sh
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./data:/data:ro
+    shm_size: 256m
     ports: ["127.0.0.1:${DEV_PG_PORT:-5436}:5432"]
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "jusoor"]
       interval: 3s
-      retries: 60
+      retries: 20
+      start_period: 15m                            # the first start loads the dump: about a minute, more on a slow disk
 
-  web:
-    build:
-      context: .
-      dockerfile_inline: |
-        FROM python:3.13-slim
-        COPY requirements.txt /tmp/requirements.txt
-        RUN pip install --no-cache-dir -r /tmp/requirements.txt
-        WORKDIR /srv/jusoor
-        ENV PYTHONUNBUFFERED=1
-    command: sh -c "python -m shared.db.setup && python run_local.py"
-    environment:
-      HOST: 0.0.0.0
-      JUSOOR_PG_DSN: postgresql://jusoor:${DEV_PG_PASSWORD:-jusoor}@postgres:5432/jusoor
-      LEADS_DB_PATH: postgresql://jusoor:${DEV_PG_PASSWORD:-jusoor}@postgres:5432/jusoor
-      EMBED_API_KEY: ${EMBED_API_KEY:-}
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-    volumes: [".:/srv/jusoor"]                            # an edit in the code needs only: docker compose restart web
-    ports: ["127.0.0.1:${DEV_WEB_PORT:-8000}:8000"]
+  setup:                                           # creates or updates the tables, then stops
+    <<: *service
+    restart: "no"
+    command: ["shared.db.setup"]
     depends_on:
       postgres: {condition: service_healthy}
+
+  # ------------------------------------------------------------------ the client's side
+  web:                                             # website and API
+    <<: *service
+    command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports: ["127.0.0.1:${DEV_WEB_PORT:-8000}:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health/live', timeout=3)"]
+      interval: 10s
+      retries: 6
+      start_period: 60s
+
+  ticket-worker:                                   # profiler, identifier, follow-up
+    <<: *service
+    command: ["workflow.ticket_worker"]
+
+  scorer:                                          # more at the same time: docker compose up -d --scale scorer=3
+    <<: *service
+    command: ["agents.scorer.service"]
+
+  embedder:                                        # checks each new gold company, then makes its vector
+    <<: *service
+    command: ["agents.embedder.service"]
+
+  odoo:                                            # sends leads to the clients' own Odoo; needs CRM_SECRET_KEY
+    <<: *service
+    command: ["integrations.odoo.service"]
+
+  # ------------------------------------------------------------------ 24/7, only with --profile collect
+  collector:                                       # finds companies
+    <<: *crawler
+    working_dir: /srv/jusoor/agents/collector
+    environment:
+      <<: *env
+      PYTHONPATH: /srv/jusoor/agents/collector
+    command: ["harness.collector", "run", "--minutes", "1440"]
+
+  enricher:                                        # completes them; its first records wait for a person's approval
+    <<: *crawler
+    command: ["agents.enricher.service"]
+
+  searxng:                                         # private web search of the collector and the enricher
+    image: searxng/searxng:latest
+    profiles: [collect]
+    restart: unless-stopped
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-only-reachable-inside-docker}
+    volumes: ["./agents/collector/deploy/searxng:/etc/searxng"]
+    mem_limit: 300m
 
 configs:
   restore:
     content: |
-      if [ -f /data/jusoor_vectors.dump ]; then
-        echo "restoring data/jusoor_vectors.dump"
-        pg_restore -U jusoor -d jusoor --no-owner /data/jusoor_vectors.dump
+      file=""
+      for name in "$$DB_DUMP" jusoor_vectors.dump; do
+        if [ -z "$$file" ] && [ -f "/data/$$name" ]; then file="/data/$$name"; fi
+      done
+      if [ -z "$$file" ]; then
+        echo "no data/$$DB_DUMP: the database starts empty"
       else
-        echo "data/jusoor_vectors.dump not found: the database starts empty"
+        echo "loading $$file"
+        if ! pg_restore -U jusoor -d jusoor --no-owner --exit-on-error -j 4 "$$file"; then
+          echo "loading $$file FAILED. Emptying the new database, so that the next start tries again."
+          rm -rf "$$PGDATA"/*
+          exit 1
+        fi
+        echo "loaded $$file"
       fi
 
 volumes:

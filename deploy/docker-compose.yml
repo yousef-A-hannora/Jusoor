@@ -1,4 +1,5 @@
-# All of Jusoor on one server (4 GB RAM or more; the collector's browsers need most of it).
+# All of Jusoor on one server (4 GB RAM or more; the collector's browsers need most of it), with its own passwords.
+# On your own computer use docker-compose.yml in the root folder instead.
 #   cp deploy/.env.example deploy/.env                      (set the passwords)
 #   docker compose -f deploy/docker-compose.yml build
 #   docker compose -f deploy/docker-compose.yml up -d
@@ -19,7 +20,10 @@ x-env: &env
   OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
   PROFILE_MODEL: ${PROFILE_MODEL:-openrouter/free}
   LEADS_MODEL: ${LEADS_MODEL:-openrouter/free}
+  OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-}
   EMBED_API_KEY: ${EMBED_API_KEY:-}
+  JUSOOR_SEARXNG_URL: http://searxng:8080
+  SCRAPLING_MCP_COMMAND: scrapling
 
 services:
   postgres:
@@ -39,7 +43,7 @@ services:
 
   setup:                                          # creates or updates the schema, then stops
     <<: *service
-    build: {context: .., dockerfile: deploy/Dockerfile}
+    build: {context: .., dockerfile: deploy/Dockerfile, target: crawler}
     restart: "no"
     environment: *env
     command: ["shared.db.setup"]
@@ -74,7 +78,6 @@ services:
     environment:
       <<: *env
       PYTHONPATH: /srv/jusoor/agents/collector
-      JUSOOR_SEARXNG_URL: http://searxng:8080
       JUSOOR_ENRICHER_APPROVED: ${JUSOOR_ENRICHER_APPROVED:-0}
     working_dir: /srv/jusoor/agents/collector
     command: ["harness.collector", "run", "--minutes", "1440"]
@@ -89,7 +92,7 @@ services:
     environment: *env
     command: ["agents.embedder.service"]
 
-  searxng:                                        # the collector's discovery only
+  searxng:                                        # web search of the collector and the enricher
     image: searxng/searxng:latest
     restart: unless-stopped
     environment:

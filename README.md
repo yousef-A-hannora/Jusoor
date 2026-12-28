@@ -352,8 +352,8 @@ Jusoor/
 ├── api/                      FastAPI: main.py, tickets.py, auth.py, routes.py
 ├── web/                      the website: plain HTML pages, one style.css, one app.js
 ├── run_local.py              website, API, ticket worker, scorer and embedder in one process
-├── docker-compose.yml        the work environment in one command
-├── deploy/                   docker-compose and Dockerfile of the whole system
+├── docker-compose.yml        the full project in one command
+├── deploy/                   Dockerfile of the services; docker-compose for a server
 ├── tests/                    the agents and services together
 ├── .env.example
 └── requirements.txt
@@ -363,10 +363,9 @@ Jusoor/
 
 ## Getting started
 
-### The work environment, in one command
+### The full project, in one command
 
-You need only [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Compose 2.23.1 or newer) and Git. This
-starts the database with 7,713 gold companies and their vectors, the website, the API, the profiler, the identifier and the scorer.
+You need only [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Compose 2.24 or newer) and Git.
 
 1. Get the code:
 
@@ -375,15 +374,16 @@ starts the database with 7,713 gold companies and their vectors, the website, th
    cd Jusoor
    ```
 
-2. Make your settings file (PowerShell and bash) and set `EMBED_API_KEY` in it. `OPENROUTER_API_KEY` is optional:
+2. Make your settings file and set `OPENROUTER_API_KEY` and `EMBED_API_KEY` in it. On SovereignEG one key does both:
 
    ```bash
    cp .env.example .env
    ```
 
-3. Put `jusoor_vectors.dump`, shared inside the team, in the folder `data/`. It holds company contacts: never commit it.
+3. Put the database file, shared inside the team, in the folder `data/` with the name `jusoor.dump`. It holds company contacts:
+   never commit it. Without it everything starts, with an empty database.
 
-4. Start everything ([`docker-compose.yml`](docker-compose.yml)). The first time takes a few minutes:
+4. Start ([`docker-compose.yml`](docker-compose.yml)). The first time builds the images and loads the database:
 
    ```bash
    docker compose up -d --build
@@ -391,21 +391,30 @@ starts the database with 7,713 gold companies and their vectors, the website, th
 
 5. Open http://localhost:8000 and create an account. The API docs are at http://localhost:8000/docs.
 
-Check that the vectors arrived (7713):
+This runs the client's side: `postgres`, `web`, `ticket-worker` (profiler and identifier), `scorer`, `embedder` (with the checker)
+and `odoo`.
+
+**The part that works 24/7** (`collector`, `enricher` and their web search) reads other people's websites and uses the LLM, so it
+starts only when you ask for it. Let one computer of the team do this, not all:
 
 ```bash
-docker compose exec postgres psql -U jusoor -d jusoor -c "select count(*) from core.company_embeddings"
+docker compose --profile collect up -d --build
 ```
 
 | Task | Command |
 |---|---|
-| See what it is doing | `docker compose logs -f web` |
-| Use your edits in the Python code | `docker compose restart web` (pages in `web/` need only a refresh) |
-| After a change in `requirements.txt` | `docker compose up -d --build` |
-| Stop, keeping the data | `docker compose down` |
-| **Delete the local database** and load the dump again | `docker compose down -v`, then `docker compose up -d` |
+| What is running | `docker compose ps` |
+| See what a service is doing | `docker compose logs -f ticket-worker scorer` |
+| Use your edits in the Python code | `docker compose restart web ticket-worker scorer` (pages in `web/` need only a refresh) |
+| Finish tickets sooner | `docker compose up -d --scale scorer=3` |
+| Check the data | `docker compose exec postgres psql -U jusoor -d jusoor -c "select data_level, count(*) from core.companies group by 1"` |
+| Stop only the 24/7 part | `docker compose stop collector enricher searxng` |
+| Stop everything, keeping the data | `docker compose --profile collect down` |
+| **Delete the local database** and load the file again | `docker compose --profile collect down -v`, then start again |
 
-- **The database is empty?** The dump is loaded only when the database is created. Put it in `data/`, then use the last row.
+- **The database is empty, or has only 7,713 companies?** The file is loaded only when the database is new. Use the last row.
+- **Odoo:** make `CRM_SECRET_KEY` once with `docker compose run --rm --no-deps web integrations.odoo.secret`, put it in `.env`, and start
+  again.
 - **A port is taken?** Set `DEV_WEB_PORT` (8000) or `DEV_PG_PORT` (5436) in `.env`.
 - **Database address** for other tools: `postgresql://jusoor:jusoor@127.0.0.1:5436/jusoor`, only from your computer.
 - **Without `EMBED_API_KEY`** the identifier matches by words, not by meaning.
@@ -413,8 +422,8 @@ docker compose exec postgres psql -U jusoor -d jusoor -c "select count(*) from c
 To share a newer copy of the data (without users and tickets):
 
 ```bash
-docker compose exec postgres sh -c "pg_dump -U jusoor -d jusoor -Fc -N app -N work --no-owner -f /tmp/vectors.dump"
-docker compose cp postgres:/tmp/vectors.dump data/jusoor_vectors.dump
+docker compose exec postgres sh -c "pg_dump -U jusoor -d jusoor -Fc -N app -N work --no-owner -f /tmp/jusoor.dump"
+docker compose cp postgres:/tmp/jusoor.dump data/jusoor.dump
 ```
 
 ### Without Docker for the code, and the other services
@@ -431,11 +440,9 @@ python -m shared.db.setup
 python run_local.py               # http://localhost:8000
 ```
 
-**The whole system** (all services, on one server; 4 GB of RAM or more):
+**On a server** (all services, own passwords; 4 GB of RAM or more):
 
 ```bash
-docker build -t jusoor/scrapling:0.5.3 <path to the Scrapling source>
-docker build -t jusoor/harness:1.0 agents/collector
 cp deploy/.env.example deploy/.env      # set POSTGRES_PASSWORD, SEARXNG_SECRET, OPENROUTER_API_KEY
 docker compose -f deploy/docker-compose.yml build
 docker compose -f deploy/docker-compose.yml up -d
