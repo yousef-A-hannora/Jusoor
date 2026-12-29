@@ -137,7 +137,11 @@ const ERROR_MESSAGES_AR = {
   "too many authentication attempts. try again later.": "محاولات تسجيل دخول كثيرة. يُرجى المحاولة لاحقًا.",
   "answers exceed allowed limits": "الإجابات تتجاوز الحد المسموح به.",
   "odoo connection not configured": "لم يتم إعداد الربط مع Odoo بعد.",
+  "odoo connection is not configured": "لم يتم إعداد الربط مع Odoo بعد. أضف بيانات الخادم من صفحة الإعدادات.",
+  "api key is required": "مفتاح API Key مطلوب عند الربط لأول مرة.",
   "invalid domain": "اسم النطاق (الدومين) غير صالح.",
+  "provide at least 2 alphanumeric characters.": "أدخل حرفين على الأقل للبحث.",
+  "demo rate limit exceeded (5 requests per hour).": "تم تجاوز حد التجربة المجانية (5 مرات في الساعة). سجّل حسابًا للمتابعة.",
 };
 
 function localizeError(msg) {
@@ -146,6 +150,11 @@ function localizeError(msg) {
   if (ERROR_MESSAGES_AR[key]) return ERROR_MESSAGES_AR[key];
   if (key.includes("country not allowed") || key.includes("countries not allowed")) return "الدولة المطلوبة غير مشمولة في باقتك الحالية.";
   if (key.includes("quota")) return "تم تجاوز الحد المسموح به في باقتك الحالية.";
+  if (key.includes("rate limit")) return "تم تجاوز حد الاستخدام المؤقت. يُرجى المحاولة لاحقًا.";
+  if (key.includes("https")) return "يجب أن يبدأ رابط Odoo بـ https:// لحماية بياناتك.";
+  if (key.includes("private") || key.includes("local") || key.includes("global") || key.includes("internal")) return "رابط Odoo يشير إلى عنوان داخلي غير مسموح به.";
+  if (key.includes("odoo authentication failed")) return "فشل تسجيل الدخول إلى Odoo. راجع اسم قاعدة البيانات والمستخدم ومفتاح API.";
+  if (key.includes("odoo rpc failed")) return "تعذّر الوصول إلى خادم Odoo. تأكد من صحة الرابط وبيانات الاتصال.";
   if (key.includes("odoo")) return "تعذّر إتمام العملية مع Odoo: " + msg;
   return msg;
 }
@@ -167,6 +176,10 @@ async function api(path, options = {}) {
 
 function post(path, body) {
   return api(path, { method: "POST", body: JSON.stringify(body || {}) });
+}
+
+function del(path) {
+  return api(path, { method: "DELETE" });
 }
 
 function logOut() {
@@ -206,7 +219,7 @@ function showEmpty(title, text) {
 const bar = document.querySelector("[data-app]");
 if (bar) {
   if (!localStorage.token) logOut();
-  const pages = { "chat.html": "المحادثة", "profile.html": "ملف الشركة", "leads.html": "المطابقات", "candidates.html": "المرشحون النهائيون" };
+  const pages = { "chat.html": "المحادثة", "profile.html": "ملف الشركة", "leads.html": "المطابقات", "candidates.html": "المرشحون النهائيون", "settings.html": "الإعدادات و Odoo" };
   const links = Object.entries(pages).map(([page, name]) =>
     `<a href="${page}" ${location.pathname.endsWith(page) ? 'class="here" aria-current="page"' : ""}>${name}</a>`);
   bar.innerHTML = `<div class="wrap"><a class="logo" href="/">جسور<span>.</span></a>

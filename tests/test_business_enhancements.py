@@ -821,6 +821,50 @@ class TestWave2PlansAndDemo(unittest.TestCase):
             self.assertIn("ESCAPE '\\'", dconn.calls[0][0])
         demo._reset_rate_limits()
 
+    def test_client_qa_odoo_test_delete_bilingual_demo_and_ui_wiring(self):
+        from api import demo
+        from integrations import odoo
+
+        # 1. Bilingual demo keyword expansion (Arabic -> English)
+        pats = demo._expand_demo_patterns("تغليف")
+        self.assertIn("%تغليف%", pats)
+        self.assertIn("%packaging%", pats)
+
+        # 2. Odoo test_connection & delete_connection + API endpoints
+        from unittest.mock import MagicMock
+
+        fake_client = MagicMock()
+        fake_client.authenticate.return_value = 7
+        conn = _FakeConn(
+            lambda sql, params: _FakeResult([{"user_id": "u1", "odoo_url": "https://example.com", "odoo_db": "d", "username": "u", "api_key_enc": odoo.encrypt_secret("k"), "default_stage_id": None, "auto_push": False, "webhook_secret": None, "last_sync_at": None, "created_at": None, "updated_at": None}], rowcount=1)
+        )
+        self.assertEqual(odoo.test_connection(conn, "u1", client=fake_client), {"ok": True, "uid": 7})
+        self.assertTrue(odoo.delete_connection(conn, "u1"))
+
+        app = FastAPI()
+        app.include_router(api_tickets.route)
+        app.dependency_overrides[api_tickets.database] = lambda: (yield conn)
+        app.dependency_overrides[api_tickets.current_user] = lambda: "u1"
+        tc = TestClient(app)
+        cfg_resp = tc.get("/integrations/odoo")
+        self.assertEqual(cfg_resp.status_code, 200)
+        self.assertEqual(cfg_resp.json()["webhook_path"], "/integrations/odoo/webhook/u1")
+        with patch.object(api_tickets.odoo_integration, "test_connection", return_value={"ok": True, "uid": 7}):
+            self.assertEqual(tc.post("/integrations/odoo/test").json(), {"ok": True, "uid": 7})
+        self.assertEqual(tc.delete("/integrations/odoo").json(), {"deleted": True})
+
+        # 3. UI files: settings.html exists, chat.html omits null excluded_domains, app.js links settings.html
+        settings_html = Path("web/settings.html").read_text(encoding="utf-8")
+        self.assertIn('dir="rtl"', settings_html)
+        self.assertIn("/integrations/odoo/test", settings_html)
+        self.assertIn("/account/plan", settings_html)
+        self.assertIn("/compliance/opt-out", settings_html)
+        chat_html = Path("web/chat.html").read_text(encoding="utf-8")
+        self.assertIn("if (exclDomains.length) company.excluded_domains", chat_html)
+        self.assertNotIn("excluded_domains: exclDomains.length ? exclDomains : null", chat_html)
+        app_js = Path("web/app.js").read_text(encoding="utf-8")
+        self.assertIn('"settings.html":', app_js)
+
 
 def _optional_live_db_check():
     """Skip cleanly when local Postgres is offline."""

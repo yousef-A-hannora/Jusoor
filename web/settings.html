@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>الإعدادات والربط مع Odoo | جسور</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top" data-app></header>
+<main class="wrap page">
+  <div class="page-head">
+    <div>
+      <h1>الإعدادات والربط مع <span dir="ltr">Odoo</span></h1>
+      <p style="margin:6px 0 0">أدِر الربط الثنائي مع نظام <span dir="ltr">Odoo CRM</span>، وتابع باقتك الشهرية، وطلبات استبعاد الشركات (<span dir="ltr">PDPL</span>).</p>
+    </div>
+  </div>
+
+  <div class="grid" style="grid-template-columns:1fr;gap:24px">
+
+    <!-- Card 1: Odoo 2-Way CRM -->
+    <section class="card" id="odoo-card">
+      <div class="page-head" style="margin-bottom:16px">
+        <h2 style="font-size:1.45rem;margin:0">الربط الثنائي مع <span dir="ltr">Odoo CRM</span></h2>
+        <span class="badge" id="odoo-status">جارٍ التحميل…</span>
+      </div>
+      <p id="odoo-meta" style="font-size:.94rem"></p>
+      <div id="odoo-msg" class="notice" role="status" hidden></div>
+
+      <form id="odoo-form" style="margin-top:16px">
+        <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px">
+          <label>رابط خادم <span dir="ltr">Odoo</span> (<span dir="ltr">HTTPS</span>)
+            <input name="odoo_url" type="url" dir="ltr" placeholder="https://yourcompany.odoo.com" required>
+          </label>
+          <label>اسم قاعدة البيانات (<span dir="ltr">DB</span>)
+            <input name="odoo_db" dir="ltr" placeholder="mycompany" required>
+          </label>
+          <label>اسم المستخدم / البريد
+            <input name="username" dir="ltr" placeholder="sales@yourcompany.com" required>
+          </label>
+          <label>مفتاح <span dir="ltr">API Key</span>
+            <input name="api_key" type="password" dir="ltr" autocomplete="new-password" placeholder="مفتاح Odoo API">
+          </label>
+          <label>رقم المرحلة الافتراضية (<span dir="ltr">Stage ID</span> اختياري)
+            <input name="default_stage_id" type="number" min="1" dir="ltr" placeholder="مثال: 1">
+          </label>
+          <label>سر الـ <span dir="ltr">Webhook</span> (<span dir="ltr">HMAC</span> اختياري)
+            <input name="webhook_secret" type="password" dir="ltr" autocomplete="new-password" placeholder="لتوثيق تحديثات Odoo التلقائية">
+          </label>
+        </div>
+        <label style="display:flex;align-items:center;gap:10px;font-weight:400;margin-top:6px">
+          <input name="auto_push" type="checkbox" style="width:auto;margin:0">
+          تفعيل الإرسال التلقائي للشركات المرشحة الجديدة إلى <span dir="ltr">Odoo</span>
+        </label>
+        <div class="actions" style="margin-top:18px">
+          <button type="submit" class="button" id="odoo-save">حفظ إعدادات <span dir="ltr">Odoo</span></button>
+          <button type="button" class="button quiet" id="odoo-test" hidden>اختبار الاتصال</button>
+          <button type="button" class="button quiet" id="odoo-sync" hidden>مزامنة الحالات الآن</button>
+          <button type="button" class="button quiet" id="odoo-delete" style="color:var(--error);border-color:#e8c7c3" hidden>فصل الربط</button>
+        </div>
+      </form>
+
+      <div id="webhook-box" style="margin-top:20px;padding:14px;border-radius:10px;background:var(--soft)" hidden>
+        <div style="font-weight:600;color:var(--ink);margin-bottom:6px">رابط <span dir="ltr">Webhook</span> لاستقبال تحديثات الحالات من <span dir="ltr">Odoo</span>:</div>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+          <code id="webhook-url" dir="ltr" style="word-break:break-all;color:var(--accent-dark)"></code>
+          <button type="button" class="button quiet small" id="copy-webhook">نسخ الرابط</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Card 2: SaaS Plan & Quota -->
+    <section class="card" id="plan-card">
+      <h2 style="font-size:1.45rem">باقتي واستهلاكي الشهري</h2>
+      <div id="plan-body">جارٍ تحميل بيانات الباقة…</div>
+    </section>
+
+    <!-- Card 3: PDPL / Opt-Out Compliance -->
+    <section class="card" id="optout-card">
+      <h2 style="font-size:1.45rem">الامتثال واستبعاد الشركات (<span dir="ltr">PDPL</span> / قانون 151)</h2>
+      <p style="font-size:.94rem">أدخل دومين أي شركة طلبت عدم ظهورها في النتائج أو التواصل معها ليتم استبعادها فورًا من كل المسارات.</p>
+      <div id="optout-msg" class="notice" role="status" hidden></div>
+      <form id="optout-form" style="margin-top:14px">
+        <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px">
+          <label>الدومين (<span dir="ltr">Domain</span>)
+            <input name="domain" dir="ltr" placeholder="example.com" required>
+          </label>
+          <label>سبب الاستبعاد (اختياري)
+            <input name="reason" placeholder="مثال: طلب عميل وفق قانون حماية البيانات">
+          </label>
+        </div>
+        <div class="actions" style="margin-top:12px">
+          <button type="submit" class="button quiet">تسجيل طلب الاستبعاد</button>
+        </div>
+      </form>
+    </section>
+
+  </div>
+</main>
+
+<script src="app.js"></script>
+<script>
+  const PLAN_NAMES = {
+    free: "مجانية",
+    starter: "أساسية (Starter)",
+    growth: "نمو (Growth)",
+    scale: "توسّع (Scale)",
+    agency: "وكالات (Agency)",
+  };
+
+  function showNotice(el, text, isError = false) {
+    el.textContent = text;
+    el.className = "notice " + (isError ? "err" : "ok");
+    el.hidden = false;
+  }
+
+  const odooForm = document.querySelector("#odoo-form");
+  const odooMsg = document.querySelector("#odoo-msg");
+  const odooStatus = document.querySelector("#odoo-status");
+  const odooMeta = document.querySelector("#odoo-meta");
+  const odooTestBtn = document.querySelector("#odoo-test");
+  const odooSyncBtn = document.querySelector("#odoo-sync");
+  const odooDeleteBtn = document.querySelector("#odoo-delete");
+  const webhookBox = document.querySelector("#webhook-box");
+  const webhookUrlEl = document.querySelector("#webhook-url");
+  let isConfigured = false;
+
+  async function loadOdoo() {
+    try {
+      const cfg = await api("/integrations/odoo");
+      isConfigured = Boolean(cfg.configured);
+      odooStatus.textContent = isConfigured ? "متصل" : "غير متصل";
+      odooStatus.classList.toggle("on", isConfigured);
+      odooTestBtn.hidden = !isConfigured;
+      odooSyncBtn.hidden = !isConfigured;
+      odooDeleteBtn.hidden = !isConfigured;
+      if (cfg.webhook_path) {
+        webhookUrlEl.textContent = location.origin + cfg.webhook_path;
+        webhookBox.hidden = false;
+      }
+      if (isConfigured) {
+        odooForm.odoo_url.value = cfg.odoo_url || "";
+        odooForm.odoo_db.value = cfg.odoo_db || "";
+        odooForm.username.value = cfg.username || "";
+        odooForm.api_key.value = "";
+        odooForm.api_key.placeholder = "•••••••• (اتركه فارغًا للاحتفاظ بالمفتاح الحالي)";
+        odooForm.api_key.required = false;
+        odooForm.default_stage_id.value = cfg.default_stage_id ?? "";
+        odooForm.auto_push.checked = Boolean(cfg.auto_push);
+        odooForm.webhook_secret.placeholder = cfg.has_webhook_secret
+          ? "•••••••• (اتركه فارغًا للاحتفاظ بالسر الحالي)"
+          : "لتوثيق تحديثات Odoo التلقائية";
+        const lastSync = cfg.last_sync_at ? new Date(cfg.last_sync_at).toLocaleString("ar-EG") : "لم تتم المزامنة بعد";
+        odooMeta.textContent = `آخر مزامنة: ${lastSync} · مفتاح API محفوظ ومشفّر: ${cfg.has_api_key ? "نعم" : "لا"}`;
+      } else {
+        odooForm.api_key.required = true;
+        odooForm.api_key.placeholder = "مفتاح Odoo API";
+        odooMeta.textContent = "أدخل بيانات خادم Odoo أدناه لتفعيل إرسال العملاء ومزامنة الصفقات بالاتجاهين.";
+      }
+    } catch (err) {
+      showNotice(odooMsg, err.message, true);
+    }
+  }
+
+  odooForm.onsubmit = async (event) => {
+    event.preventDefault();
+    const saveBtn = document.querySelector("#odoo-save");
+    saveBtn.disabled = true;
+    try {
+      const payload = {
+        odoo_url: odooForm.odoo_url.value.trim(),
+        odoo_db: odooForm.odoo_db.value.trim(),
+        username: odooForm.username.value.trim(),
+        api_key: odooForm.api_key.value.trim(),
+        default_stage_id: odooForm.default_stage_id.value ? Number(odooForm.default_stage_id.value) : null,
+        auto_push: odooForm.auto_push.checked,
+        webhook_secret: odooForm.webhook_secret.value.trim() || null,
+      };
+      if (!isConfigured && !payload.api_key) {
+        throw new Error("يُرجى إدخال مفتاح API Key للربط لأول مرة.");
+      }
+      await post("/integrations/odoo", payload);
+      odooForm.webhook_secret.value = "";
+      await loadOdoo();
+      showNotice(odooMsg, "تم حفظ إعدادات Odoo وتشفير المفاتيح بنجاح.");
+    } catch (err) {
+      showNotice(odooMsg, err.message, true);
+    } finally {
+      saveBtn.disabled = false;
+    }
+  };
+
+  odooTestBtn.onclick = async () => {
+    odooTestBtn.disabled = true;
+    try {
+      const res = await post("/integrations/odoo/test", {});
+      showNotice(odooMsg, `تم الاتصال بخادم Odoo بنجاح (معرّف المستخدم: ${res.uid}).`);
+    } catch (err) {
+      showNotice(odooMsg, err.message, true);
+    } finally {
+      odooTestBtn.disabled = false;
+    }
+  };
+
+  odooSyncBtn.onclick = async () => {
+    odooSyncBtn.disabled = true;
+    try {
+      const res = await post("/integrations/odoo/sync", {});
+      showNotice(odooMsg, `تمت المزامنة: تم فحص ${res.checked || 0} شركة وتحديث ${res.updated || 0} حالة.`);
+      await loadOdoo();
+    } catch (err) {
+      showNotice(odooMsg, err.message, true);
+    } finally {
+      odooSyncBtn.disabled = false;
+    }
+  };
+
+  odooDeleteBtn.onclick = async () => {
+    odooDeleteBtn.disabled = true;
+    try {
+      await del("/integrations/odoo");
+      showNotice(odooMsg, "تم فصل الربط مع Odoo وحذف بيانات الاتصال.");
+      odooForm.reset();
+      await loadOdoo();
+    } catch (err) {
+      showNotice(odooMsg, err.message, true);
+    } finally {
+      odooDeleteBtn.disabled = false;
+    }
+  };
+
+  document.querySelector("#copy-webhook").onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(webhookUrlEl.textContent);
+      showNotice(odooMsg, "تم نسخ رابط الـ Webhook.");
+    } catch {
+      showNotice(odooMsg, "انسخ الرابط يدويًا من المربع أدناه.");
+    }
+  };
+
+  async function loadPlan() {
+    const body = document.querySelector("#plan-body");
+    try {
+      const p = await api("/account/plan");
+      if (!p.configured) {
+        body.innerHTML = `<div class="badges" style="margin-bottom:10px"><span class="badge on">حساب تجريبي غير مقيد</span></div>
+          <p style="margin:0">يمكنك تشغيل عمليات البحث في جميع الأسواق (مصر، السعودية، الإمارات، الكويت) بدون قيود حالية.</p>`;
+        return;
+      }
+      const countries = (p.allowed_countries || []).map((c) => COUNTRIES[c] || c);
+      body.innerHTML = `
+        <div class="badges" style="margin-bottom:14px">
+          <span class="badge on">الباقة: ${safe(PLAN_NAMES[p.plan_tier] || p.plan_tier)}</span>
+          <span class="badge">إشارات الشراء: ${p.signals_addon ? "مفعّلة" : "غير مفعّلة"}</span>
+        </div>
+        <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:14px">
+          <div class="card" style="padding:14px"><b>${safe(p.runs_used ?? 0)}</b><div style="font-size:.9rem">عمليات مستخدمة هذا الشهر</div></div>
+          <div class="card" style="padding:14px"><b>${safe((p.monthly_run_limit ?? 0) + (p.overage_runs ?? 0))}</b><div style="font-size:.9rem">الحد المتاح (شامل الإضافي)</div></div>
+          <div class="card" style="padding:14px"><b>${safe(p.runs_remaining ?? 0)}</b><div style="font-size:.9rem">عمليات متبقية</div></div>
+        </div>
+        <div style="font-size:.94rem;margin-bottom:8px;color:var(--ink);font-weight:500">الدول المسموحة:</div>
+        ${badges(countries)}`;
+    } catch (err) {
+      body.innerHTML = `<p class="error">${safe(err.message)}</p>`;
+    }
+  }
+
+  const optOutForm = document.querySelector("#optout-form");
+  const optOutMsg = document.querySelector("#optout-msg");
+  optOutForm.onsubmit = async (event) => {
+    event.preventDefault();
+    const btn = optOutForm.querySelector("button");
+    btn.disabled = true;
+    try {
+      await post("/compliance/opt-out", {
+        domain: optOutForm.domain.value.trim(),
+        reason: optOutForm.reason.value.trim() || null,
+      });
+      showNotice(optOutMsg, "تم تسجيل طلب الاستبعاد وحجب الدومين من نتائج النظام فورًا.");
+      optOutForm.reset();
+    } catch (err) {
+      showNotice(optOutMsg, err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  };
+
+  loadOdoo();
+  loadPlan();
+</script>
+</body>
+</html>

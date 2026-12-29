@@ -11,7 +11,7 @@ import asyncio
 import logging
 import os
 
-from openai import OpenAIError, RateLimitError
+from openai import APITimeoutError, OpenAIError, RateLimitError
 from psycopg.types.json import Jsonb
 
 from agents.identifier import search
@@ -56,17 +56,21 @@ def make_profiler():
 async def profile(job, service, profiler=None):
     ticket_id = job["key"]
     ticket = await service.db(load_ticket, ticket_id)
+    if ticket is None:
+        return None
     if not await service.db(tickets.advance, ticket_id, "profiling", *STARTED):
         return None                                          # cancelled
     profiler = profiler or make_profiler()
     kept = ticket["session"] or {}
     try:
-        if kept.get("answers"):
-            result = await profiler.resume(ProfilerSession.model_validate(kept["session"]), kept["answers"])
-        else:
-            result = await profiler.start(CompanyInput.model_validate(ticket["input"]))
-    except RateLimitError as exc:
-        logger.warning("Profiler LLM rate-limited (%s); falling back to OfflineProfileExtractor.", exc)
+        coro = (
+            profiler.resume(ProfilerSession.model_validate(kept["session"]), kept["answers"])
+            if kept.get("answers")
+            else profiler.start(CompanyInput.model_validate(ticket["input"]))
+        )
+        result = await asyncio.wait_for(coro, timeout=30.0)
+    except (RateLimitError, APITimeoutError, asyncio.TimeoutError, OpenAIError, ValueError) as exc:
+        logger.warning("Profiler LLM unavailable/slow (%s); falling back to OfflineProfileExtractor.", exc)
         offline_profiler = CompanyProfilerAgent(
             scraper=ScraplingWebsiteScraper(max_pages=get_settings().max_pages),
             extractor=OfflineProfileExtractor(),

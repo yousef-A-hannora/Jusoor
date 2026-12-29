@@ -11,6 +11,26 @@
 <header class="top" data-app></header>
 <main class="chat">
   <div class="messages" aria-live="polite"></div>
+  <details class="card" id="search-options" style="padding:12px 16px;margin-bottom:8px">
+    <summary style="cursor:pointer;font-weight:500;color:var(--ink)">خيارات البحث المتقدمة (الدول واستبعاد المنافسين)</summary>
+    <div style="margin-top:12px;display:grid;gap:10px">
+      <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center">
+        <span style="font-weight:500;color:var(--ink)">الدول المستهدفة:</span>
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;font-weight:400"><input type="checkbox" name="opt_country" value="EG" checked style="width:auto;margin:0">مصر</label>
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;font-weight:400"><input type="checkbox" name="opt_country" value="SA" checked style="width:auto;margin:0">السعودية</label>
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;font-weight:400"><input type="checkbox" name="opt_country" value="AE" checked style="width:auto;margin:0">الإمارات</label>
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;font-weight:400"><input type="checkbox" name="opt_country" value="KW" checked style="width:auto;margin:0">الكويت</label>
+      </div>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px">
+        <label style="margin:0;font-size:.9rem">دومينات منافسين للاستبعاد (بفاصلة)
+          <input id="opt-excl-domains" dir="ltr" placeholder="rival1.com, rival2.ae">
+        </label>
+        <label style="margin:0;font-size:.9rem">أسماء منافسين للاستبعاد (بفاصلة)
+          <input id="opt-excl-names" placeholder="شركة منافسة 1، شركة منافسة 2">
+        </label>
+      </div>
+    </div>
+  </details>
   <form class="composer">
     <textarea rows="2" dir="auto" aria-label="رسالتك" placeholder="اكتب رسالتك هنا…"></textarea>
     <button class="button">إرسال</button>
@@ -104,7 +124,18 @@
     } else {
       const website = text.match(/(https?:\/\/)?(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(\/\S*)?/i);
       const isEmail = website && text[website.index - 1] === "@";
-      ticket = await post("/tickets", { company: { website_url: website && !isEmail ? website[0] : null, company_description: text } });
+      const countries = [...document.querySelectorAll('input[name="opt_country"]:checked')].map((el) => el.value);
+      const exclDomains = (document.querySelector("#opt-excl-domains")?.value || "").split(",").map((s) => s.trim()).filter(Boolean);
+      const exclNames = (document.querySelector("#opt-excl-names")?.value || "").split(/[,،]/).map((s) => s.trim()).filter(Boolean);
+      const company = {
+        website_url: website && !isEmail ? website[0] : null,
+        company_description: text,
+      };
+      if (exclDomains.length) company.excluded_domains = exclDomains;
+      if (exclNames.length) company.excluded_competitors = exclNames;
+      const payload = { company };
+      if (countries.length && countries.length < 4) payload.countries = countries;
+      ticket = await post("/tickets", payload);
     }
     follow();
   }

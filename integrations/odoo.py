@@ -364,13 +364,21 @@ def save_connection(
     odoo_url: str,
     odoo_db: str,
     username: str,
-    api_key: str,
+    api_key: str = "",
     default_stage_id: int | None = None,
     auto_push: bool = False,
     webhook_secret: str | None = None,
 ) -> dict[str, Any]:
     safe_url = _assert_public_odoo_url(odoo_url)
-    enc_key = encrypt_secret(api_key)
+    raw_key = (api_key or "").strip()
+    if raw_key:
+        enc_key = encrypt_secret(raw_key)
+    else:
+        existing = get_connection(conn, user_id, include_secrets=True)
+        if existing and existing.get("api_key_enc"):
+            enc_key = existing["api_key_enc"]
+        else:
+            raise OdooError("API key is required")
     enc_wh = encrypt_secret(webhook_secret.strip()) if (webhook_secret and webhook_secret.strip()) else None
     with conn.transaction():
         conn.execute(
@@ -389,6 +397,23 @@ def save_connection(
             (user_id, safe_url, odoo_db.strip(), username.strip(), enc_key, default_stage_id, bool(auto_push), enc_wh),
         )
     return get_connection(conn, user_id, include_secrets=False)
+
+
+def delete_connection(conn, user_id) -> bool:
+    """Remove the user's saved Odoo connection."""
+    with conn.transaction():
+        res = conn.execute("DELETE FROM app.odoo_connections WHERE user_id = %s", (user_id,))
+    return bool(res.rowcount)
+
+
+def test_connection(conn, user_id, *, client: OdooClient | None = None) -> dict[str, Any]:
+    """Authenticate against the user's saved Odoo server and return uid."""
+    cfg = get_connection(conn, user_id, include_secrets=True)
+    if cfg is None and client is None:
+        raise OdooError("Odoo connection is not configured")
+    odoo = client or _client_from_row(cfg)
+    uid = odoo.authenticate()
+    return {"ok": True, "uid": uid}
 
 
 def _client_from_row(cfg: dict[str, Any]) -> OdooClient:

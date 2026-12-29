@@ -106,6 +106,70 @@ class DemoRequest(BaseModel):
     format: Literal["json", "teaser_html"] | None = None
 
 
+_AR_TO_EN_DEMO_TERMS: dict[str, str] = {
+    "تغليف": "packaging",
+    "تعبئة": "packaging",
+    "عبوات": "packaging",
+    "أغذية": "food",
+    "اغذية": "food",
+    "غذائية": "food",
+    "غذاء": "food",
+    "مقاولات": "construction",
+    "إنشاءات": "construction",
+    "انشاءات": "construction",
+    "بناء": "building",
+    "شحن": "logistics",
+    "لوجستيات": "logistics",
+    "نقل": "logistics",
+    "فنادق": "hotel",
+    "فندق": "hotel",
+    "ضيافة": "hospitality",
+    "مستشفيات": "medical",
+    "مستشفى": "hospital",
+    "طبي": "medical",
+    "طبية": "medical",
+    "أدوية": "pharma",
+    "ادوية": "pharma",
+    "بلاستيك": "plastic",
+    "حديد": "steel",
+    "معادن": "metal",
+    "نظافة": "cleaning",
+    "منظفات": "cleaning",
+    "برمجيات": "software",
+    "تقنية": "software",
+    "كهرباء": "electrical",
+    "كهربائية": "electrical",
+    "أثاث": "furniture",
+    "اثاث": "furniture",
+    "تكييف": "hvac",
+    "تبريد": "hvac",
+    "كيماويات": "chemical",
+    "طباعة": "printing",
+    "ورق": "paper",
+    "سيارات": "automotive",
+    "زراعة": "agriculture",
+    "عقارات": "real estate",
+    "مطاعم": "restaurant",
+    "مطعم": "restaurant",
+    "تجميل": "cosmetic",
+}
+
+
+def _escape_ilike(term: str) -> str:
+    return "%" + term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def _expand_demo_patterns(keyword: str) -> list[str]:
+    patterns = [_escape_ilike(keyword)]
+    low = keyword.lower()
+    for ar, en in _AR_TO_EN_DEMO_TERMS.items():
+        if ar in low:
+            en_pat = _escape_ilike(en)
+            if en_pat not in patterns:
+                patterns.append(en_pat)
+    return patterns[:4]
+
+
 def _render_teaser_html(req: DemoRequest, leads: list[dict]) -> str:
     rows = []
     for i, lead in enumerate(leads[:5], 1):
@@ -113,19 +177,19 @@ def _render_teaser_html(req: DemoRequest, leads: list[dict]) -> str:
         city = html.escape(str(lead.get("city") or ""))
         ind = html.escape(str(lead.get("industry") or ""))
         contact = (
-            "<em>Unlock full contact details</em>"
+            "<em>أنشئ حسابًا لفتح بيانات التواصل الكاملة</em>"
             if lead.get("masked")
             else html.escape(" · ".join(x for x in (lead.get("phone"), lead.get("email")) if x))
         )
         rows.append(
             f"<li><strong>{i}. {name}</strong> — {ind}"
             + (f" ({city})" if city else "")
-            + f"<br>{contact}</li>"
+            + f"<br><span dir=\"ltr\">{contact}</span></li>"
         )
-    heading = html.escape(f"Top {len(rows)} Gold Buyers in {req.country} for {req.product_or_service}")
-    body = "".join(rows) if rows else "<li>No matching Gold leads found yet.</li>"
+    heading = html.escape(f"أفضل {len(rows)} شركات مناسبة في {req.country} لـ {req.product_or_service}")
+    body = "".join(rows) if rows else "<li>لم نعثر على شركات مطابقة حاليًا.</li>"
     return (
-        f"<section class=\"jusoor-teaser\">"
+        f"<section class=\"jusoor-teaser\" dir=\"rtl\">"
         f"<h2>{heading}</h2>"
         f"<ol>{body}</ol>"
         f"</section>"
@@ -144,20 +208,27 @@ def demo_preview(
     keyword = (req.industry or req.product_or_service).strip()
     if len(re.sub(r"[\W_]+", "", keyword, flags=re.UNICODE)) < 2:
         raise HTTPException(status_code=422, detail="Provide at least 2 alphanumeric characters.")
-    escaped = keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    pattern = f"%{escaped}%"
+    patterns = _expand_demo_patterns(keyword)
+    match_clauses = []
+    params: list[str] = [req.country]
+    for pat in patterns:
+        match_clauses.append(
+            "(c.industry ILIKE %s ESCAPE '\\' OR c.description ILIKE %s ESCAPE '\\' OR c.company_name ILIKE %s ESCAPE '\\')"
+        )
+        params.extend([pat, pat, pat])
+    where_match = " OR ".join(match_clauses)
 
     rows = conn.execute(
-        """SELECT c.company_name, c.country, c.city, c.industry, c.description,
-                  c.phone, c.email, c.website
-           FROM core.companies c
-           WHERE c.data_level = 'gold'
-             AND c.country = %s
-             AND (c.industry ILIKE %s ESCAPE '\\' OR c.description ILIKE %s ESCAPE '\\' OR c.company_name ILIKE %s ESCAPE '\\')
-             """ + OPT_OUT_FILTER + """
-           ORDER BY c.company_id
-           LIMIT 10""",
-        (req.country, pattern, pattern, pattern),
+        f"""SELECT c.company_name, c.country, c.city, c.industry, c.description,
+                   c.phone, c.email, c.website
+            FROM core.companies c
+            WHERE c.data_level = 'gold'
+              AND c.country = %s
+              AND ({where_match})
+              {OPT_OUT_FILTER}
+            ORDER BY c.company_id
+            LIMIT 10""",
+        tuple(params),
     ).fetchall()
 
     leads: list[dict] = []

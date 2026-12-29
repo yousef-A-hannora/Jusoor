@@ -33,7 +33,8 @@ class ProfileExtractor:
                 os.getenv("OPENROUTER_BASE_URL")
                 or "https://openrouter.ai/api/v1"
             ),
-            timeout=45.0,
+            timeout=25.0,
+            max_retries=1,
         )
 
         self.model = model or os.getenv(

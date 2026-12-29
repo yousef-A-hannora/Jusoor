@@ -16,6 +16,7 @@
     <button class="button quiet small menu" aria-expanded="false">القائمة</button>
     <nav class="links">
       <a href="#services">المميزات</a>
+      <a href="#demo">جرّب مجانًا</a>
       <a href="#examples">أمثلة</a>
       <a href="#process">كيف يعمل</a>
       <a href="login.html">تسجيل الدخول</a>
@@ -51,6 +52,31 @@
       <div class="card"><b>+7,700</b>شركة ببيانات مكتملة وجاهزة للتواصل</div>
       <div class="card"><b>+1.2 مليون</b>شركة في قاعدة بياناتنا المتنامية</div>
       <div class="card"><b>4</b>أسواق: مصر، السعودية، الإمارات، الكويت</div>
+    </div>
+  </section>
+
+  <section class="section" id="demo">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>جرّب جسور مجانًا في دقيقتين</h2>
+        <p class="lead">اختر مجالك ودولتك لمشاهدة عينة فورية من الشركات الذهبية — أول 3 شركات كاملة، والباقي بعد إنشاء حساب مجاني.</p>
+      </div>
+      <form id="demo-form" class="card demo-form">
+        <label style="margin:0">ماذا تبيع أو في أي مجال تعمل؟
+          <input name="product_or_service" placeholder="مثال: تغليف، أغذية، مقاولات، packaging" required minlength="2">
+        </label>
+        <label style="margin:0">الدولة
+          <select name="country" class="select-input">
+            <option value="EG">مصر</option>
+            <option value="SA">السعودية</option>
+            <option value="AE">الإمارات</option>
+            <option value="KW">الكويت</option>
+          </select>
+        </label>
+        <button type="submit" class="button">اعرض عينة فورية</button>
+      </form>
+      <div id="demo-msg" class="notice" role="status" style="margin-top:14px" hidden></div>
+      <div id="demo-results" style="margin-top:20px"></div>
     </div>
   </section>
 
@@ -139,5 +165,49 @@
 
 <footer class="foot"><div class="wrap"><span class="logo">جسور<span>.</span></span><span>© 2026 جسور</span></div></footer>
 <script src="app.js"></script>
+<script>
+  const demoForm = document.querySelector("#demo-form");
+  const demoMsg = document.querySelector("#demo-msg");
+  const demoResults = document.querySelector("#demo-results");
+  if (demoForm) {
+    demoForm.onsubmit = async (event) => {
+      event.preventDefault();
+      const btn = demoForm.querySelector("button");
+      btn.disabled = true;
+      demoMsg.hidden = true;
+      demoResults.innerHTML = "";
+      try {
+        const res = await post("/demo/preview", {
+          product_or_service: demoForm.product_or_service.value.trim(),
+          country: demoForm.country.value,
+        });
+        const items = res.leads || [];
+        if (!items.length) {
+          demoMsg.textContent = "لم تظهر شركات ذهبية مطابقة لهذه الكلمة حاليًا. جرّب كلمة عامة مثل: تغليف، أغذية، مقاولات، شحن.";
+          demoMsg.className = "notice ok";
+          demoMsg.hidden = false;
+          return;
+        }
+        demoResults.innerHTML = items.map((c) => {
+          const contact = c.masked
+            ? `<span class="badge">أنشئ حسابًا لفتح بيانات التواصل</span>${c.phone ? `<div dir="ltr" style="opacity:.75">${safe(c.phone)}</div>` : ""}`
+            : `${c.phone ? `<a dir="ltr" href="tel:${safe(c.phone)}">${safe(c.phone)}</a>` : ""}${c.email ? `<a dir="ltr" href="mailto:${safe(c.email)}">${safe(c.email)}</a>` : ""}`;
+          return `<article class="company">
+            <div><h3 dir="auto">${safe(c.rank)}. ${safe(c.company_name)}</h3>
+              <div class="badges"><span class="badge on">${safe(industryName(c.industry))}</span>
+              <span class="badge" dir="auto">${safe([c.city, COUNTRIES[c.country] || c.country].filter(Boolean).join("، "))}</span></div></div>
+            <div class="contact">${contact}</div>
+          </article>`;
+        }).join("") + `<div class="actions"><a class="button" href="login.html#new">سجّل مجانًا لفتح كل الشركات والتقييم</a></div>`;
+      } catch (err) {
+        demoMsg.textContent = err.message;
+        demoMsg.className = "notice err";
+        demoMsg.hidden = false;
+      } finally {
+        btn.disabled = false;
+      }
+    };
+  }
+</script>
 </body>
 </html>

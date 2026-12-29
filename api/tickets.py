@@ -123,7 +123,7 @@ class OdooConfigRequest(BaseModel):
     odoo_url: str = Field(min_length=8, max_length=500)
     odoo_db: str = Field(min_length=1, max_length=200)
     username: str = Field(min_length=1, max_length=200)
-    api_key: str = Field(min_length=1, max_length=500)
+    api_key: str = Field(default="", max_length=500)
     default_stage_id: int | None = None
     auto_push: bool = False
     webhook_secret: str | None = Field(default=None, max_length=200)
@@ -255,10 +255,25 @@ def save_odoo_config(cfg: OdooConfigRequest, user_id=Depends(current_user), conn
 
 @route.get("/integrations/odoo")
 def get_odoo_config(user_id=Depends(current_user), conn=Depends(database)):
+    webhook_path = f"/integrations/odoo/webhook/{user_id}"
     cfg = odoo_integration.get_connection(conn, user_id, include_secrets=False)
     if cfg is None:
-        return {"configured": False}
-    return {"configured": True, **cfg}
+        return {"configured": False, "webhook_path": webhook_path}
+    return {"configured": True, "webhook_path": webhook_path, **cfg}
+
+
+@route.post("/integrations/odoo/test")
+def test_odoo_config(user_id=Depends(current_user), conn=Depends(database)):
+    try:
+        return odoo_integration.test_connection(conn, user_id)
+    except odoo_integration.OdooError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@route.delete("/integrations/odoo")
+def delete_odoo_config(user_id=Depends(current_user), conn=Depends(database)):
+    deleted = odoo_integration.delete_connection(conn, user_id)
+    return {"deleted": deleted}
 
 
 @route.post("/tickets/{ticket_id}/push-odoo")
