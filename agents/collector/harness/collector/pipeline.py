@@ -77,11 +77,10 @@ def _is_opted_out(conn, domain, company_key=None):
         return False
     row = conn.execute(
         """SELECT 1 FROM meta.opt_out_companies o
-           WHERE (%s IS NOT NULL AND (lower(%s) = o.domain
-                  OR right(lower(%s), length(o.domain) + 1) = '.' || o.domain))
-              OR (%s IS NOT NULL AND o.company_key = %s)
+           WHERE lower(%s::text) = o.domain OR right(lower(%s::text), length(o.domain) + 1) = '.' || o.domain
+              OR o.company_key = %s::text
            LIMIT 1""",
-        (domain, domain, domain, company_key, company_key),
+        (domain, domain, company_key),
     ).fetchone()
     return row is not None
 

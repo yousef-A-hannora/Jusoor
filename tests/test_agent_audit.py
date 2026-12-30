@@ -157,7 +157,8 @@ class TestEmbedderAndWorker(unittest.TestCase):
         self.assertEqual(embed_model.embed([], "m"), [])
 
         fake_service = SimpleNamespace(
-            db=AsyncMock(return_value={"company_id": 10, "company_name": "X", "industry": "Y", "description": "Z", "city": "", "country": "AE", "text_hash": "h"})
+            db=AsyncMock(return_value=({"company_id": 10, "company_name": "X", "industry": "Y", "description": "Z", "city": "", "country": "AE", "text_hash": "h"},
+                                       True, {}))
         )
         with patch.object(embed_model, "embed_companies", return_value=[[0.1, 0.2]]):
             save_fn = asyncio.run(embed_service.handle({"key": "10"}, fake_service))

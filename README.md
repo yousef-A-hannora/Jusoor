@@ -3,7 +3,7 @@
 **Jusoor finds B2B buyers for a business in Egypt, Saudi Arabia, the UAE and Kuwait.**
 
 A company tells Jusoor what it does: by its website, a short description, or a row in a CSV. Jusoor works out who would
-buy from it, finds those companies in its own database of more than 1.27 million businesses, and returns a list of leads
+buy from it, finds those companies in its own database of more than 1.5 million businesses, and returns a list of leads
 with contact details, the reason each lead fits, and the link every piece of data came from.
 
 The system has two sides that meet in one PostgreSQL database:
@@ -48,7 +48,7 @@ flowchart TB
 | # | Agent | Question it answers | Runs as | Status | Code |
 |---|---|---|---|---|---|
 | 1 | Collector | Which companies exist, and what do we know about them? | `collector`, 24/7 | Built | [`agents/collector/`](agents/collector) |
-| 4 | Enricher | What is missing about a company, and can we prove it from the web? | `enricher` × N, 24/7 | Built for companies with a website; the web search is not connected yet | [`agents/enricher/`](agents/enricher) |
+| 4 | Enricher | What is missing about a company, and can we prove it from the web? | `enricher` × N, 24/7 | Built; starts as a trial a person approves | [`agents/enricher/`](agents/enricher) |
 | 2 | Profiler | Who is the client, what does it sell, to whom? | `ticket-worker` | Built | [`agents/profiler/`](agents/profiler) |
 | 3 | Identifier | Which gold companies could buy from the client? | `ticket-worker` | Built | [`agents/identifier/`](agents/identifier) |
 | 5 | Need scorer | Which leads need the client's offering, and why? | `scorer` × N | Built; needs buying signals for the timing part | [`agents/scorer/`](agents/scorer) |
@@ -212,7 +212,7 @@ Repeat it with `python -m agents.embedder.compare_models` (needs `numpy`). Anoth
 they are gold, with proof for every value.
 
 **How it works**
-- **Order of work** ([`planner.py`](agents/enricher/planner.py)): first the industries and countries of clients who got
+- **Order of work** ([`backlog.py`](agents/enricher/backlog.py)): first the industries and countries of clients who got
   fewer leads than they asked for; then bronze companies that only miss an industry; then silver and bronze B2B companies
   with a website. Restaurants, shops and clinics are left for later.
 - **Reads the company's own website** (home, contact, team) with the collector's code: robots.txt, one shared pace per
@@ -226,10 +226,26 @@ they are gold, with proof for every value.
 - **Starts as a trial:** 200 companies, whose records wait in `staging.records`. After a person checks them and sets
   `JUSOOR_ENRICHER_APPROVED=1` it goes on with all.
 
-**Not connected yet:** the search for companies without a website. It is one function,
-[`search_company`](agents/enricher/search.py).
+**The engine** ([`adaptive.py`](agents/enricher/adaptive.py), joined to the service by [`engine.py`](agents/enricher/engine.py))
+chooses one step at a time: search the web, open a page, or let the LLM read the evidence, and looks again at what is still
+missing after each step. A page counts only when it proves it is about this company. Its reader of Facebook pages is off,
+because it does not look at robots.txt. Benchmark on 20 gold companies with hidden fields: 42 of 57 fields filled, 30 the
+same as the hidden value ([details](agents/enricher/README.md#adaptive-benchmark-results)).
 
 Spec: [`agents/enricher/PLAN.md`](agents/enricher/PLAN.md)
+
+### Checker: only good data becomes searchable
+
+A company is gold when its fields are filled; that does not mean they are right. Before a gold company gets a vector,
+[`agents/checker/`](agents/checker) reads it:
+
+- **Fixed rules** find a phone that cannot exist, a template email, a page title instead of a name ("Home"), a city of another
+  country, a description of another branch, an industry that contradicts the name.
+- **An LLM** decides about what needs judgement. It may only use what the record says, and code checks every cure.
+- A field that cannot be cured is cleared and the company becomes silver, without a vector. Old values stay in
+  `core.quality_changes`. `python -m agents.checker.run --dry-run --report out.csv` shows what would change.
+
+First run: 34,764 gold companies, 308 cured, 1,233 made silver.
 
 ### 5. Need scorer: who needs it now
 
@@ -241,6 +257,7 @@ Spec: [`agents/enricher/PLAN.md`](agents/enricher/PLAN.md)
   known (10), minus up to 40 for a competitor, a closed company or a consumer shop. Bands: hot (75+), warm (50 to 74), later.
 - **Every point is explained:** Python computes the score, never the LLM. Each lead keeps its breakdown, a "why now" line,
   what to lead with, the risks and what would raise its score. A reason without a source link is dropped.
+- A ticket gets 100 matches (`target_leads`) and the best 50 are scored (`SCORE_LEADS`). The rest are listed without a score.
 - The LLM reads the first `SCORER_LLM_LEADS` leads of a ticket (50; 0 = never), two calls per lead. The rules score the rest.
 - Client feedback (`POST /leads/{id}/feedback`) is kept with the breakdown in `analytics.scorer_outcomes`;
   [`feedback.py`](agents/scorer/feedback.py) can fit new weights from it.
@@ -278,6 +295,30 @@ the LLM profiler and LLM lead scoring.
 
 ---
 
+## Leads in the client's own CRM
+
+**Any CRM:** the button **Download CSV** on the page Final candidates gives the leads with a score of at least 30
+([`integrations/csv_file.py`](integrations/csv_file.py)). Odoo's import recognises all its columns by itself.
+
+### Odoo, connected
+
+A client connects their Odoo once on the page **Odoo** of the website, with its address and an API key. Odoo 18 and before also
+need the login; the database name is found, and asked for only when a server has several. Nothing is installed in Odoo. Code: [`integrations/odoo/`](integrations/odoo), service `python -m integrations.odoo.service`.
+
+- **Sent:** each scored lead becomes an opportunity in the pipeline of the user whose key it is: company, phone, email, website,
+  address, stars from the band, the tag "Jusoor", and notes with the score, the reasons and their sources.
+- **Which ones:** one lead, or all of a ticket with a score of at least 30 (competitors and other kinds of company are below it),
+  or every new lead by itself from a score the client chooses.
+- **Never twice:** a lead is looked up by its reference before it is created, and a company found by two tickets is sent once.
+- **Back to Jusoor:** won and lost are read every 15 minutes and kept as feedback for the scorer.
+- **Safe:** the key is encrypted with `CRM_SECRET_KEY`; the address must be public https; redirects are refused; Odoo's paid lead
+  enrichment is switched off for these leads, so they cost the client no credits.
+
+Tested on real Odoo 18 and 19 servers with an ordinary salesperson's rights ([`tests/live_odoo.py`](tests/live_odoo.py)). Odoo 19 uses
+its JSON-2 API; older versions JSON-RPC. Odoo Online opens its API only on some plans: check the client's plan first.
+
+---
+
 ## Repository layout
 
 One folder per agent. The agents exchange the schemas in `shared/schemas/` and the jobs in the queue. The enricher also
@@ -312,11 +353,12 @@ Jusoor/
 │   ├── feedback.py           too few leads: new sites for the collector
 │   ├── report.py             summary.md
 │   └── samples/
+├── integrations/odoo/        leads to the client's Odoo, won and lost back
 ├── api/                      FastAPI: main.py, tickets.py, auth.py, routes.py
 ├── web/                      the website: plain HTML pages, one style.css, one app.js
 ├── run_local.py              website, API, ticket worker, scorer and embedder in one process
-├── docker-compose.yml        the work environment in one command
-├── deploy/                   docker-compose and Dockerfile of the whole system
+├── docker-compose.yml        the full project in one command
+├── deploy/                   Dockerfile of the services; docker-compose for a server
 ├── tests/                    the agents and services together
 ├── .env.example
 └── requirements.txt
@@ -326,10 +368,9 @@ Jusoor/
 
 ## Getting started
 
-### The work environment, in one command
+### The full project, in one command
 
-You need only [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Compose 2.23.1 or newer) and Git. This
-starts the database with 7,713 gold companies and their vectors, the website, the API, the profiler, the identifier and the scorer.
+You need only [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Compose 2.24 or newer) and Git.
 
 1. Get the code:
 
@@ -338,15 +379,16 @@ starts the database with 7,713 gold companies and their vectors, the website, th
    cd Jusoor
    ```
 
-2. Make your settings file (PowerShell and bash) and set `EMBED_API_KEY` in it. `OPENROUTER_API_KEY` is optional:
+2. Make your settings file and set `OPENROUTER_API_KEY` and `EMBED_API_KEY` in it. On SovereignEG one key does both:
 
    ```bash
    cp .env.example .env
    ```
 
-3. Put `jusoor_vectors.dump`, shared inside the team, in the folder `data/`. It holds company contacts: never commit it.
+3. Put the database file, shared inside the team, in the folder `data/` with the name `jusoor.dump`. It holds company contacts:
+   never commit it. Without it everything starts, with an empty database.
 
-4. Start everything ([`docker-compose.yml`](docker-compose.yml)). The first time takes a few minutes:
+4. Start ([`docker-compose.yml`](docker-compose.yml)). The first time builds the images and loads the database:
 
    ```bash
    docker compose up -d --build
@@ -354,21 +396,30 @@ starts the database with 7,713 gold companies and their vectors, the website, th
 
 5. Open http://localhost:8000 and create an account. The API docs are at http://localhost:8000/docs.
 
-Check that the vectors arrived (7713):
+This runs the client's side: `postgres`, `web`, `ticket-worker` (profiler and identifier), `scorer`, `embedder` (with the checker)
+and `odoo`.
+
+**The part that works 24/7** (`collector`, `enricher` and their web search) reads other people's websites and uses the LLM, so it
+starts only when you ask for it. Let one computer of the team do this, not all:
 
 ```bash
-docker compose exec postgres psql -U jusoor -d jusoor -c "select count(*) from core.company_embeddings"
+docker compose --profile collect up -d --build
 ```
 
 | Task | Command |
 |---|---|
-| See what it is doing | `docker compose logs -f web` |
-| Use your edits in the Python code | `docker compose restart web` (pages in `web/` need only a refresh) |
-| After a change in `requirements.txt` | `docker compose up -d --build` |
-| Stop, keeping the data | `docker compose down` |
-| **Delete the local database** and load the dump again | `docker compose down -v`, then `docker compose up -d` |
+| What is running | `docker compose ps` |
+| See what a service is doing | `docker compose logs -f ticket-worker scorer` |
+| Use your edits in the Python code | `docker compose restart web ticket-worker scorer` (pages in `web/` need only a refresh) |
+| Finish tickets sooner | `docker compose up -d --scale scorer=3` |
+| Check the data | `docker compose exec postgres psql -U jusoor -d jusoor -c "select data_level, count(*) from core.companies group by 1"` |
+| Stop only the 24/7 part | `docker compose stop collector enricher searxng` |
+| Stop everything, keeping the data | `docker compose --profile collect down` |
+| **Delete the local database** and load the file again | `docker compose --profile collect down -v`, then start again |
 
-- **The database is empty?** The dump is loaded only when the database is created. Put it in `data/`, then use the last row.
+- **The database is empty, or has only 7,713 companies?** The file is loaded only when the database is new. Use the last row.
+- **Odoo:** make `CRM_SECRET_KEY` once with `docker compose run --rm --no-deps web integrations.odoo.secret`, put it in `.env`, and start
+  again.
 - **A port is taken?** Set `DEV_WEB_PORT` (8000) or `DEV_PG_PORT` (5436) in `.env`.
 - **Database address** for other tools: `postgresql://jusoor:jusoor@127.0.0.1:5436/jusoor`, only from your computer.
 - **Without `EMBED_API_KEY`** the identifier matches by words, not by meaning.
@@ -376,8 +427,8 @@ docker compose exec postgres psql -U jusoor -d jusoor -c "select count(*) from c
 To share a newer copy of the data (without users and tickets):
 
 ```bash
-docker compose exec postgres sh -c "pg_dump -U jusoor -d jusoor -Fc -N app -N work --no-owner -f /tmp/vectors.dump"
-docker compose cp postgres:/tmp/vectors.dump data/jusoor_vectors.dump
+docker compose exec postgres sh -c "pg_dump -U jusoor -d jusoor -Fc -N app -N work --no-owner -f /tmp/jusoor.dump"
+docker compose cp postgres:/tmp/jusoor.dump data/jusoor.dump
 ```
 
 ### Without Docker for the code, and the other services
@@ -394,11 +445,9 @@ python -m shared.db.setup
 python run_local.py               # http://localhost:8000
 ```
 
-**The whole system** (all services, on one server; 4 GB of RAM or more):
+**On a server** (all services, own passwords; 4 GB of RAM or more):
 
 ```bash
-docker build -t jusoor/scrapling:0.5.3 <path to the Scrapling source>
-docker build -t jusoor/harness:1.0 agents/collector
 cp deploy/.env.example deploy/.env      # set POSTGRES_PASSWORD, SEARXNG_SECRET, OPENROUTER_API_KEY
 docker compose -f deploy/docker-compose.yml build
 docker compose -f deploy/docker-compose.yml up -d
@@ -419,6 +468,7 @@ python -m workflow.ticket_worker
 python -m agents.scorer.service         # as many as needed
 python -m agents.enricher.service
 python -m agents.embedder.service
+python -m integrations.odoo.service     # needs CRM_SECRET_KEY
 ```
 
 **Collector database only** (agent 1):
@@ -460,15 +510,16 @@ leads, best first, with the reasons).
 | `GET /tickets/{id}/leads` | scored leads, best first (`only_new`, `limit`, `offset`) |
 | `POST /tickets/{id}/cancel` | stop a ticket |
 | `POST /leads/{id}/feedback` | contacted, replied, meeting, quote, deal, not_interested |
+| `GET`, `PUT`, `PATCH`, `DELETE /odoo` | the client's Odoo connection (the API key is never returned) |
+| `GET /tickets/{id}/leads.csv` | the good leads as a file for any CRM |
+| `POST /odoo/leads` | send leads of a ticket to it: `{"ticket_id": ..., "lead_ids": [...]}`, without `lead_ids` all with a score of 30 or more |
 | `GET /health/live`, `GET /leads/stats` | liveness; companies per level |
 | `POST /leads/match` | gold leads for a `CompanyProfile`, without a ticket |
 
 `POST /input/{user_id}` is gone: it stopped the server to ask questions in the terminal. A ticket does the same through the API.
 
-Environment variables: `OPENROUTER_API_KEY`, `PROFILE_MODEL`, `LEADS_MODEL`, `LEADS_DB_PATH`,
-`SCRAPLING_INTERNAL_REQUESTS` (0 or 1), `JUSOOR_PG_DSN`, `SCORER_MODEL`, `SCORER_SLOTS`, `SCORER_LLM_LEADS`, `ENRICHER_SLOTS`,
-`ENRICHER_TRIAL`, `JUSOOR_ENRICHER_APPROVED`, `EMBED_API_KEY`, `EMBED_API_URL`, `EMBED_MODEL`. `LEADS_DB_PATH` is a `.duckdb` file, or the collector's
-Postgres (`postgresql://...`) to give the API the same live data as the workflow. Keys live only in `.env`, which git ignores.
+**Settings:** [`.env.example`](.env.example) lists every environment variable with its default and what it does. Only the first part must
+be filled in. Keys live only in `.env`, which git ignores.
 
 ---
 
@@ -486,6 +537,11 @@ python -m tests.test_workflow --live
 # the scorer and the mapping tables (no database)
 python -m tests.test_scorer
 python -m tests.test_mapping
+python -m tests.test_env_example        # every setting the code reads is in .env.example
+python -m tests.test_checker            # with JUSOOR_TEST_PG_DSN also the database part
+python -m tests.test_odoo               # the same
+python -m tests.test_enricher_engine    # needs JUSOOR_TEST_PG_DSN
+python -m pytest -q tests/test_enricher.py tests/test_enricher_adaptive.py tests/test_enricher_budget.py tests/test_enricher_worker.py
 
 # agent 1 alone, from agents/collector/
 python -m tests.test_collector   # also: test_pipeline, test_dynamic_source, test_ingest, test_agent

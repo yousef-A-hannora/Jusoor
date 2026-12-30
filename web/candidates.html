@@ -41,7 +41,6 @@
       ${actions.map(([outcome, label]) =>
         `<button type="button" class="button quiet small" data-lead-id="${safe(leadId)}" data-outcome="${outcome}">${label}</button>`
       ).join("")}
-      <button type="button" class="button quiet small" data-lead-id="${safe(leadId)}" data-odoo-push>إرسال إلى Odoo</button>
     </div>`;
   }
 
@@ -65,57 +64,58 @@
         ${c.phone ? `<a dir="ltr" href="tel:${safe(c.phone)}">${safe(c.phone)}</a>` : ""}
         ${whatsappLink(c, why.pitch_angle)}
         ${c.email ? `<a dir="ltr" href="mailto:${safe(c.email)}">${safe(c.email)}</a>` : ""}
-        ${link(c.website, "الموقع الإلكتروني")}</div>
+        ${link(c.website, "الموقع الإلكتروني")}
+        ${odooState(c)}</div>
     </article>`;
   }
 
-  function showCandNotice(htmlMsg, isError = false) {
+  function showCandNotice(msg, isError = false) {
     const el = document.querySelector("#cand-notice");
     if (!el) return;
-    el.innerHTML = htmlMsg;
+    el.textContent = msg;
     el.className = "notice " + (isError ? "err" : "ok");
     el.hidden = false;
   }
 
+  const ODOO = { queued: "في انتظار Odoo", sent: "موجودة في Odoo", failed: "رفضها Odoo" };
+
+  function odooState(c) {
+    if (c.odoo && c.odoo.state !== "failed") return `<span class="badge on" style="display:inline-block; margin-top:6px">${ODOO[c.odoo.state]}</span>`;
+    return `${c.odoo ? `<span class="badge" title="${safe(c.odoo.error)}">${ODOO.failed}</span>` : ""}
+      <button class="button quiet small" data-lead="${safe(c.lead_id)}">إرسال إلى Odoo</button>`;
+  }
+
+  // The file needs the token in a header, so it cannot be a plain link.
+  async function download(button) {
+    button.disabled = true;
+    try {
+      const response = await fetch(`/tickets/${ticket.ticket_id}/leads.csv`, { headers: { Authorization: "Bearer " + localStorage.token } });
+      if (!response.ok) throw new Error("تعذّر إنشاء الملف. حاول مرة أخرى.");
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(await response.blob());
+      link.download = "jusoor-leads.csv";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    } catch (problem) {
+      button.textContent = problem.message;
+    }
+    button.disabled = false;
+  }
+
+  async function sendToOdoo(button, leadIds) {
+    button.disabled = true;
+    try {
+      const { queued } = await post("/odoo/leads", { ticket_id: ticket.ticket_id, lead_ids: leadIds });
+      button.textContent = leadIds ? (queued ? "في انتظار الإرسال" : "موجودة في Odoo بالفعل") : `في انتظار الإرسال: ${queued}`;
+    } catch (problem) {
+      if (problem.message === ERROR_MESSAGES_AR["connect your odoo first"]) location.href = "odoo.html";
+      button.textContent = problem.message;
+    }
+  }
+
   document.addEventListener("click", async (event) => {
-    const pushAllBtn = event.target.closest("#push-all-odoo");
-    if (pushAllBtn && ticket) {
-      pushAllBtn.disabled = true;
-      const orig = pushAllBtn.textContent;
-      pushAllBtn.textContent = "جارٍ الإرسال…";
-      try {
-        const res = await post(`/tickets/${ticket.ticket_id}/push-odoo`, {});
-        showCandNotice(`تم إرسال ${safe(res.total || 0)} شركة إلى Odoo (${safe(res.created || 0)} جديدة، ${safe(res.updated || 0)} محدّثة).`);
-      } catch (err) {
-        const hint = /odoo/i.test(err.message || "") ? ' <a href="settings.html">افتح إعدادات Odoo</a>' : "";
-        showCandNotice(safe(err.message || "تعذّر إرسال الشركات إلى Odoo.") + hint, true);
-      } finally {
-        pushAllBtn.textContent = orig;
-        pushAllBtn.disabled = false;
-      }
-      return;
-    }
-    const odooBtn = event.target.closest("button[data-odoo-push][data-lead-id]");
-    if (odooBtn && ticket) {
-      const leadId = Number(odooBtn.dataset.leadId);
-      odooBtn.disabled = true;
-      const orig = odooBtn.textContent;
-      odooBtn.textContent = "جارٍ الإرسال…";
-      try {
-        const res = await post(`/tickets/${ticket.ticket_id}/push-odoo`, { lead_ids: [leadId] });
-        if (!res.total) throw new Error("تعذّر إرسال الشركة إلى Odoo.");
-        odooBtn.textContent = "تم الإرسال إلى Odoo";
-        odooBtn.classList.add("on");
-        showCandNotice("تم إرسال الشركة بنجاح إلى Odoo.");
-      } catch (err) {
-        odooBtn.textContent = orig;
-        const hint = /odoo/i.test(err.message || "") ? ' <a href="settings.html">افتح إعدادات Odoo</a>' : "";
-        showCandNotice(safe(err.message || "تعذّر إرسال الشركة إلى Odoo.") + hint, true);
-      } finally {
-        odooBtn.disabled = false;
-      }
-      return;
-    }
+    const odooButton = event.target.closest("button[data-lead]");
+    if (odooButton) return sendToOdoo(odooButton, [Number(odooButton.dataset.lead)]);
     const btn = event.target.closest("button[data-outcome][data-lead-id]");
     if (!btn) return;
     const leadId = btn.dataset.leadId;
@@ -128,7 +128,7 @@
       btn.classList.add("on");
       showCandNotice("تم حفظ تقييمك بنجاح.");
     } catch (err) {
-      showCandNotice(safe(err.message || "تعذّر حفظ التقييم."), true);
+      showCandNotice(err.message || "تعذّر حفظ التقييم.", true);
     } finally {
       btn.disabled = false;
     }
@@ -145,20 +145,16 @@
     ticket = await latestTicket();
     if (!ticket || !ticket.profile) return showEmpty("لا يوجد مرشحون بعد", "ابدأ بوصف نشاط شركتك في المحادثة أولًا، وسنبحث عن أنسب العملاء لك.");
     if (!ticket.leads.scored) return showEmpty("لم يكتمل التقييم بعد", "نقوم حاليًا بتقييم الشركات واحدة تلو الأخرى. عُد بعد قليل.");
-    const left = ticket.leads.total - ticket.leads.scored - ticket.leads.failed;
+    const left = ticket.leads.waiting;
     document.querySelector("#content").innerHTML = `
-      <div class="page-head">
-        <div><h1>المرشحون النهائيون</h1></div>
-        <div class="actions" style="margin:0">
-          <button type="button" class="button small" id="push-all-odoo">إرسال الكل إلى Odoo</button>
-          <a class="button quiet small" href="settings.html">إعدادات Odoo</a>
-        </div>
-      </div>
+      <div class="page-head"><h1>المرشحون النهائيون</h1> <div class="actions" style="margin:0"><button class="button quiet small" id="csv">تنزيل CSV</button> <button class="button small" id="all" title="الشركات التي حصلت على 30 نقطة على الأقل">إرسال الأفضل إلى Odoo</button></div></div>
       <div id="cand-notice" class="notice" role="status" style="margin-bottom:16px" hidden></div>
       <p class="lead">أفضل الشركات المطابقة لك مرتّبة حسب الأعلى احتياجًا.${left ? ` لا تزال ${left} شركة قيد التقييم؛ حدّث الصفحة لرؤيتها.` : ""}</p>
       <div id="list" style="margin-top:30px"></div>
       <button class="button quiet" id="more" hidden>عرض المزيد</button>`;
     document.querySelector("#more").onclick = more;
+    document.querySelector("#csv").onclick = (event) => download(event.target);
+    document.querySelector("#all").onclick = (event) => sendToOdoo(event.target, null);
     more();
   })();
 </script>

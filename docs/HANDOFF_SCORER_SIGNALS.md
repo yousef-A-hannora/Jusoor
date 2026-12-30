@@ -4,6 +4,10 @@
 > **Scope:** 24/7 Buying-Signal Collector (Phases 0–3) + Business-Model & Odoo 2-Way CRM Enhancements (Waves 1–2) + Full-Repo Security/Reliability Audit (Waves 3A–3B) + Arabic RTL Localization.  
 > **Status:** Verified green (`shared.db.setup`, `test_business_enhancements` 22/22, `test_agent_audit` 14/14, `test_scorer`, `eval_signal_check` P=1.0/R=1.0, `test_signal_collector`). Zero leaked secrets.
 
+> **After the merge into `main`:** `main` already had an Odoo integration (`integrations/odoo/`, `api/odoo.py`), so the second one described
+> below (`integrations/odoo.py`, its webhook, `ODOO_SECRET_KEY`, `ODOO_ALLOW_HTTP`) was left out; it is still on the `scorer-signals` branch.
+> The country order and the opt-out filter of the enricher are in `agents/enricher/backlog.py`.
+
 ---
 
 ## 1. Architecture Overview (After All Updates)
@@ -42,7 +46,7 @@ flowchart LR
 - **PDPL / Egypt 151 Opt-Out (`shared/db/sql/app.sql`, `shared/tickets.py`, `api/tickets.py`):** `meta.opt_out_companies`, authenticated `POST /compliance/opt-out` (RFC domain regex), case-insensitive & subdomain-safe `OPT_OUT_FILTER` across reads, counts, backfill, worker, collector, enricher, scorer, demo, and Odoo push.
 - **Freshness Checker & Bounce-to-Demote (`agents/enricher/checker.py`, `shared/tickets.py`):** `bounced`/`wrong_number`/`closed_company` skip `scorer_outcomes` and enqueue priority-1 Gold re-verification; stale/suspicious Gold scanner uses `coalesce(e.last_try_at, c.last_seen_at)` without healthy-row starvation.
 - **Competitor Watchlist (`shared/schemas/input_schemas.py`, `agents/scorer/agent.py`):** `excluded_domains`/`excluded_competitors` matched with word boundaries & normalized email/website domains *before* live search/LLM calls (`score=0`, `pitch_angle=""`, `counterfactuals=[]`).
-- **Native 2-Way Odoo CRM (`integrations/odoo.py`, `api/tickets.py`, `web/settings.html`, `web/candidates.html`):** Tables `app.odoo_connections` (with idempotent legacy schema upgrade) & `app.odoo_lead_links`; SSRF/IPv6-hardened XML-RPC (`15s` timeout); domain-separated `enc`/`mac` secret encryption; idempotent `[jusoor_lead:<id>]` push (preserves existing `stage_id`, commits each link outside network I/O); 64KB-capped HMAC webhook; endpoints `POST/GET/DELETE /integrations/odoo`, `POST /integrations/odoo/test`, `POST /tickets/{id}/push-odoo`, `POST /integrations/odoo/sync`, `POST /integrations/odoo/webhook/{user_id}`. Full Arabic Settings UI at `web/settings.html` (Odoo setup/test/sync/disconnect + webhook copy + Plan/Quota + PDPL Opt-Out).
+- **Odoo CRM & Arabic Client UI (`integrations/odoo/`, `api/odoo.py`, `web/odoo.html`, `web/settings.html`, `web/candidates.html`):** Standardized on `main`'s modular `integrations/odoo/` package and `api/odoo.py` (`/odoo`, `/odoo/leads`) with CSV export (`/tickets/{id}/leads.csv`). Full Arabic Settings UI at `web/settings.html` shows SaaS Plan/Quota (`GET /account/plan`), Odoo connection status linking to `web/odoo.html` (`GET /odoo`), and PDPL Opt-Out (`POST /compliance/opt-out`).
 - **Hybrid SaaS Plans & Per-Client Calibration (`shared/plans.py`, `agents/scorer/feedback.py`):** `app.user_plans` (`free/starter/growth/scale/agency`), `FOR UPDATE` quota lock (`402`), strict country gating (`403`, unknown codes rejected), `GET /account/plan`, and `user_id` calibration on `analytics.scorer_outcomes` (global fallback `< 10` samples).
 - **2-Min Live Demo + 5-Lead Teaser (`api/demo.py`, `api/main.py`):** Unauthenticated `POST /demo/preview` (`5/hr/IP` rate limit, rightmost `X-Forwarded-For` when `DEMO_TRUST_PROXY=1`, `ILIKE` wildcard escaping, top 3 full / 4–10 masked, XSS-escaped `teaser_html`).
 

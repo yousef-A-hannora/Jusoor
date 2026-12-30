@@ -7,7 +7,9 @@ import re
 import unicodedata
 import weakref
 
-from openai import AsyncOpenAI
+from openai import AsyncOpenAI, RateLimitError
+
+from shared.service import Later
 
 _clients: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
@@ -33,14 +35,18 @@ def _client_for(api_key, base_url):
 
 
 async def ask_json(system, data, model=None, max_tokens=900):
-    """data: a dict sent as JSON. Raises when the answer is not a JSON object: the queue tries the job again."""
+    """data: a dict sent as JSON. Raises when the answer is not a JSON object: the queue tries the job again. Later: not now."""
     client = _client_for(os.environ["OPENROUTER_API_KEY"],
                          os.environ.get("OPENROUTER_BASE_URL") or "https://openrouter.ai/api/v1")
-    answer = await client.chat.completions.create(
-        model=model or os.environ.get("LEADS_MODEL") or "openrouter/free", temperature=0, max_tokens=max_tokens,
-        response_format={"type": "json_object"},
-        messages=[{"role": "system", "content": system},
-                  {"role": "user", "content": json.dumps(data, ensure_ascii=False)}])
+    try:
+        answer = await client.chat.completions.create(
+            model=model or os.environ.get("LEADS_MODEL") or "openrouter/free", temperature=0, max_tokens=max_tokens,
+            response_format={"type": "json_object"},
+            messages=[{"role": "system", "content": system},
+                      {"role": "user", "content": json.dumps(data, ensure_ascii=False)}])
+    except RateLimitError as error:                  # the day's money is used up, or a slower pace is asked for
+        wait = error.response.headers.get("retry-after", "")
+        raise Later("the LLM's limit is reached", int(wait) if wait.isdecimal() else 300) from None
     choice = answer.choices[0] if answer.choices else None
     if choice is not None and getattr(choice, "finish_reason", None) == "length":
         raise ValueError("the LLM answer was cut off (finish_reason=length)")

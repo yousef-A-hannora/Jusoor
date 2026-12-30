@@ -8,3 +8,5 @@ uvicorn
 duckdb
 psycopg[binary]
 pyyaml
+requests
+cryptography

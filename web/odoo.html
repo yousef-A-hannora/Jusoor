@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Odoo CRM | جسور</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top" data-app></header>
+<main class="wrap page">
+  <div class="page-head"><h1>Odoo CRM</h1></div>
+  <p class="lead">أرسل الشركات التي تم تقييمها إلى Odoo الخاص بك، وتابعها هناك مع مكالمات فريقك ورسائله ومراحل البيع.</p>
+  <div class="card" id="state" style="margin:30px 0" hidden></div>
+  <form class="card" style="max-width:560px">
+    <h2 id="title" style="font-size:1.4rem">اربط Odoo الخاص بك</h2>
+    <label>عنوان Odoo <input name="url" dir="ltr" placeholder="https://your-company.odoo.com" autocomplete="off" required maxlength="300"></label>
+    <label>مفتاح API <input name="api_key" dir="ltr" class="secret" type="text" autocomplete="off" spellcheck="false" data-1p-ignore data-lpignore="true" required minlength="8" maxlength="300"></label>
+    <p>في Odoo: صورتك &larr; <bdi>My Preferences</bdi> &larr; <bdi>Security</bdi> &larr; <bdi>New API Key</bdi>. انسخه فورًا، لأن Odoo يعرضه مرة واحدة فقط. نحتفظ به مشفّرًا.</p>
+    <p id="need" role="status" hidden></p>
+    <label data-need="login" hidden>بريدك الإلكتروني في Odoo <input name="login" dir="ltr" type="text" autocomplete="off" spellcheck="false" data-1p-ignore data-lpignore="true" maxlength="254"></label>
+    <label data-need="database" hidden>اسم قاعدة البيانات <input name="database" dir="ltr" type="text" autocomplete="off" spellcheck="false" data-1p-ignore data-lpignore="true" maxlength="100"></label>
+    <label class="check"><input name="auto_send" type="checkbox"> إرسال الشركات الجديدة تلقائيًا</label>
+    <label>أقل تقييم للإرسال التلقائي <input name="min_score" type="number" min="0" max="100" value="40"></label>
+    <p class="error" role="alert" hidden></p>
+    <button class="button">اختبار وربط</button>
+  </form>
+  <p style="margin-top:30px; max-width:560px">تستخدم نظام CRM آخر أو ليس لديك مفتاح API؟ افتح <a href="candidates.html">المرشحون النهائيون</a> واختر «تنزيل CSV». يمكن لأي نظام CRM استيراد هذا الملف.</p>
+</main>
+
+<script src="app.js"></script>
+<script>
+  const form = document.querySelector("form");
+  const error = document.querySelector(".error");
+  const state = document.querySelector("#state");
+  const need = document.querySelector("#need");
+
+  // Most clients see two fields. An older Odoo needs one or two more: they appear only then.
+  function ask(field, message) {
+    need.textContent = message || "";
+    need.hidden = !message;
+    if (!field) return;
+    const label = document.querySelector(`[data-need="${field}"]`);
+    label.hidden = false;
+    label.querySelector("input").required = true;
+    label.querySelector("input").focus();
+  }
+
+  function show(connection) {
+    state.hidden = !connection;
+    document.querySelector("#title").textContent = connection ? "تغيير الربط" : "اربط Odoo الخاص بك";
+    if (!connection) return;
+    const n = connection.leads;
+    form.url.value = connection.url;
+    form.auto_send.checked = connection.auto_send;
+    form.min_score.value = connection.min_score;
+    state.innerHTML = `<h2 style="font-size:1.4rem">تم الربط</h2>
+      <p dir="auto">${safe(connection.url)} · Odoo ${safe(connection.version)} · ${safe(connection.login)}</p>
+      <p>أُرسلت: ${n.sent} · في الانتظار: ${n.queued} · فشلت: ${n.failed} · صفقات ناجحة: ${n.won} · خاسرة: ${n.lost}</p>
+      ${connection.error ? `<p class="error" dir="auto">${safe(connection.error)}</p>` : ""}
+      <div class="actions"><button class="button quiet small" id="save">حفظ خياري الإرسال بالأسفل</button>
+        <button class="button quiet small" id="refresh">تحديث</button>
+        <button class="button quiet small" id="leave">إلغاء الربط</button></div>`;
+    document.querySelector("#save").onclick = () => run(() => api("/odoo", { method: "PATCH", body: JSON.stringify(
+      { auto_send: form.auto_send.checked, min_score: Number(form.min_score.value) }) }));
+    document.querySelector("#refresh").onclick = () => run(() => api("/odoo"));
+    document.querySelector("#leave").onclick = () => {
+      if (confirm("إلغاء الربط؟ سيُحذف مفتاح API من هنا، وتبقى الشركات المرسلة موجودة في Odoo.")) run(async () => {
+        await api("/odoo", { method: "DELETE" });
+        form.reset();
+        return { connection: null };
+      });
+    };
+  }
+
+  async function run(action) {
+    error.hidden = true;
+    try {
+      const answer = await action();
+      show(answer.connection);
+      ask(answer.need, answer.message);
+      return !answer.need;
+    } catch (problem) {
+      error.textContent = problem.message;
+      error.hidden = false;
+    }
+  }
+
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const button = form.querySelector("button");
+    button.disabled = true;
+    const done = await run(() => api("/odoo", { method: "PUT", body: JSON.stringify({
+      url: form.url.value, database: form.database.value, login: form.login.value, api_key: form.api_key.value,
+      auto_send: form.auto_send.checked, min_score: Number(form.min_score.value) }) }));
+    if (done) form.api_key.value = "";
+    button.disabled = false;
+  };
+
+  run(() => api("/odoo"));
+</script>
+</body>
+</html>

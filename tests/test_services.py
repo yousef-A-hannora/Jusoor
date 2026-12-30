@@ -22,7 +22,7 @@ os.environ["EMBED_API_URL"] = "http://127.0.0.1:9"       # nobody answers there:
 
 from agents.embedder import service as embedder  # noqa: E402
 from agents.identifier import search  # noqa: E402
-from agents.enricher import enricher, planner, service as enricher_service  # noqa: E402
+from agents.enricher import backlog, enricher, service as enricher_service  # noqa: E402
 from agents.scorer import service as scorer_service  # noqa: E402
 from api import auth  # noqa: E402
 from shared import llm, mq, service as service_module, tickets  # noqa: E402
@@ -293,9 +293,9 @@ check(after["need_score"] > before["need_score"] and after["reasons"]["breakdown
 asked = []
 
 
-async def fake_score(profile, leads, *, use_llm, rubric):
+async def fake_score(profile, leads, *, use_llm, rubric, **watchlist):
     asked.append(use_llm)
-    return await real_agent_score(profile, leads, use_llm=False, rubric=rubric)
+    return await real_agent_score(profile, leads, use_llm=False, rubric=rubric, **watchlist)
 
 llm.available, scorer_service.LLM_LEADS, scorer_service.SIGNAL_LEADS = lambda: True, 2, 0
 one_scorer = scorer_service.make_service(DSN, slots=1)
@@ -306,6 +306,18 @@ mq.put_many(conn, "score", [(x["lead_id"], x["rank"]) for x in shown])
 asyncio.run(drain(one_scorer))
 check(sorted(asked) == [False] * 5 + [True] * 2, "the LLM reads only the first SCORER_LLM_LEADS leads")
 llm.available = real[0]
+
+os.environ["SCORE_LEADS"] = "3"
+short = tickets.create(conn, user, CompanyInput(company_description=BRIEF))
+work()
+asyncio.run(scorers())
+view = tickets.get(conn, short, user)
+check(view["target_leads"] == 100 and view["leads"]["total"] == 7 and view["leads"]["scored"] == 3
+      and view["leads"]["waiting"] == 0 and view["status"] == "done", "only the best SCORE_LEADS matches are scored, then the ticket is done")
+check({x["rank"] for x in tickets.leads(conn, short, user)} == {1, 2, 3} and len(tickets.matches(conn, short, user)) == 7,
+      "the scored ones are the identifier's best; the others stay in the matches")
+del os.environ["SCORE_LEADS"]
+tickets.cancel(conn, short, user)
 
 print("\n-- buying signals persistence and live search integration")
 from agents.scorer.schemas import EvidenceRecord as _EvRec  # noqa: E402
@@ -505,10 +517,10 @@ for i in range(20):
         website="https://burgerplace%d.com" % i)
 pipeline.process(conn)
 os.environ.pop("JUSOOR_ENRICHER_APPROVED")
-planner.TRIAL = 11                                   # one company was enriched above
-check(planner.top_up(conn) == 10 and planner.top_up(conn) == 0, "before approval: never more than the trial")
+backlog.TRIAL = 11                                   # one company was enriched above
+check(backlog.top_up(conn) == 10 and backlog.top_up(conn) == 0, "before approval: never more than the trial")
 os.environ["JUSOOR_ENRICHER_APPROVED"] = "1"
-planner.top_up(conn)
+backlog.top_up(conn)
 names = [x["company_name"] for x in conn.execute(
     """SELECT c.company_name FROM work.jobs j JOIN core.companies c ON c.company_id = j.key::int WHERE j.kind = 'enrich'""")]
 check(sum(x.startswith("Steel") for x in names) == 20 and not any(x.startswith("Burger") for x in names),

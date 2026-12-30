@@ -9,12 +9,12 @@ from typing import Literal
 from uuid import UUID
 
 import psycopg
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
 from api import auth
-from integrations import odoo as odoo_integration
+from integrations.csv_file import leads_csv
 from shared import plans, tickets
 from shared.db.setup import connect
 from shared.schemas.input_schemas import CompanyInput
@@ -101,7 +101,7 @@ class Account(BaseModel):
 
 class NewTicket(BaseModel):
     company: CompanyInput
-    target_leads: int = Field(default=1000, ge=1, le=1000)
+    target_leads: int = Field(default=tickets.TARGET_LEADS, ge=1, le=1000)
     countries: list[str] | None = None
 
 
@@ -117,20 +117,6 @@ class OptOutRequest(BaseModel):
     domain: str = Field(min_length=3, max_length=255)
     reason: str | None = Field(default=None, max_length=500)
     requested_by: str | None = Field(default=None, max_length=200)
-
-
-class OdooConfigRequest(BaseModel):
-    odoo_url: str = Field(min_length=8, max_length=500)
-    odoo_db: str = Field(min_length=1, max_length=200)
-    username: str = Field(min_length=1, max_length=200)
-    api_key: str = Field(default="", max_length=500)
-    default_stage_id: int | None = None
-    auto_push: bool = False
-    webhook_secret: str | None = Field(default=None, max_length=200)
-
-
-class OdooPushRequest(BaseModel):
-    lead_ids: list[int] | None = Field(default=None, max_length=200)
 
 
 @route.post("/auth/register", status_code=201)
@@ -201,6 +187,16 @@ def show_leads(ticket_id: UUID, only_new: bool = False, limit: int = Query(defau
     return {"leads": tickets.leads(conn, ticket_id, user_id, only_new, limit, offset)}
 
 
+@route.get("/tickets/{ticket_id}/leads.csv")
+def download_leads(ticket_id: UUID, user_id=Depends(current_user), conn=Depends(database)):
+    """For the import of Odoo or any other CRM: the leads worth calling, best first."""
+    if tickets.get(conn, ticket_id, user_id) is None:
+        raise NOT_FOUND
+    found = [x for x in tickets.leads(conn, ticket_id, user_id, limit=1000) if x["need_score"] >= tickets.WORTH_SENDING]
+    return Response(leads_csv(found), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="jusoor-leads.csv"'})
+
+
 @route.get("/tickets/{ticket_id}/matches")
 def show_matches(ticket_id: UUID, limit: int = Query(default=50, ge=1, le=200), offset: int = Query(default=0, ge=0),
                  user_id=Depends(current_user), conn=Depends(database)):
@@ -232,91 +228,3 @@ def compliance_opt_out(req: OptOutRequest, _caller=Depends(compliance_caller), c
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"status": "recorded"}
-
-
-@route.post("/integrations/odoo")
-def save_odoo_config(cfg: OdooConfigRequest, user_id=Depends(current_user), conn=Depends(database)):
-    try:
-        saved = odoo_integration.save_connection(
-            conn,
-            user_id,
-            odoo_url=cfg.odoo_url,
-            odoo_db=cfg.odoo_db,
-            username=cfg.username,
-            api_key=cfg.api_key,
-            default_stage_id=cfg.default_stage_id,
-            auto_push=cfg.auto_push,
-            webhook_secret=cfg.webhook_secret,
-        )
-    except odoo_integration.OdooError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return saved
-
-
-@route.get("/integrations/odoo")
-def get_odoo_config(user_id=Depends(current_user), conn=Depends(database)):
-    webhook_path = f"/integrations/odoo/webhook/{user_id}"
-    cfg = odoo_integration.get_connection(conn, user_id, include_secrets=False)
-    if cfg is None:
-        return {"configured": False, "webhook_path": webhook_path}
-    return {"configured": True, "webhook_path": webhook_path, **cfg}
-
-
-@route.post("/integrations/odoo/test")
-def test_odoo_config(user_id=Depends(current_user), conn=Depends(database)):
-    try:
-        return odoo_integration.test_connection(conn, user_id)
-    except odoo_integration.OdooError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@route.delete("/integrations/odoo")
-def delete_odoo_config(user_id=Depends(current_user), conn=Depends(database)):
-    deleted = odoo_integration.delete_connection(conn, user_id)
-    return {"deleted": deleted}
-
-
-@route.post("/tickets/{ticket_id}/push-odoo")
-def push_ticket_to_odoo(
-    ticket_id: UUID,
-    body: OdooPushRequest | None = None,
-    user_id=Depends(current_user),
-    conn=Depends(database),
-):
-    if tickets.get(conn, ticket_id, user_id) is None:
-        raise NOT_FOUND
-    try:
-        return odoo_integration.push_ticket_leads(
-            conn,
-            user_id,
-            ticket_id,
-            lead_ids=body.lead_ids if body else None,
-        )
-    except odoo_integration.OdooError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@route.post("/integrations/odoo/sync")
-def sync_odoo(user_id=Depends(current_user), conn=Depends(database)):
-    try:
-        return odoo_integration.sync_odoo_outcomes(conn, user_id)
-    except odoo_integration.OdooError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@route.post("/integrations/odoo/webhook/{user_id}")
-async def odoo_webhook(
-    user_id: UUID,
-    request: Request,
-    x_odoo_signature: str | None = Header(default=None),
-    conn=Depends(database),
-):
-    raw_body = await request.body()
-    if len(raw_body) > 65536:
-        raise HTTPException(status_code=413, detail="Payload too large")
-    try:
-        return odoo_integration.handle_odoo_webhook(conn, user_id, raw_body, x_odoo_signature)
-    except PermissionError as exc:
-        raise HTTPException(status_code=401, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc

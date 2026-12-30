@@ -16,7 +16,7 @@ from typing import Any
 
 from dotenv import load_dotenv
 
-from agents.enricher.planner import CONSUMER
+from agents.enricher.backlog import CONSUMER
 from agents.scorer.evidence import scrub_pii_text
 from agents.scorer.feedback import WeightCalibrator
 from agents.scorer.schemas import LeadOutcome

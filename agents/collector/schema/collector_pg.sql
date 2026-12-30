@@ -234,7 +234,7 @@ CREATE SCHEMA IF NOT EXISTS work;
 CREATE TABLE IF NOT EXISTS work.jobs (
     job_id       BIGSERIAL PRIMARY KEY,
     kind         TEXT NOT NULL CHECK (kind IN (
-        'profile', 'match', 'score', 'enrich', 'embed', 'follow_up',
+        'profile', 'match', 'score', 'enrich', 'embed', 'follow_up', 'odoo_send',
         'signal_feed', 'signal_company'
     )),
     key          TEXT NOT NULL,                  -- ticket_id, lead_id, company_id or feed_name: never the data itself
@@ -265,6 +265,17 @@ INSERT INTO work.limits (name, every, daily_max) VALUES
     ('llm:scorer',   interval '0.2 seconds', NULL),
     ('llm:enricher', interval '1 second',    5000)
 ON CONFLICT (name) DO NOTHING;                   -- change a pace with UPDATE; a restart keeps it
+
+CREATE TABLE IF NOT EXISTS work.llm_spend (      -- shared/llm_gateway.py: what each agent used of the day's money
+    day         DATE NOT NULL,                   -- UTC
+    agent       TEXT NOT NULL,
+    model       TEXT NOT NULL,
+    calls       INTEGER NOT NULL,
+    tokens_in   BIGINT NOT NULL,
+    tokens_out  BIGINT NOT NULL,
+    usd         NUMERIC(12, 6) NOT NULL,
+    PRIMARY KEY (day, agent, model)
+);
 
 CREATE TABLE IF NOT EXISTS core.enrichments (    -- every value the enricher found, with its proof
     enrichment_id  BIGSERIAL PRIMARY KEY,

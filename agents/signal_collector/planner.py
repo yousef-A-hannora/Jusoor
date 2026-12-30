@@ -8,7 +8,7 @@ from typing import Any
 
 import yaml
 
-from agents.enricher.planner import CONSUMER
+from agents.enricher.backlog import CONSUMER
 from shared import mq
 
 BATCH = 200

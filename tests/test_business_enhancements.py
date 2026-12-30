@@ -16,7 +16,7 @@ from unittest.mock import patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from agents.enricher import checker, planner
+from agents.enricher import backlog as planner, checker
 from agents.identifier import search as id_search
 from agents.scorer import silver as scorer_silver
 from agents.scorer.agent import NeedScorerAgent
@@ -178,7 +178,7 @@ class TestOptOutCompliance(unittest.TestCase):
         self.assertIn(expected, tw_conn.calls[0][0])
         self.assertIn(expected, tw_conn.calls[1][0])
 
-        # agents/enricher/planner.py: FREE
+        # agents/enricher/backlog.py: FREE
         self.assertIn(expected, planner.FREE)
 
     def test_api_opt_out_auth_and_validation(self):
@@ -263,7 +263,7 @@ class TestFeedbackAndChecker(unittest.TestCase):
             self.assertTrue(any("UPDATE core.enrichment_state SET next_try_at = now()" in s for s, _ in conn.calls))
             self.assertEqual(len(conn.many_calls), 1)
             _, rows = conn.many_calls[0]
-            self.assertEqual(rows, [("enrich", "777", 0, 1)])
+            self.assertEqual(rows, [("enrich", "777", 0, 1, 0, 0)])
 
     def test_positive_feedback_still_writes_scorer_outcomes(self):
         conn = _FakeConn(lambda sql, params: _FakeResult(rowcount=1))
@@ -344,7 +344,7 @@ class TestFeedbackAndChecker(unittest.TestCase):
         conn.many_calls.clear()
         n = checker.enqueue_rechecks(conn, days=90, limit=50)
         self.assertEqual(n, 1)
-        self.assertEqual(conn.many_calls[0][1], [("enrich", "11", 0, 2)])
+        self.assertEqual(conn.many_calls[0][1], [("enrich", "11", 0, 2, 0, 0)])
 
 
 class TestCompetitorWatchlistAndUI(unittest.TestCase):
@@ -425,140 +425,12 @@ class TestCompetitorWatchlistAndUI(unittest.TestCase):
         self.assertIn("digits.length < 7 || digits.length > 15", html)
         self.assertIn("leads.length < PAGE || shown >= ticket.leads.scored", html)
         self.assertIn("/feedback", html)
-        self.assertIn("data-odoo-push", html)
+        self.assertIn("data-lead=", html)
         for label in ("تم التواصل", "اجتماع", "صفقة", "رقم خاطئ", "غير مهتم"):
             self.assertIn(label, html)
         self.assertIn("safe(c.company_name)", html)
         self.assertIn("safe(encodeURIComponent(msg))", html)
-        self.assertIn("/push-odoo", html)
-
-
-class TestWave2OdooIntegration(unittest.TestCase):
-    def test_ssrf_blocks_private_and_insecure_urls(self):
-        from integrations import odoo
-
-        for bad in (
-            "http://example.com",
-            "https://user:pass@example.com",
-            "https://127.0.0.1",
-            "https://169.254.169.254",
-            "https://10.0.0.1",
-            "https://192.168.1.5",
-        ):
-            with patch.dict(os.environ, {}, clear=False):
-                os.environ.pop("ODOO_ALLOW_HTTP", None)
-                with self.assertRaises(odoo.OdooError, msg=f"Should block {bad}"):
-                    odoo._assert_public_odoo_url(bad)
-
-        with patch.object(
-            odoo.socket,
-            "getaddrinfo",
-            return_value=[(2, 1, 6, "", ("93.184.216.34", 443))],
-        ):
-            self.assertEqual(odoo._assert_public_odoo_url("https://odoo.realcorp.com/"), "https://odoo.realcorp.com")
-
-    def test_secret_encrypt_decrypt_and_tamper_rejected(self):
-        from integrations import odoo
-
-        enc = odoo.encrypt_secret("my-odoo-api-key-123")
-        self.assertTrue(enc.startswith("v1:"))
-        self.assertNotIn("my-odoo-api-key-123", enc)
-        self.assertEqual(odoo.decrypt_secret(enc), "my-odoo-api-key-123")
-        tampered = enc[:-2] + ("AA" if not enc.endswith("AA") else "BB")
-        with self.assertRaises(odoo.OdooError):
-            odoo.decrypt_secret(tampered)
-
-    def test_map_odoo_state_to_outcome(self):
-        from integrations import odoo
-
-        self.assertEqual(odoo.map_odoo_state_to_outcome({"probability": 100, "stage_id": [1, "Won"]}), "deal")
-        self.assertEqual(
-            odoo.map_odoo_state_to_outcome({"active": False, "lost_reason_id": [2, "Unreachable / wrong number"]}),
-            "bounced",
-        )
-        self.assertEqual(
-            odoo.map_odoo_state_to_outcome({"active": False, "lost_reason_id": [3, "Too expensive"]}),
-            "not_interested",
-        )
-        self.assertEqual(odoo.map_odoo_state_to_outcome({"active": True, "stage_id": [4, "Proposal Sent"]}), "quote")
-        self.assertEqual(odoo.map_odoo_state_to_outcome({"active": True, "stage_id": [5, "Meeting Booked"]}), "meeting")
-        self.assertIsNone(odoo.map_odoo_state_to_outcome({"active": True, "stage_id": [6, "New"]}))
-
-    def test_push_ticket_leads_opt_out_and_idempotent_link(self):
-        from integrations import odoo
-
-        pushed_calls = []
-
-        class _FakeOdoo:
-            def push_lead(self, lead, *, company, ticket_id, existing_odoo_id=None, default_stage_id=None):
-                pushed_calls.append((lead["lead_id"], existing_odoo_id))
-                return (555, "updated" if existing_odoo_id else "created")
-
-        rows = [
-            {
-                "lead_id": 101,
-                "company_id": 1,
-                "need_score": 82,
-                "band": "hot",
-                "reasons": {"why_now": "Expansion", "pitch_angle": "Pouches"},
-                "company_name": "Alpha Foods",
-                "country": "AE",
-                "city": "Dubai",
-                "industry": "Food",
-                "phone": "+97141234567",
-                "email": "sales@alphafoods.ae",
-                "website": "https://alphafoods.ae",
-                "odoo_lead_id": None,
-            }
-        ]
-
-        def handler(sql, params):
-            if "FROM app.odoo_connections" in sql:
-                return _FakeResult([{"user_id": "u1", "default_stage_id": 2, "api_key_enc": "v1:x", "odoo_url": "https://x.com", "odoo_db": "d", "username": "u", "auto_push": False, "webhook_secret": "s", "last_sync_at": None, "created_at": None, "updated_at": None}])
-            if "FROM app.ticket_leads l" in sql:
-                return _FakeResult(rows)
-            return _FakeResult()
-
-        conn = _FakeConn(handler)
-        res = odoo.push_ticket_leads(conn, "u1", "t1", client=_FakeOdoo())
-        self.assertEqual(res["created"], 1)
-        lead_sql = [s for s, _ in conn.calls if "FROM app.ticket_leads l" in s][0]
-        self.assertIn("meta.opt_out_companies", lead_sql)
-        self.assertEqual(pushed_calls, [(101, None)])
-
-    def test_sync_and_hmac_webhook(self):
-        import hashlib
-        import hmac
-        import json
-        from integrations import odoo
-
-        class _FakeOdoo:
-            def fetch_lead_states(self, ids):
-                return [
-                    {"id": 555, "active": False, "lost_reason_id": [1, "Invalid / bounced email"], "stage_id": [9, "Lost"]},
-                ]
-
-        def handler(sql, params):
-            if "FROM app.odoo_connections" in sql:
-                return _FakeResult([{"user_id": "u1", "default_stage_id": None, "api_key_enc": "v1:x", "odoo_url": "https://x.com", "odoo_db": "d", "username": "u", "auto_push": False, "webhook_secret": "whsec_test", "last_sync_at": None, "created_at": None, "updated_at": None}])
-            if "FROM app.odoo_lead_links" in sql:
-                return _FakeResult([{"lead_id": 101, "odoo_lead_id": 555, "last_stage": "New", "last_outcome": None}])
-            return _FakeResult()
-
-        conn = _FakeConn(handler)
-        with patch.object(shared_tickets, "feedback", return_value=True) as fb_mock:
-            sync_res = odoo.sync_odoo_outcomes(conn, "u1", client=_FakeOdoo())
-            self.assertEqual(sync_res, {"checked": 1, "updated": 1})
-            fb_mock.assert_called_once_with(conn, 101, "u1", "bounced", note="odoo_sync:Lost")
-
-            body = json.dumps({"odoo_lead_id": 555, "outcome": "deal"}).encode("utf-8")
-            with self.assertRaises(PermissionError):
-                odoo.handle_odoo_webhook(conn, "u1", body, "bad-sig")
-
-            sig = "sha256=" + hmac.new(b"whsec_test", body, hashlib.sha256).hexdigest()
-            wh_res = odoo.handle_odoo_webhook(conn, "u1", body, sig)
-            self.assertEqual(wh_res["outcome"], "deal")
-            self.assertTrue(wh_res["updated"])
+        self.assertIn("/odoo/leads", html)
 
 
 class TestWave2PlansAndDemo(unittest.TestCase):
@@ -674,109 +546,14 @@ class TestWave2PlansAndDemo(unittest.TestCase):
         demo._reset_rate_limits()
 
     def test_wave2_critic_regressions(self):
-        import hashlib
-        import hmac
-        import json
-        import xmlrpc.client
-        from integrations import odoo
         from api import demo
         from shared import plans
 
-        # 1. SSRF blocks IPv4-mapped IPv6
-        for bad in ("https://[::ffff:127.0.0.1]", "https://[::ffff:169.254.169.254]"):
-            with self.assertRaises(odoo.OdooError, msg=f"Should block {bad}"):
-                odoo._assert_public_odoo_url(bad)
-
-        # 2. Odoo authenticate rejects bool True & wraps XML-RPC Fault
-        client_obj = odoo.OdooClient("https://odoo.realcorp.com", "db", "user", "key", validate_url=False)
-        class _BoolAuth:
-            def authenticate(self, *args):
-                return True
-        with patch.object(odoo, "_make_proxy", return_value=_BoolAuth()):
-            with self.assertRaises(odoo.OdooError):
-                client_obj.authenticate()
-
-        class _FaultAuth:
-            def authenticate(self, *args):
-                raise xmlrpc.client.Fault(1, "boom")
-        with patch.object(odoo, "_make_proxy", return_value=_FaultAuth()):
-            with self.assertRaises(odoo.OdooError):
-                client_obj.authenticate()
-
-        # 3. push_lead found by marker does NOT overwrite stage_id
-        written = {}
-        class _FakeModels:
-            def execute_kw(self, db, uid, key, model, method, args, kwargs=None):
-                if method == "search":
-                    return [999]
-                if method == "write":
-                    written.update(args[1])
-                    return True
-                raise AssertionError(f"Unexpected {method}")
-        client_obj._uid = 7
-        with patch.object(client_obj, "_models", return_value=_FakeModels()):
-            oid, action = client_obj.push_lead(
-                {"lead_id": 10, "need_score": 80, "band": "hot", "reasons": {}},
-                company={"company_name": "Acme"},
-                ticket_id="t1",
-                existing_odoo_id=None,
-                default_stage_id=5,
-            )
-        self.assertEqual((oid, action), (999, "updated"))
-        self.assertNotIn("stage_id", written)
-
-        # 4. save_connection encrypts webhook_secret; webhook validates outcome/JSON/id/size
-        saved_params = {}
-        def wh_handler(sql, params):
-            if "INSERT INTO app.odoo_connections" in sql:
-                saved_params["args"] = params
-            if "FROM app.odoo_connections" in sql:
-                return _FakeResult([{
-                    "user_id": "u1", "default_stage_id": None, "api_key_enc": odoo.encrypt_secret("k"),
-                    "odoo_url": "https://odoo.realcorp.com", "odoo_db": "db", "username": "u",
-                    "auto_push": False, "webhook_secret": saved_params["args"][7],
-                    "last_sync_at": None, "created_at": None, "updated_at": None,
-                }])
-            return _FakeResult([{"lead_id": 101}])
-
-        wh_conn = _FakeConn(wh_handler)
-        with patch.object(odoo, "_assert_public_odoo_url", return_value="https://odoo.realcorp.com"):
-            odoo.save_connection(
-                wh_conn, "u1", odoo_url="https://odoo.realcorp.com", odoo_db="db",
-                username="u", api_key="k", webhook_secret="my-wh-secret",
-            )
-        self.assertTrue(saved_params["args"][7].startswith("v1:"))
-
-        def sign(raw: bytes) -> str:
-            return "sha256=" + hmac.new(b"my-wh-secret", raw, hashlib.sha256).hexdigest()
-
-        bad_outcome = json.dumps({"odoo_lead_id": 5, "outcome": "hacked_outcome"}).encode()
-        with self.assertRaises(ValueError):
-            odoo.handle_odoo_webhook(wh_conn, "u1", bad_outcome, sign(bad_outcome))
-
-        bad_json = b"{not-json"
-        with self.assertRaises(ValueError):
-            odoo.handle_odoo_webhook(wh_conn, "u1", bad_json, sign(bad_json))
-
-        bad_id = json.dumps({"odoo_lead_id": "abc", "outcome": "deal"}).encode()
-        with self.assertRaises(ValueError):
-            odoo.handle_odoo_webhook(wh_conn, "u1", bad_id, sign(bad_id))
-
         app = FastAPI()
         app.include_router(api_tickets.route)
-        app.dependency_overrides[api_tickets.database] = lambda: (yield wh_conn)
         tc = TestClient(app)
-        big_body = b"x" * 70000
-        self.assertEqual(
-            tc.post(
-                "/integrations/odoo/webhook/00000000-0000-0000-0000-000000000001",
-                content=big_body,
-                headers={"X-Odoo-Signature": sign(big_body)},
-            ).status_code,
-            413,
-        )
 
-        # 5. Plans: POST /tickets with disallowed SA and unknown US -> 403
+        # 1. Plans: POST /tickets with disallowed SA and unknown US -> 403
         def plan_handler(sql, params):
             if "FROM app.user_plans" in sql:
                 return _FakeResult([{"plan_tier": "starter", "monthly_run_limit": 15, "overage_runs": 0, "allowed_countries": ["AE"], "signals_addon": False}])
@@ -796,7 +573,7 @@ class TestWave2PlansAndDemo(unittest.TestCase):
             403,
         )
 
-        # 6. Demo: rightmost X-Forwarded-For, wildcard-only 422, ESCAPE '\\'
+        # 2. Demo: rightmost X-Forwarded-For, wildcard-only 422, ESCAPE '\\'
         demo._reset_rate_limits()
         demo_app = FastAPI()
         demo_app.include_router(demo.route)
@@ -821,49 +598,52 @@ class TestWave2PlansAndDemo(unittest.TestCase):
             self.assertIn("ESCAPE '\\'", dconn.calls[0][0])
         demo._reset_rate_limits()
 
-    def test_client_qa_odoo_test_delete_bilingual_demo_and_ui_wiring(self):
+    def test_client_qa_bilingual_demo_ui_wiring_and_missing_ticket_guard(self):
+        import asyncio
         from api import demo
-        from integrations import odoo
 
-        # 1. Bilingual demo keyword expansion (Arabic -> English)
+        # 1. Bilingual demo keyword expansion (Arabic -> English) and RTL teaser HTML
         pats = demo._expand_demo_patterns("تغليف")
         self.assertIn("%تغليف%", pats)
         self.assertIn("%packaging%", pats)
-
-        # 2. Odoo test_connection & delete_connection + API endpoints
-        from unittest.mock import MagicMock
-
-        fake_client = MagicMock()
-        fake_client.authenticate.return_value = 7
-        conn = _FakeConn(
-            lambda sql, params: _FakeResult([{"user_id": "u1", "odoo_url": "https://example.com", "odoo_db": "d", "username": "u", "api_key_enc": odoo.encrypt_secret("k"), "default_stage_id": None, "auto_push": False, "webhook_secret": None, "last_sync_at": None, "created_at": None, "updated_at": None}], rowcount=1)
+        teaser = demo._render_teaser_html(
+            demo.DemoRequest(product_or_service="تغليف", country="AE"),
+            [{"company_name": "Acme", "city": "Dubai", "industry": "Packaging", "masked": True}],
         )
-        self.assertEqual(odoo.test_connection(conn, "u1", client=fake_client), {"ok": True, "uid": 7})
-        self.assertTrue(odoo.delete_connection(conn, "u1"))
+        self.assertIn('dir="rtl"', teaser)
 
-        app = FastAPI()
-        app.include_router(api_tickets.route)
-        app.dependency_overrides[api_tickets.database] = lambda: (yield conn)
-        app.dependency_overrides[api_tickets.current_user] = lambda: "u1"
-        tc = TestClient(app)
-        cfg_resp = tc.get("/integrations/odoo")
-        self.assertEqual(cfg_resp.status_code, 200)
-        self.assertEqual(cfg_resp.json()["webhook_path"], "/integrations/odoo/webhook/u1")
-        with patch.object(api_tickets.odoo_integration, "test_connection", return_value={"ok": True, "uid": 7}):
-            self.assertEqual(tc.post("/integrations/odoo/test").json(), {"ok": True, "uid": 7})
-        self.assertEqual(tc.delete("/integrations/odoo").json(), {"deleted": True})
-
-        # 3. UI files: settings.html exists, chat.html omits null excluded_domains, app.js links settings.html
+        # 2. UI wiring aligned with integrations/odoo/ + api/odoo.py + web/odoo.html
         settings_html = Path("web/settings.html").read_text(encoding="utf-8")
         self.assertIn('dir="rtl"', settings_html)
-        self.assertIn("/integrations/odoo/test", settings_html)
         self.assertIn("/account/plan", settings_html)
         self.assertIn("/compliance/opt-out", settings_html)
+        self.assertIn('"/odoo"', settings_html)
+        self.assertIn("odoo.html", settings_html)
+        self.assertNotIn("/integrations/odoo", settings_html)
+
         chat_html = Path("web/chat.html").read_text(encoding="utf-8")
         self.assertIn("if (exclDomains.length) company.excluded_domains", chat_html)
         self.assertNotIn("excluded_domains: exclDomains.length ? exclDomains : null", chat_html)
+
+        index_html = Path("web/index.html").read_text(encoding="utf-8")
+        self.assertIn("/demo/preview", index_html)
+
         app_js = Path("web/app.js").read_text(encoding="utf-8")
         self.assertIn('"settings.html":', app_js)
+        self.assertIn('"odoo.html":', app_js)
+        self.assertIn('"connect your odoo first":', app_js)
+
+        candidates_html = Path("web/candidates.html").read_text(encoding="utf-8")
+        self.assertIn('id="cand-notice"', candidates_html)
+        self.assertIn("/odoo/leads", candidates_html)
+        self.assertIn("leads.csv", candidates_html)
+
+        # 3. Missing ticket guard in ticket_worker.profile
+        class _FakeService:
+            async def db(self, fn, *args, **kwargs):
+                return None
+
+        self.assertIsNone(asyncio.run(ticket_worker.profile({"key": "missing-id"}, _FakeService())))
 
 
 def _optional_live_db_check():

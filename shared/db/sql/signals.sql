@@ -107,7 +107,7 @@ BEGIN
         ALTER TABLE work.jobs DROP CONSTRAINT IF EXISTS jobs_kind_check;
         ALTER TABLE work.jobs ADD CONSTRAINT jobs_kind_check
             CHECK (kind IN (
-                'profile', 'match', 'score', 'enrich', 'embed', 'follow_up',
+                'profile', 'match', 'score', 'enrich', 'embed', 'follow_up', 'odoo_send',
                 'signal_feed', 'signal_company'
             ));
     END IF;

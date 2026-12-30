@@ -208,6 +208,8 @@ async def run_async(country="AE", max_cities=None, max_pages_per_city=None, resc
                     page = await fetch_ok(client, first_url + "/" + str(number), summary)
                 if page is None:
                     city_complete = False
+                    if summary["failed"] and summary["failed"][-1] == first_url + "/" + str(number) + " (status 404)":
+                        continue            # the site answers, it just does not have this page
                     failures_in_row = failures_in_row + 1
                     if failures_in_row >= stop_after_failures:
                         break

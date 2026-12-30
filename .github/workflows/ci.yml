@@ -1,0 +1,109 @@
+# Every push and pull request: the tests. A push to main that passes them goes live on the server.
+# Secrets of the "production" environment: SERVER_HOST, SERVER_SSH_KEY, SERVER_KNOWN_HOSTS.
+# That key can do one thing on the server: run deploy/server/deploy.sh.
+name: Tests and deploy
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17-trixie
+        env:
+          POSTGRES_USER: jusoor
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: jusoor_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U jusoor"
+          --health-interval 3s
+          --health-retries 20
+    env:
+      JUSOOR_TEST_PG_DSN: postgresql://jusoor:test-only@127.0.0.1:5432/jusoor_test
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            agents/collector/requirements.txt
+
+      - name: Install
+        run: pip install -r requirements.txt -r agents/collector/requirements.txt pytest httpx
+
+      - name: Server scripts and compose file
+        run: |
+          bash -n deploy/server/deploy.sh
+          bash -n deploy/server/backup.sh
+          bash -n deploy/server/restore.sh
+          POSTGRES_PASSWORD=x SEARXNG_SECRET=x docker compose -f deploy/docker-compose.yml config --quiet
+
+      # These tests wipe the test database, so they run one after the other.
+      - run: python -m tests.test_env_example
+      - run: python -m tests.test_mapping
+      - run: python -m tests.test_scorer
+      - run: python -m tests.test_checker
+      - run: python -m tests.test_odoo
+      - run: python -m tests.test_services
+      - run: python -m tests.test_workflow
+      - run: python -m tests.test_enricher_engine
+      - run: python -m tests.test_llm_gateway
+      - run: python -m tests.test_business_enhancements
+      - run: python -m tests.test_agent_audit
+      - run: python -m tests.eval_signal_check
+      - name: Signal collector
+        env:
+          JUSOOR_PG_DSN: postgresql://jusoor:test-only@127.0.0.1:5432/jusoor_test
+        run: |
+          python -m shared.db.setup
+          python -m tests.test_signal_collector
+      - run: python -m pytest -q tests/test_enricher.py tests/test_enricher_adaptive.py tests/test_enricher_budget.py tests/test_enricher_worker.py
+
+      - name: Collector
+        working-directory: agents/collector
+        run: |
+          python -m tests.test_collector
+          python -m tests.test_pipeline
+          python -m tests.test_dynamic_source
+          python -m tests.test_ingest
+          python -m tests.test_agent
+          python -m tests.test_directory_import
+          python -m tests.test_yello
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: production
+    concurrency:
+      group: production
+      cancel-in-progress: false
+    steps:
+      - name: Deploy this commit
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          SERVER_KNOWN_HOSTS: ${{ secrets.SERVER_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          echo "$SERVER_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          echo "$SERVER_SSH_KEY" > ~/.ssh/deploy
+          chmod 600 ~/.ssh/deploy
+          ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes "ubuntu@$SERVER_HOST" "$GITHUB_SHA"

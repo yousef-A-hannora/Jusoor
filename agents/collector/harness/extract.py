@@ -37,6 +37,15 @@ def normalize_spec(spec):
     return spec
 
 
+def plain(html):
+    """A sitemap (XML) is read like a list page: without its <?xml ...?> line, which the parser refuses in text, and
+    with CDATA links as normal text. A normal page is returned as it is."""
+    if html.lstrip("\ufeff \r\n\t")[:5].lower() != "<?xml":
+        return html
+    html = re.sub(r"^\s*<\?xml.*?\?>", "", html.lstrip("\ufeff"), flags=re.S)
+    return re.sub(r"<!\[CDATA\[(.*?)\]\]>", r"\1", html, flags=re.S)
+
+
 def read_field(item, spec):
     spec = normalize_spec(spec)
     css = spec["css"]
@@ -176,7 +185,7 @@ def extract_links(page, rules):
 
 
 def extract(html, url, rules):
-    page = Selector(content=html, url=url)
+    page = Selector(content=plain(html), url=url)
     mode = rules.get("mode", "selectors")
     if mode == "selectors":
         return extract_selectors(page, rules)
@@ -191,7 +200,7 @@ def extract(html, url, rules):
 
 def extract_detail(html, url, fields):
     """One company's own page: every field is read from the whole page. Returns {name: value}, empties left out."""
-    page = Selector(content=html, url=url)
+    page = Selector(content=plain(html), url=url)
     record = {}
     for name in fields:
         value = read_field(page, fields[name])
@@ -201,7 +210,7 @@ def extract_detail(html, url, fields):
 
 
 def page_text(html):
-    page = Selector(content=html)
+    page = Selector(content=plain(html))
     for tag in page.css("script, style, noscript, template"):
         tag._root.getparent().remove(tag._root)
     body = page.css("body")
@@ -216,7 +225,7 @@ def outline(html, url, max_items=25):
     from facts it can see (not from memory): title, headings, the most
     repeated classes, and the most common link paths.
     """
-    page = Selector(content=html, url=url)
+    page = Selector(content=plain(html), url=url)
     title = ""
     found = page.css("title::text")
     if len(found) > 0:

@@ -3,6 +3,8 @@
     python -m agents.enricher.service
 
 JUSOOR_PG_DSN; OPENROUTER_API_KEY for industries and descriptions the page does not state; ENRICHER_SLOTS (default 10).
+It searches the web for a company, checks that a page is about it, and takes what the page proves (engine.py). With
+ENRICHER_ENGINE=site it only reads the website we already have.
 It starts as a trial: ENRICHER_TRIAL companies (default 200), whose records wait in staging.records. A person checks
 them and sets JUSOOR_ENRICHER_APPROVED=1 for the enricher and the collector (its pipeline) to go on with all.
 """
@@ -10,7 +12,7 @@ them and sets JUSOOR_ENRICHER_APPROVED=1 for the enricher and the collector (its
 import asyncio
 import os
 
-from agents.enricher import enricher, planner
+from agents.enricher import backlog, enricher
 from agents.scorer.evidence import _UnsafeUrl, _assert_public_url
 from shared.config import use_collector
 from shared.service import Service, start
@@ -62,12 +64,20 @@ def save_state(conn, company_id, result):
         (company_id, result, result, RETRY_DAYS))
 
 
-def make_handler(client):
+def make_handler(client, adaptive):
+    engines = []
+
     async def handle(job, service):
         company = await service.db(load, int(job["key"]))
         if company is None:
             return None
-        found = await enricher.enrich(company, page_reader(service, company, client), service.turn)
+        if adaptive and enricher.missing(company) != ["industry"]:
+            if not engines:
+                from agents.enricher.engine import Engine
+                engines.append(Engine(service))
+            found = await engines[0].enrich(company)
+        else:
+            found = await enricher.enrich(company, page_reader(service, company, client), service.turn)
 
         def save(conn):
             for name, (value, url, snippet, confidence) in found.values.items():
@@ -89,15 +99,15 @@ def give_up(conn, job, error):
     save_state(conn, int(job["key"]), "not_found")
 
 
-def make_service(client, dsn=None, slots=None):
-    return Service("enricher", {"enrich": make_handler(client)}, on_failed={"enrich": give_up},
-                   every=[(60, planner.top_up)], slots=slots or int(os.environ.get("ENRICHER_SLOTS", "10")), dsn=dsn)
+def make_service(client, dsn=None, slots=None, adaptive=False):
+    return Service("enricher", {"enrich": make_handler(client, adaptive)}, on_failed={"enrich": give_up},
+                   every=[(60, backlog.top_up)], slots=slots or int(os.environ.get("ENRICHER_SLOTS", "10")), dsn=dsn)
 
 
 async def main():
     from harness.scrapling_mcp import ScraplingClient
     async with ScraplingClient() as client:
-        await make_service(client).run()
+        await make_service(client, adaptive=os.environ.get("ENRICHER_ENGINE", "adaptive") != "site").run()
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
-# All of Jusoor on one server (4 GB RAM or more; the collector's browsers need most of it).
+# All of Jusoor on one server (4 GB RAM or more; the collector's browsers need most of it), with its own passwords.
+# On your own computer use docker-compose.yml in the root folder instead.
 #   cp deploy/.env.example deploy/.env                      (set the passwords)
 #   docker compose -f deploy/docker-compose.yml build
 #   docker compose -f deploy/docker-compose.yml up -d
@@ -19,12 +20,25 @@ x-env: &env
   OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
   PROFILE_MODEL: ${PROFILE_MODEL:-openrouter/free}
   LEADS_MODEL: ${LEADS_MODEL:-openrouter/free}
+  OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-}
   EMBED_API_KEY: ${EMBED_API_KEY:-}
+  JUSOOR_SEARXNG_URL: http://searxng:8080
+  SCRAPLING_MCP_COMMAND: scrapling
   DEFAULT_OUTPUT_LANGUAGE: ${DEFAULT_OUTPUT_LANGUAGE:-ar}
   COMPLIANCE_API_KEY: ${COMPLIANCE_API_KEY:-}
-  ODOO_SECRET_KEY: ${ODOO_SECRET_KEY:-}
-  ODOO_ALLOW_HTTP: ${ODOO_ALLOW_HTTP:-0}
-  DEMO_TRUST_PROXY: ${DEMO_TRUST_PROXY:-0}
+
+# The agents that work on the data 24/7 (verifier in the embedder, enricher, signal collector) use the model of DATA_LLM_*:
+# on the Oracle server the service oracle-llm, with its daily cap. Without DATA_LLM_* they use the same one as the rest.
+x-data-env: &data-env
+  <<: *env
+  OPENROUTER_BASE_URL: ${DATA_LLM_BASE_URL:-${OPENROUTER_BASE_URL:-}}
+  OPENROUTER_API_KEY: ${DATA_LLM_API_KEY:-${OPENROUTER_API_KEY:-}}
+  LEADS_MODEL: ${DATA_LLM_MODEL:-${LEADS_MODEL:-openrouter/free}}
+  CHECK_MODEL: ${DATA_LLM_MODEL:-SovereignEG/Qwen4-35B-A3B}
+  CHECK_BACKUP_MODEL: ${DATA_LLM_MODEL:-gpt-oss-120b}
+  ENRICHER_MODEL: ${DATA_LLM_MODEL:-openrouter/free}
+  SIGNAL_CHECK_MODEL: ${DATA_LLM_MODEL:-google/gemini-2.5-flash-lite}
+  SIGNAL_CHECK_FALLBACK_MODEL: ${DATA_LLM_MODEL:-openai/gpt-4.1-mini}
 
 services:
   postgres:
@@ -44,7 +58,7 @@ services:
 
   setup:                                          # creates or updates the schema, then stops
     <<: *service
-    build: {context: .., dockerfile: deploy/Dockerfile}
+    build: {context: .., dockerfile: deploy/Dockerfile, target: crawler}
     restart: "no"
     environment: *env
     command: ["shared.db.setup"]
@@ -57,7 +71,9 @@ services:
     environment:
       <<: *env
       LEADS_DB_PATH: "postgresql://jusoor:${POSTGRES_PASSWORD}@postgres:5432/jusoor"
+      CRM_SECRET_KEY: "${CRM_SECRET_KEY:-}"
       JUSOOR_AUTO_WORKERS: "0"
+      FORWARDED_ALLOW_IPS: "*"                    # only the proxy on this server reaches the port: its X-Forwarded-For is the visitor
     command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
     ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
 
@@ -65,6 +81,11 @@ services:
     <<: *service
     environment: *env
     command: ["workflow.ticket_worker"]
+
+  odoo:                                           # sends scored leads to the clients' own Odoo CRM
+    <<: *service
+    environment: {<<: *env, CRM_SECRET_KEY: "${CRM_SECRET_KEY:-}"}
+    command: ["integrations.odoo.service"]
 
   scorer:
     <<: *service
@@ -84,28 +105,32 @@ services:
     environment:
       <<: *env
       PYTHONPATH: /srv/jusoor/agents/collector
-      JUSOOR_SEARXNG_URL: http://searxng:8080
       JUSOOR_ENRICHER_APPROVED: ${JUSOOR_ENRICHER_APPROVED:-0}
     working_dir: /srv/jusoor/agents/collector
     command: ["harness.collector", "run", "--minutes", "1440"]
 
+  oracle-llm:                                     # Oracle's models for the agents; needs a server that Oracle's policy allows
+    <<: *service
+    image: jusoor/oracle-llm:1
+    build: {context: .., dockerfile: deploy/Dockerfile, target: oracle-llm}
+    profiles: [oracle]
+    environment: {<<: *env, LLM_DAILY_USD: "${LLM_DAILY_USD:-5}", LLM_CLIENT_USD: "${LLM_CLIENT_USD:-1}"}
+    command: ["shared.llm_gateway"]
+
   enricher:
     <<: *service
-    environment: {<<: *env, JUSOOR_ENRICHER_APPROVED: "${JUSOOR_ENRICHER_APPROVED:-0}"}
+    environment: {<<: *data-env, JUSOOR_ENRICHER_APPROVED: "${JUSOOR_ENRICHER_APPROVED:-0}"}
     command: ["agents.enricher.service"]
 
-  embedder:
+  embedder:                                       # checks new gold companies (the verifier), then makes their vectors
     <<: *service
-    environment: *env
+    environment: *data-env
     command: ["agents.embedder.service"]
 
   signal-collector:
     <<: *service
     environment:
-      <<: *env
-      JUSOOR_SEARXNG_URL: http://searxng:8080
-      SIGNAL_CHECK_MODEL: ${SIGNAL_CHECK_MODEL:-google/gemini-2.5-flash-lite}
-      SIGNAL_CHECK_FALLBACK_MODEL: ${SIGNAL_CHECK_FALLBACK_MODEL-openai/gpt-4.1-mini}
+      <<: *data-env
       SIGNAL_CHECK_MIN_CONFIDENCE: ${SIGNAL_CHECK_MIN_CONFIDENCE:-0.70}
       SIGNAL_CHECK_BATCH_SIZE: ${SIGNAL_CHECK_BATCH_SIZE:-8}
       SIGNALS_TRIAL: ${SIGNALS_TRIAL:-200}
@@ -113,12 +138,13 @@ services:
       SIGNAL_COLLECTOR_SLOTS: ${SIGNAL_COLLECTOR_SLOTS:-4}
     command: ["agents.signal_collector.service"]
 
-  searxng:                                        # the collector's discovery only
+  searxng:                                        # web search of the collector, the enricher and the signal collector
     image: searxng/searxng:latest
     restart: unless-stopped
     environment:
       SEARXNG_SECRET: ${SEARXNG_SECRET:?set SEARXNG_SECRET in deploy/.env}
-    volumes: ["../agents/collector/deploy/searxng:/etc/searxng"]
+      FORCE_OWNERSHIP: "false"                    # else it takes the file from git, and a deploy cannot update it
+    volumes: ["../agents/collector/deploy/searxng:/etc/searxng:ro"]
     ports: ["127.0.0.1:8888:8080"]
     mem_limit: 300m
 
