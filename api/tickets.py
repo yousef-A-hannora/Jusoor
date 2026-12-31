@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 
 from api import auth
 from integrations.csv_file import leads_csv
-from shared import plans, tickets
+from shared import plans, rate_limit, tickets
 from shared.api_limits import enforce_user_limit
 from shared.db.setup import connect
 from shared.input_guardrails import clean_text
@@ -118,7 +118,7 @@ class Feedback(BaseModel):
     @field_validator("note", mode="before")
     @classmethod
     def clean_note(cls, value):
-        return clean_text(value, max_length=1000) if value is not None else None
+        return clean_text(value, max_length=1000, lines=True) if value is not None else None
 
 
 class OptOutRequest(BaseModel):
@@ -199,7 +199,7 @@ def answer_questions(ticket_id: UUID, answers: dict[str, str], user_id=Depends(c
             raise HTTPException(status_code=422, detail="Answer names and values must be text.")
         if len(key) > 100 or len(value) > 2000:
             raise HTTPException(status_code=422, detail="Answer names must be 1–100 characters and answers at most 2000 characters.")
-        key, value = clean_text(key), clean_text(value)
+        key, value = clean_text(key), clean_text(value, lines=True)
         if not key or len(key) > 100 or len(value) > 2000:
             raise HTTPException(status_code=422, detail="Answer names must be 1–100 characters and answers at most 2000 characters.")
         cleaned_answers[key] = value

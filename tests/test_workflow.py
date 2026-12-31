@@ -151,8 +151,8 @@ rows = list(inputs.inputs_from_args(types.SimpleNamespace(website=None, text=Non
 check(len(rows) == 2, "CSV: a fully empty row is skipped")
 check(rows[0][1] is None and rows[0][0] == "CSV line 3" and "website, description" in rows[0][2],
       "CSV: a row with only products is reported (line number + reason), not a crash")
-check(rows[1][1] is not None and rows[1][1].website_url == "acme-labs.com",
-      "CSV with spaced headers and a BOM: read (the scraper adds https:// itself)")
+check(rows[1][1] is not None and rows[1][1].website_url == "https://acme-labs.com/",
+      "CSV with spaced headers and a BOM: read, https:// is added")
 from agents.profiler.scraper import ScraplingWebsiteScraper  # noqa: E402
 check(ScraplingWebsiteScraper.normalize_url("acme-labs.com").startswith("https://acme-labs.com"),
       "a website without https:// is normalised by the profiler's scraper")

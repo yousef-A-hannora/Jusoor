@@ -393,7 +393,7 @@ def test_verifier_and_canonicalize() -> None:
     async def fake_turn(name: str):
         turns_seen.append(name)
 
-    async def fake_ask(_sys: str, _data: dict[str, Any], model: str | None = None, max_tokens: int = 900):
+    async def fake_ask(_sys: str, _data: dict[str, Any], model: str | None = None, max_tokens: int = 900, **_kw):
         models_seen.append(model or "")
         tokens_seen.append(max_tokens)
         if len(models_seen) == 1:
@@ -435,7 +435,7 @@ def test_verifier_and_canonicalize() -> None:
     ]
     scaled_tokens: list[int] = []
 
-    async def fake_ask_scale(_sys: str, _data: dict[str, Any], model: str | None = None, max_tokens: int = 900):
+    async def fake_ask_scale(_sys: str, _data: dict[str, Any], model: str | None = None, max_tokens: int = 900, **_kw):
         scaled_tokens.append(max_tokens)
         return {"results": []}
 
@@ -811,7 +811,7 @@ def test_live_postgres_integration() -> None:
                 )
 
                 # Run 2: LLM succeeds -> signal saved, ETag advances to '"new-etag"', EntityMatcher cached!
-                async def fake_feed_llm(_sys, _data, model=None, max_tokens=900):
+                async def fake_feed_llm(_sys, _data, model=None, max_tokens=900, **_kw):
                     return {
                         "results": [{
                             "id": 1,
@@ -913,7 +913,7 @@ def test_live_postgres_integration() -> None:
 
             llm_urls_batched: list[list[str]] = []
 
-            async def fake_comp_llm(_sys, data, model=None, max_tokens=900):
+            async def fake_comp_llm(_sys, data, model=None, max_tokens=900, **_kw):
                 batch_urls = [r["url"] for r in data["results"]]
                 llm_urls_batched.append(batch_urls)
                 if batch_urls == ["https://www.alphapack-test.eg/news/disclosure"]:
@@ -1148,7 +1148,7 @@ def test_phase0_regressions() -> None:
         {"id": 1, "same_company": True, "is_event": True, "type": "hiring", "date": "2026-12-20", "quote": "new", "confidence": 0.92},  # <8 chars
     ]
     for idx_bc, bad_row in enumerate(bad_confs):
-        async def _mock_bad(_s, _d, model=None, max_tokens=900, _r=bad_row):
+        async def _mock_bad(_s, _d, model=None, max_tokens=900, _r=bad_row, **_kw):
             return {"results": [_r]}
         with patch.object(llm, "available", return_value=True), patch.object(llm, "ask_json", side_effect=_mock_bad):
             got_bc, ok_bc = run(sv.verify_company_batch(sv_comp, [sv_cand]))
@@ -1160,13 +1160,13 @@ def test_phase0_regressions() -> None:
         text="Acme Packaging is hiring new packaging engineers in Cairo.",
         source="news.acme.eg", source_kind="feed_news", published_date="2026-08-20",  # >120d old
     )
-    async def _mock_invented_date(_s, _d, model=None, max_tokens=900):
+    async def _mock_invented_date(_s, _d, model=None, max_tokens=900, **_kw):
         return {"results": [{"id": 1, "same_company": True, "is_event": True, "type": "hiring", "date": "2026-12-27", "quote": "hiring new packaging engineers", "confidence": 0.95}]}
     with patch.object(llm, "available", return_value=True), patch.object(llm, "ask_json", side_effect=_mock_invented_date):
         got_sh, ok_sh = run(sv.verify_company_batch(sv_comp, [stale_hiring_cand]))
     check(ok_sh and got_sh == [], "SignalVerifier rejects 120d-old hiring candidate even if LLM invents yesterday's date")
 
-    async def _raise_later(_s, _d, model=None, max_tokens=900):
+    async def _raise_later(_s, _d, model=None, max_tokens=900, **_kw):
         raise Later("rate limited", seconds=30)
     try:
         with patch.object(llm, "available", return_value=True), patch.object(llm, "ask_json", side_effect=_raise_later):
@@ -1193,7 +1193,7 @@ def test_phase0_regressions() -> None:
         "combined": "Acme Pack new factory Acme Pack opens new plant contact sales@acmepack.eg or +20 100 123 4567 today.",
         "published_date": "2026-12-20",
     }
-    async def _mock_pii(_s, _d, model=None, max_tokens=900):
+    async def _mock_pii(_s, _d, model=None, max_tokens=900, **_kw):
         return {"results": [{"id": 1, "same_company": True, "is_event": True, "type": "expansion", "date": "2026-12-20",
                              "quote": "opens new plant contact sales@acmepack.eg or +20 100 123 4567", "confidence": 0.92}]}
     with patch.object(llm, "available", return_value=True), patch.object(llm, "ask_json", side_effect=_mock_pii):
@@ -1478,7 +1478,7 @@ def test_phase2_connectors() -> None:
     pre_ex = sv_ex.prefilter(nested_cands)
     check(len(pre_ex) == 1, "SignalVerifier.prefilter keeps upcoming trade_show event_date (+29d)")
 
-    async def _mock_ex_llm(_s, _d, model=None, max_tokens=900):
+    async def _mock_ex_llm(_s, _d, model=None, max_tokens=900, **_kw):
         return {"results": [{"id": 1, "same_company": True, "is_event": True, "type": "trade_show",
                              "date": "2027-01-26", "quote": "SADAFCO exhibits at Gulfood 2027", "confidence": 0.92}]}
 
@@ -1787,7 +1787,7 @@ def test_phase3_refresh_decouple_report() -> None:
                 async def turn(self, _limit: str) -> None:
                     return None
 
-            async def _mock_p3_llm(_s, _d, model=None, max_tokens=900):
+            async def _mock_p3_llm(_s, _d, model=None, max_tokens=900, **_kw):
                 return {"results": [{
                     "id": 1, "same_company": True, "is_event": True, "type": "expansion",
                     "date": (date.today() - timedelta(days=20)).isoformat(),
