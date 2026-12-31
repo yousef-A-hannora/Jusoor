@@ -370,6 +370,7 @@ def test_http_connection_reuse_without_cookie_carryover(monkeypatch):
             self.wfile.write(body)
 
     monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    monkeypatch.setattr("shared.safe_http.is_public", lambda address: True)      # the server of this test is on this computer
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         origin = f"http://127.0.0.1:{server.server_port}"
         thread = Thread(target=server.serve_forever, daemon=True)

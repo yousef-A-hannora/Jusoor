@@ -64,6 +64,7 @@ jobs:
       - run: python -m tests.test_workflow
       - run: python -m tests.test_enricher_engine
       - run: python -m tests.test_llm_gateway
+      - run: python -m tests.test_launch_blockers
       - run: python -m tests.test_business_enhancements
       - run: python -m tests.test_agent_audit
       - run: python -m tests.eval_signal_check

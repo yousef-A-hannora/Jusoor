@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 import requests
 
 from agents.profiler.scraper import ScraplingWebsiteScraper
+from shared import safe_http
 
 TIMEOUT = 30
 
@@ -73,7 +74,7 @@ class Odoo:
 
     def __init__(self, url, key, database="", login=""):
         self.url, self.key, self.database, self.login = clean_url(url), key.strip(), database.strip(), login.strip()
-        self.http = requests.Session()
+        self.http = requests.Session() if local_allowed() else safe_http.session()
         self.version = None
         self.uid = None
 

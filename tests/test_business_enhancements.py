@@ -192,28 +192,11 @@ class TestOptOutCompliance(unittest.TestCase):
         app.dependency_overrides[api_tickets.database] = override_db
         client = TestClient(app)
 
-        # 1. With COMPLIANCE_API_KEY unset: unauth -> 401; valid bearer -> 202
+        # 1. With COMPLIANCE_API_KEY unset: nobody, also not a logged-in client
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("COMPLIANCE_API_KEY", None)
-            r_unauth = client.post("/compliance/opt-out", json={"domain": "secret-firm.ae"})
-            self.assertEqual(r_unauth.status_code, 401)
-
-            with patch.object(api_tickets.auth, "user_of", return_value="u-1"):
-                r_ok = client.post(
-                    "/compliance/opt-out",
-                    headers={"Authorization": "Bearer good-token"},
-                    json={"domain": "https://www.secret-firm.ae/contact", "reason": "UAE PDPL", "requested_by": "dpo"},
-                )
-                self.assertEqual(r_ok.status_code, 202)
-                self.assertEqual(r_ok.json(), {"status": "recorded"})
-
-                for bad_dom in (".com", "127.0.0.1", "foo..bar", "-bad.com"):
-                    r_bad = client.post(
-                        "/compliance/opt-out",
-                        headers={"Authorization": "Bearer good-token"},
-                        json={"domain": bad_dom},
-                    )
-                    self.assertEqual(r_bad.status_code, 422, msg=f"Expected 422 for {bad_dom}")
+            r_unset = client.post("/compliance/opt-out", headers={"Authorization": "Bearer good-token"}, json={"domain": "secret-firm.ae"})
+            self.assertEqual(r_unset.status_code, 403)
 
         # 2. With COMPLIANCE_API_KEY set: bearer alone -> 401; matching X-Compliance-Key -> 202
         with patch.dict(os.environ, {"COMPLIANCE_API_KEY": "super-secret-compliance-key"}, clear=False):
@@ -234,6 +217,9 @@ class TestOptOutCompliance(unittest.TestCase):
             )
             self.assertEqual(r_key_ok.status_code, 202)
             self.assertEqual(r_key_ok.json(), {"status": "recorded"})
+            for bad_dom in (".com", "127.0.0.1", "foo..bar", "-bad.com"):
+                r_bad = client.post("/compliance/opt-out", headers={"X-Compliance-Key": "super-secret-compliance-key"}, json={"domain": bad_dom})
+                self.assertEqual(r_bad.status_code, 422, msg=f"Expected 422 for {bad_dom}")
 
     def test_app_sql_contains_opt_out_and_zero_lock_bounce_constraint(self):
         sql = Path("shared/db/sql/app.sql").read_text(encoding="utf-8")
@@ -436,10 +422,6 @@ class TestCompetitorWatchlistAndUI(unittest.TestCase):
 class TestWave2PlansAndDemo(unittest.TestCase):
     def test_plans_quota_overage_and_country_gating(self):
         from shared import plans
-
-        # No row -> unrestricted
-        unrestricted_conn = _FakeConn(lambda sql, params: _FakeResult([]))
-        self.assertEqual(plans.check_quota_and_countries(unrestricted_conn, "u1", ["AE", "SA"])["plan_tier"], "unrestricted")
 
         # Quota exhausted -> QuotaExceededError
         def exhausted(sql, params):

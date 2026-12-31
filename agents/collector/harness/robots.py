@@ -7,7 +7,7 @@ import urllib.request
 from urllib.parse import urlparse
 from urllib.robotparser import RobotFileParser
 
-from harness import config
+from harness import config, public_only
 
 _cache = {}
 
@@ -22,7 +22,7 @@ def parser_for(url):
     robots_url = base + "/robots.txt"
     try:
         request = urllib.request.Request(robots_url, headers={"User-Agent": config.USER_AGENT})
-        with urllib.request.urlopen(request, timeout=20) as response:
+        with public_only.opener.open(request, timeout=20) as response:
             text = response.read().decode("utf-8", errors="replace")
         robots.parse(text.splitlines())
     except Exception:

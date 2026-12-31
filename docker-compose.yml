@@ -17,13 +17,24 @@ x-service: &service
   build: {context: ., dockerfile: deploy/Dockerfile, target: app}
   restart: unless-stopped
   init: true
-  volumes: [".:/srv/jusoor"]                       # an edit in the code needs only: docker compose restart <service>
+  # The code's folders, read only: an edit needs only docker compose restart <service>. Not the whole project: .env is in it.
+  volumes:
+    - ./agents:/srv/jusoor/agents:ro
+    - ./api:/srv/jusoor/api:ro
+    - ./integrations:/srv/jusoor/integrations:ro
+    - ./shared:/srv/jusoor/shared:ro
+    - ./web:/srv/jusoor/web:ro
+    - ./workflow:/srv/jusoor/workflow:ro
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
   env_file: [{path: .env, required: false}]        # keys and models
   environment: &env
     JUSOOR_PG_DSN: postgresql://jusoor:${DEV_PG_PASSWORD:-jusoor}@postgres:5432/jusoor
     LEADS_DB_PATH: postgresql://jusoor:${DEV_PG_PASSWORD:-jusoor}@postgres:5432/jusoor
     JUSOOR_SEARXNG_URL: http://searxng:8080
     SCRAPLING_MCP_COMMAND: scrapling
+    JUSOOR_DATA_DIR: /srv/data/collector
+    OUTPUT_DIR: /srv/data/enricher
   depends_on:
     setup: {condition: service_completed_successfully}
 
@@ -33,6 +44,15 @@ x-crawler: &crawler
   image: jusoor/crawler:1                          # the same, with browsers for pages that need JavaScript
   build: {context: ., dockerfile: deploy/Dockerfile, target: crawler}
   shm_size: 512m
+  volumes:
+    - ./agents:/srv/jusoor/agents:ro
+    - ./api:/srv/jusoor/api:ro
+    - ./integrations:/srv/jusoor/integrations:ro
+    - ./shared:/srv/jusoor/shared:ro
+    - ./web:/srv/jusoor/web:ro
+    - ./workflow:/srv/jusoor/workflow:ro
+    - ./agents/collector/data:/srv/data/collector
+    - ./data/enricher:/srv/data/enricher
 
 services:
   # ------------------------------------------------------------------ data
@@ -94,8 +114,22 @@ services:
     command: ["integrations.odoo.service"]
 
   # ------------------------------------------------------------------ 24/7, only with --profile collect
+  folders:                                         # gives the writable folders to the services' user, then stops
+    image: jusoor/crawler:1
+    build: {context: ., dockerfile: deploy/Dockerfile, target: crawler}
+    profiles: [collect]
+    user: "0"
+    network_mode: none
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_READ_SEARCH]
+    volumes: ["./agents/collector/data:/srv/data/collector", "./data/enricher:/srv/data/enricher"]
+    entrypoint: ["chown", "-R", "app:app", "/srv/data/collector", "/srv/data/enricher"]
+
   collector:                                       # finds companies
     <<: *crawler
+    depends_on: &after_folders
+      setup: {condition: service_completed_successfully}
+      folders: {condition: service_completed_successfully}
     working_dir: /srv/jusoor/agents/collector
     environment:
       <<: *env
@@ -104,6 +138,7 @@ services:
 
   enricher:                                        # completes them; its first records wait for a person's approval
     <<: *crawler
+    depends_on: *after_folders
     command: ["agents.enricher.service"]
 
   searxng:                                         # private web search of the collector and the enricher
