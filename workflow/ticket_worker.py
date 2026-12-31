@@ -29,6 +29,7 @@ from shared.schemas.input_schemas import CompanyInput, ProfilerSession
 from shared.schemas.lead_schemas import LeadRecord
 from shared.schemas.output_schemas import CompanyProfile
 from shared.service import Service, start
+from shared.tracing import ticket_trace_session
 
 logger = logging.getLogger("jusoor.ticket_worker")
 STARTED = ("queued", "profiling")          # 'profiling': a worker died half way and the job came back
@@ -53,6 +54,7 @@ def make_profiler():
     return CompanyProfilerAgent(scraper=ScraplingWebsiteScraper(max_pages=get_settings().max_pages), extractor=extractor)
 
 
+@ticket_trace_session
 async def profile(job, service, profiler=None):
     ticket_id = job["key"]
     ticket = await service.db(load_ticket, ticket_id)
@@ -107,6 +109,7 @@ def make_matcher(repository=None):
     return LeadMatcherAgent(repository=repository, api_key=None if use_llm() else "", by_meaning=False)
 
 
+@ticket_trace_session
 async def match(job, service):
     ticket_id = job["key"]
     ticket = await service.db(load_ticket, ticket_id)

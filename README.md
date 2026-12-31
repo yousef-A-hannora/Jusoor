@@ -399,6 +399,13 @@ You need only [Docker Desktop](https://www.docker.com/products/docker-desktop/) 
 This runs the client's side: `postgres`, `web`, `ticket-worker` (profiler and identifier), `scorer`, `embedder` (with the checker)
 and `odoo`.
 
+**Optional Langfuse tracing.** Add `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, and (if needed) `LANGFUSE_BASE_URL` to `.env`.
+The wrapped OpenAI clients trace model calls from the API and worker services, including model, token usage, latency, errors,
+prompts, and completions. Traces from a ticket's profile, match, and scoring steps share a Langfuse session based on its ticket ID;
+enrichment and embedding jobs share a company-scoped session. Because prompts can contain customer or company data, configure this
+only when your Langfuse project is approved to store that content. Set `LANGFUSE_TRACING_ENABLED=0` to disable tracing while retaining the credentials.
+Restart the services after changing `.env`.
+
 **The part that works 24/7** (`collector`, `enricher` and their web search) reads other people's websites and uses the LLM, so it
 starts only when you ask for it. Let one computer of the team do this, not all:
 

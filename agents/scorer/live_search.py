@@ -315,7 +315,13 @@ async def verify_candidates(
             try:
                 if turn is not None:
                     await turn("llm:signal_check")
-                answer = await llm.ask_json(SIGNAL_VERIFY_PROMPT, payload, model=candidate_model, max_tokens=max_tokens)
+                answer = await llm.ask_json(
+                    SIGNAL_VERIFY_PROMPT,
+                    payload,
+                    model=candidate_model,
+                    max_tokens=max_tokens,
+                    prompt_name="jusoor/scorer/verify-signals",
+                )
             except Later:
                 raise
             except Exception as exc:

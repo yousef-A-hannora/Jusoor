@@ -288,6 +288,7 @@ class SignalVerifier:
                         payload,
                         model=model_name,
                         max_tokens=max_tokens,
+                        prompt_name="jusoor/scorer/verify-signals",
                     )
                 except Later:
                     raise

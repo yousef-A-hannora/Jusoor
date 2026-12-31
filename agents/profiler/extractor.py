@@ -3,7 +3,8 @@ import os
 import re
 
 from dotenv import load_dotenv
-from openai import AsyncOpenAI
+from shared.tracing import AsyncOpenAI, trace_metadata
+from shared.prompts import get_prompt
 
 from shared.schemas.input_schemas import (
     CompanyInput,
@@ -78,8 +79,12 @@ class ProfileExtractor:
                 CompanyProfileDraft.model_json_schema()
             ),
         }
+        system_prompt = get_prompt("jusoor/profiler/company-profile", SYSTEM_PROMPT)
 
         response = await self.client.chat.completions.create(
+            name="extract-company-profile",
+            metadata=trace_metadata(),
+            **system_prompt.trace_kwargs,
             model=self.model,
 
             temperature=0,
@@ -91,7 +96,7 @@ class ProfileExtractor:
             messages=[
                 {
                     "role": "system",
-                    "content": SYSTEM_PROMPT,
+                    "content": system_prompt.text,
                 },
                 {
                     "role": "user",

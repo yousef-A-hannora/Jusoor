@@ -57,6 +57,7 @@ from agents.signal_collector.verifier import (
 )
 from shared import llm, tickets
 from shared.service import Later, Service, start
+from shared.tracing import company_trace_session
 
 logger = logging.getLogger("jusoor.signal_collector")
 _HIGH_INTENT_TYPES = frozenset({
@@ -554,6 +555,7 @@ class SignalCollector:
 
         return save
 
+    @company_trace_session
     async def handle_company(self, job, service):
         if service is not None:
             self.bind_service(service)

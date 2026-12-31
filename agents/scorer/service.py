@@ -21,6 +21,7 @@ from agents.scorer.signals import map_signal_type
 from shared import llm, tickets
 from shared.schemas.output_schemas import CompanyProfile
 from shared.service import Service, start
+from shared.tracing import trace_session
 
 LLM_LEADS = int(os.environ.get("SCORER_LLM_LEADS", "50"))
 SIGNAL_LEADS = int(os.environ.get("SIGNAL_LEADS", "20"))
@@ -188,27 +189,28 @@ class Scorer:
         lead, company, sources, signals = await service.db(load, int(job["key"]))
         if lead is None:
             return None
-        should_live_search = (
-            (SIGNAL_LEADS > 0 and lead["rank"] <= SIGNAL_LEADS)
-            or (SIGNAL_LEADS == 0 and SIGNAL_LIVE_FALLBACK and not signals)
-        )
-        if should_live_search and llm.available():
-            checked = await service.db(recently_checked, company["company_key"], SIGNAL_RECHECK_DAYS)
-            if not checked:
-                lead_input = scorer_input(company, sources, [])
-                found, ok = await search_company_signals(
-                    lead_input,
-                    turn=service.turn,
-                    fetcher=self.search_fetcher,
-                    max_queries=2,
-                    reference_date=self.reference_date,
-                )
-                if ok:
-                    await service.db(save_signals, company["company_key"], company["country"], found)
-                    signals = await service.db(load_signals, company["company_key"])
-        if llm.available() and LLM_LEADS > 0:
-            await service.turn("llm:scorer")
-        result = await self.score(lead, company, sources, signals)
+        with trace_session(f"ticket:{lead['ticket_id']}"):
+            should_live_search = (
+                (SIGNAL_LEADS > 0 and lead["rank"] <= SIGNAL_LEADS)
+                or (SIGNAL_LEADS == 0 and SIGNAL_LIVE_FALLBACK and not signals)
+            )
+            if should_live_search and llm.available():
+                checked = await service.db(recently_checked, company["company_key"], SIGNAL_RECHECK_DAYS)
+                if not checked:
+                    lead_input = scorer_input(company, sources, [])
+                    found, ok = await search_company_signals(
+                        lead_input,
+                        turn=service.turn,
+                        fetcher=self.search_fetcher,
+                        max_queries=2,
+                        reference_date=self.reference_date,
+                    )
+                    if ok:
+                        await service.db(save_signals, company["company_key"], company["country"], found)
+                        signals = await service.db(load_signals, company["company_key"])
+            if llm.available() and LLM_LEADS > 0:
+                await service.turn("llm:scorer")
+            result = await self.score(lead, company, sources, signals)
 
         def save(conn):
             if result is None:

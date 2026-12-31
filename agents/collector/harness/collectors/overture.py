@@ -16,12 +16,12 @@ Stats:  count_all() gives the full row count per country (no download).
 
 import os
 import re
-import urllib.request
 
 import duckdb
 
 from harness import config
 from harness import storage
+from shared.url_safety import fetch as safe_fetch
 
 SOURCE = "overture_places"
 BUCKET_LIST = "https://overturemaps-us-west-2.s3.amazonaws.com/?list-type=2&prefix=release/&delimiter=/"
@@ -35,9 +35,9 @@ COUNTRY_BOXES = {
 
 
 def latest_release():
-    request = urllib.request.Request(BUCKET_LIST, headers={"User-Agent": config.USER_AGENT})
-    with urllib.request.urlopen(request, timeout=30) as response:
-        xml = response.read().decode("utf-8")
+    response = safe_fetch(BUCKET_LIST, headers={"User-Agent": config.USER_AGENT}, timeout=30,
+                          max_bytes=1_000_000, expected_content_types=("application/xml", "text/xml", "text/plain"))
+    xml = response.text
     releases = re.findall(r"<Prefix>release/([0-9][^<]*)/</Prefix>", xml)
     releases.sort()
     return releases[-1]

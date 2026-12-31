@@ -25,6 +25,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from harness import config
+from shared.url_safety import fetch as safe_fetch
 
 # Always a block page
 STRONG_BLOCK_MARKERS = [
@@ -155,40 +156,23 @@ class ScraplingClient:
         await self._wait_politely(url)
         if params:
             url = url + ("&" if "?" in url else "?") + urlencode(params)
-        if use_browser:
-            tool = "browser_fetch_once"
-            arguments = {
-                "url": url,
-                "extraction_type": "html",
-                "main_content_only": False,
-                "useragent": config.USER_AGENT,
-                "google_search": False,
-                "solve_cloudflare": False,
-                "disable_resources": True,
-                "network_idle": True,
-                "timeout": timeout * 1000,
-            }
-            if wait_selector:
-                arguments["wait_selector"] = wait_selector
-        else:
-            tool = "make_request"
-            arguments = {
-                "url": url,
-                "extraction_type": "html",
-                "main_content_only": False,
-                "impersonate": None,
-                "stealthy_headers": False,
-                "headers": {"User-Agent": config.USER_AGENT, "Accept-Language": "ar,en;q=0.8"},
-                "timeout": timeout,
-                "retries": 1,
-            }
-
         try:
-            page = await self._call(tool, arguments)
+            response = await asyncio.to_thread(
+                safe_fetch,
+                url,
+                headers={"User-Agent": config.USER_AGENT, "Accept-Language": "ar,en;q=0.8"},
+                timeout=timeout,
+                max_bytes=1_500_000,
+                expected_content_types=("text/html", "application/xhtml+xml"),
+            )
+            page = {"status": response.status, "url": response.url, "html": response.text, "error": ""}
         except Exception as error:
             page = {"status": 0, "url": url, "html": "", "error": str(error)[:500]}
 
-        page["via"] = "scrapling_mcp:" + tool
+        # Scrapling's browser process cannot pin DNS for every subresource or
+        # guarantee redirect interception. Browser mode therefore uses the
+        # pinned HTTP transport and never launches an uncontrolled browser.
+        page["via"] = "shared.url_safety" + (" (browser disabled)" if use_browser else "")
         page["blocked"] = looks_blocked(page["status"], page["html"])
         return page
 

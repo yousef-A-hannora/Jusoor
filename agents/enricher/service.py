@@ -17,6 +17,7 @@ from agents.scorer.evidence import _UnsafeUrl, _assert_public_url
 from shared.config import use_collector
 from shared.service import Service, start
 from shared.tickets import OPT_OUT_FILTER
+from shared.tracing import company_trace_session
 
 use_collector()
 from harness import robots  # noqa: E402
@@ -67,6 +68,7 @@ def save_state(conn, company_id, result):
 def make_handler(client, adaptive):
     engines = []
 
+    @company_trace_session
     async def handle(job, service):
         company = await service.db(load, int(job["key"]))
         if company is None:

@@ -382,7 +382,7 @@ check(
 )
 
 # When SearXNG + stand-in LLM succeed, signal is saved, signal_checks recorded, and timing > 0
-async def _mock_verify(system, data, model=None, max_tokens=900):
+async def _mock_verify(system, data, model=None, max_tokens=900, *, prompt_name=None):
     return {"results": [{
         "id": 1, "same_company": True, "confidence": 0.9, "is_event": True, "type": "expansion",
         "date": "2026-12-01", "quote": "opens a new factory in Kuwait",

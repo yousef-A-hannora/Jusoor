@@ -524,7 +524,7 @@ def main() -> None:
 
     _orig_llm_avail, _orig_ask_json = _llm.available, _llm.ask_json
 
-    async def _mock_confirm_first(system, data, model=None, max_tokens=900):
+    async def _mock_confirm_first(system, data, model=None, max_tokens=900, *, prompt_name=None):
         out = []
         for r in data["results"]:
             if "Pharma X announces new production line" in r["title"]:
@@ -597,7 +597,7 @@ def main() -> None:
                     "publishedDate": "2026-11-01",
                 }]
 
-            async def _llm_case(system, data, model=None, max_tokens=900, _exp=expected_type, _p=phrase):
+            async def _llm_case(system, data, model=None, max_tokens=900, *, prompt_name=None, _exp=expected_type, _p=phrase):
                 if _exp is None:
                     return {"results": [{"id": r["id"], "same_company": True, "confidence": 0.9, "is_event": False, "type": None, "date": None, "quote": ""} for r in data["results"]]}
                 return {"results": [{"id": r["id"], "same_company": True, "confidence": 0.9, "is_event": True, "type": _exp, "date": "2026-11-01", "quote": _p} for r in data["results"]]}
@@ -674,35 +674,35 @@ def main() -> None:
                 "publishedDate": "2026-11-01",
             }]
 
-        async def _llm_bad_quote(system, data, model=None, max_tokens=900):
+        async def _llm_bad_quote(system, data, model=None, max_tokens=900, **kwargs):
             return {"results": [{"id": 1, "same_company": True, "confidence": 0.9, "is_event": True, "type": "expansion", "date": "2026-11-01", "quote": "completely invented quote"}]}
 
         _llm.ask_json = _llm_bad_quote
         bad_q, ok_q = run(search_company_signals(case_lead, fetcher=_fetch_factory, max_queries=1, reference_date=REF_DATE))
         check(ok_q and bad_q == [], "quote not present in text is refused")
 
-        async def _llm_future_date(system, data, model=None, max_tokens=900):
+        async def _llm_future_date(system, data, model=None, max_tokens=900, **kwargs):
             return {"results": [{"id": 1, "same_company": True, "confidence": 0.9, "is_event": True, "type": "expansion", "date": "2027-06-01", "quote": "opens a new factory"}]}
 
         _llm.ask_json = _llm_future_date
         fut_s, ok_f = run(search_company_signals(case_lead, fetcher=_fetch_factory, max_queries=1, reference_date=REF_DATE))
         check(ok_f and fut_s == [], "future-dated signal is refused")
 
-        async def _llm_stale_date(system, data, model=None, max_tokens=900):
+        async def _llm_stale_date(system, data, model=None, max_tokens=900, **kwargs):
             return {"results": [{"id": 1, "same_company": True, "confidence": 0.9, "is_event": True, "type": "expansion", "date": "2024-01-01", "quote": "opens a new factory"}]}
 
         _llm.ask_json = _llm_stale_date
         stale_s, ok_s = run(search_company_signals(case_lead, fetcher=_fetch_factory, max_queries=1, reference_date=REF_DATE))
         check(ok_s and stale_s == [], "signal older than 24 months is refused")
 
-        async def _llm_unusable(system, data, model=None, max_tokens=900):
+        async def _llm_unusable(system, data, model=None, max_tokens=900, **kwargs):
             raise ValueError("the LLM gave no JSON")
 
         _llm.ask_json = _llm_unusable
         bad_s, ok_bad = run(search_company_signals(case_lead, fetcher=_fetch_factory, max_queries=1, reference_date=REF_DATE))
         check(not ok_bad and bad_s == [], "unusable LLM answer gives no signal (never falls back to word matching)")
 
-        async def _llm_wrong_shape(system, data, model=None, max_tokens=900):
+        async def _llm_wrong_shape(system, data, model=None, max_tokens=900, **kwargs):
             return {"oops": "not a list"}
 
         _llm.ask_json = _llm_wrong_shape

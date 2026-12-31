@@ -3,18 +3,20 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from api.tickets import current_user, database
 from integrations.odoo import store
 from integrations.odoo.client import NeedMore, Odoo, OdooError
 from shared.tickets import WORTH_SENDING
+from shared.input_guardrails import clean_text
 
 route = APIRouter(prefix="/odoo")
 NOT_CONNECTED = HTTPException(status_code=409, detail="Connect your Odoo first")
 
 
 class Settings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     auto_send: bool = False
     min_score: int = Field(default=40, ge=0, le=100)      # today no lead gets more than 70: there are no buying signals yet
 
@@ -25,8 +27,15 @@ class Connection(Settings):
     login: str = Field(default="", max_length=254)           # the same: Odoo 18 and before
     api_key: str = Field(min_length=8, max_length=300, repr=False)
 
+    @field_validator("url", "database", "login", "api_key", mode="before")
+    @classmethod
+    def clean_connection_text(cls, value, info):
+        limits = {"url": 300, "database": 100, "login": 254, "api_key": 300}
+        return clean_text(value, max_length=limits[info.field_name]) if value is not None else None
+
 
 class Leads(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     ticket_id: UUID
     lead_ids: list[int] | None = Field(default=None, max_length=1000)
 

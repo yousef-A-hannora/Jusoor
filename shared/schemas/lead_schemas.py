@@ -1,8 +1,9 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from shared.schemas.output_schemas import CompanyProfile
+from shared.input_guardrails import clean_text_tree
 
 LeadTier = Literal["golden", "bronze", "silver"]
 TicketStatus = Literal["pending", "final"]
@@ -71,9 +72,18 @@ class MatchedLead(BaseModel):
 class LeadMatchRequest(BaseModel):
     """Request payload for Agent 2 lead matching."""
 
+    model_config = ConfigDict(extra="forbid")
+
     company_profile: CompanyProfile
     total_leads: int = Field(default=1000, ge=1, le=1000)
     use_llm: bool = True
+
+    @model_validator(mode="before")
+    @classmethod
+    def sanitize_profile_tree(cls, value):
+        if isinstance(value, dict):
+            return clean_text_tree(value, max_string=4000, max_items=100, max_nodes=1500)
+        return value
 
     @field_validator("company_profile")
     @classmethod
