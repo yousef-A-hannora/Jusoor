@@ -2,6 +2,8 @@ import duckdb
 from fastapi import APIRouter, Depends, HTTPException
 
 from api.tickets import current_user
+from api.tickets import database
+from shared.api_limits import enforce_user_limit
 from shared.schemas.lead_schemas import LeadMatchRequest, LeadMatchResponse
 
 from agents.identifier.clients import EnricherClient, ScorerClient
@@ -47,7 +49,8 @@ def get_leads_stats():
 
 
 @route.post("/leads/match", response_model=LeadMatchResponse)
-async def match_leads(payload: LeadMatchRequest, _user_id=Depends(current_user)) -> LeadMatchResponse:
+async def match_leads(payload: LeadMatchRequest, _user_id=Depends(current_user), conn=Depends(database)) -> LeadMatchResponse:
+    enforce_user_limit(conn, _user_id, "lead_match", maximum=10, window_seconds=3600)
     settings = get_settings()
     try:
         repo = _open_lead_repository(settings.leads_db_path)

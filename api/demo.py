@@ -13,10 +13,11 @@ from typing import Literal
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from shared.db.setup import connect
 from shared.tickets import OPT_OUT_FILTER
+from shared.input_guardrails import clean_text
 
 route = APIRouter()
 
@@ -100,10 +101,17 @@ def _mask_email(email: str | None) -> str | None:
 
 
 class DemoRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     product_or_service: str = Field(min_length=2, max_length=200)
     country: Literal["AE", "SA", "EG", "KW"]
     industry: str | None = Field(default=None, max_length=120)
     format: Literal["json", "teaser_html"] | None = None
+
+    @field_validator("product_or_service", "industry", mode="before")
+    @classmethod
+    def clean_demo_text(cls, value, info):
+        limit = 200 if info.field_name == "product_or_service" else 120
+        return clean_text(value, max_length=limit) if value is not None else None
 
 
 _AR_TO_EN_DEMO_TERMS: dict[str, str] = {

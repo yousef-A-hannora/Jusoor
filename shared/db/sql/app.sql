@@ -16,6 +16,16 @@ CREATE TABLE IF NOT EXISTS app.sessions (
     expires_at  TIMESTAMPTZ NOT NULL
 );
 
+-- Cross-process per-user throttles for ticket and LLM-costing API requests.
+CREATE TABLE IF NOT EXISTS app.api_usage_limits (
+    usage_id   BIGSERIAL PRIMARY KEY,
+    user_id    UUID NOT NULL REFERENCES app.users (user_id) ON DELETE CASCADE,
+    endpoint   TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS api_usage_limits_lookup
+    ON app.api_usage_limits (user_id, endpoint, created_at DESC);
+
 CREATE TABLE IF NOT EXISTS app.profiles (        -- a new row for every version
     profile_id  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id     UUID NOT NULL REFERENCES app.users (user_id),

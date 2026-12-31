@@ -10,6 +10,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 import http.client
 import ipaddress
+import re
 import socket
 import ssl
 import zlib
@@ -86,8 +87,8 @@ def _public_ip(value: str) -> bool:
     ))
 
 
-def validate_url(url: str) -> tuple[str, str, int, tuple[str, ...]]:
-    """Normalize an HTTP URL and resolve it to only globally routable addresses."""
+def validate_url(url: str, *, resolve: bool = True) -> tuple[str, str, int, tuple[str, ...]]:
+    """Normalize an HTTP URL and optionally resolve only globally routable addresses."""
     try:
         parsed = urlsplit(str(url).strip())
         scheme = parsed.scheme.lower()
@@ -109,8 +110,19 @@ def validate_url(url: str) -> tuple[str, str, int, tuple[str, ...]]:
         literal = ipaddress.ip_address(host)
     except ValueError:
         literal = None
+    if literal is None:
+        try:
+            host = host.encode("idna").decode("ascii").lower()
+        except UnicodeError as exc:
+            raise UnsafeURL("invalid_hostname") from exc
+        if len(host) > 253 or not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?", host):
+            raise UnsafeURL("invalid_hostname")
     if literal is not None:
         addresses = (str(literal),)
+        if not _public_ip(addresses[0]):
+            raise UnsafeURL("non_public_address_blocked")
+    elif not resolve:
+        addresses = ()
     else:
         try:
             future = _DNS_POOL.submit(socket.getaddrinfo, host, port, 0, socket.SOCK_STREAM)
@@ -120,7 +132,7 @@ def validate_url(url: str) -> tuple[str, str, int, tuple[str, ...]]:
         except OSError as exc:
             raise UnsafeURL("dns_resolution_failed") from exc
         addresses = tuple(dict.fromkeys(info[4][0] for info in infos))
-    if not addresses or not all(_public_ip(address) for address in addresses):
+    if resolve and (not addresses or not all(_public_ip(address) for address in addresses)):
         raise UnsafeURL("non_public_address_blocked")
     hostname = f"[{host}]" if ":" in host else host
     netloc = hostname + (f":{port}" if port != (443 if scheme == "https" else 80) else "")
