@@ -15,7 +15,8 @@ from datetime import date
 from typing import Any
 
 from dotenv import load_dotenv
-from openai import AsyncOpenAI
+from shared.tracing import AsyncOpenAI, trace_metadata
+from shared.prompts import get_prompt
 
 from agents.scorer.evidence import (
     EvidenceRegistry,
@@ -695,12 +696,16 @@ class NeedScorerAgent:
                 },
                 "evidence_pool": [r.model_dump(mode="json") for r in registry.records()],
             }
+            system_prompt = get_prompt("jusoor/scorer/evidence-fit", EVIDENCE_FIT_PROMPT)
             resp = await client.chat.completions.create(
+                name="analyze-lead-evidence",
+                metadata=trace_metadata(),
+                **system_prompt.trace_kwargs,
                 model=self.model,
                 temperature=0,
                 response_format={"type": "json_object"},
                 messages=[
-                    {"role": "system", "content": EVIDENCE_FIT_PROMPT},
+                    {"role": "system", "content": system_prompt.text},
                     {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
                 ],
             )
@@ -746,12 +751,16 @@ class NeedScorerAgent:
                         for lead, reg, _ in batch
                     ],
                 }
+                system_prompt = get_prompt("jusoor/scorer/batch-evidence-fit", BATCH_EVIDENCE_FIT_PROMPT)
                 resp = await client.chat.completions.create(
+                    name="score-lead-batch",
+                    metadata=trace_metadata(),
+                    **system_prompt.trace_kwargs,
                     model=self.model,
                     temperature=0,
                     response_format={"type": "json_object"},
                     messages=[
-                        {"role": "system", "content": BATCH_EVIDENCE_FIT_PROMPT},
+                        {"role": "system", "content": system_prompt.text},
                         {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
                     ],
                 )
@@ -818,12 +827,16 @@ class NeedScorerAgent:
             if len(batch) == 1:
                 lead, reasons, breakdown_dict, (fb_why, fb_pitch) = batch[0]
                 try:
+                    system_prompt = get_prompt("jusoor/scorer/narrative", NARRATIVE_PROMPT)
                     resp = await client.chat.completions.create(
+                        name="explain-lead-score",
+                        metadata=trace_metadata(),
+                        **system_prompt.trace_kwargs,
                         model=self.model,
                         temperature=0,
                         response_format={"type": "json_object"},
                         messages=[
-                            {"role": "system", "content": NARRATIVE_PROMPT},
+                            {"role": "system", "content": system_prompt.text},
                             {
                                 "role": "user",
                                 "content": json.dumps(
@@ -868,12 +881,16 @@ class NeedScorerAgent:
                         for lead, reasons, breakdown_dict, _ in batch
                     ],
                 }
+                system_prompt = get_prompt("jusoor/scorer/batch-narrative", BATCH_NARRATIVE_PROMPT)
                 resp = await client.chat.completions.create(
+                    name="explain-lead-score-batch",
+                    metadata=trace_metadata(),
+                    **system_prompt.trace_kwargs,
                     model=self.model,
                     temperature=0,
                     response_format={"type": "json_object"},
                     messages=[
-                        {"role": "system", "content": BATCH_NARRATIVE_PROMPT},
+                        {"role": "system", "content": system_prompt.text},
                         {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
                     ],
                 )

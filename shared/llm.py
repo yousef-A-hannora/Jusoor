@@ -7,7 +7,10 @@ import re
 import unicodedata
 import weakref
 
-from openai import AsyncOpenAI, RateLimitError
+from openai import RateLimitError
+
+from shared.tracing import AsyncOpenAI, langfuse_prompt_kwargs, trace_metadata
+from shared.prompts import get_prompt
 
 from shared.service import Later
 
@@ -34,12 +37,19 @@ def _client_for(api_key, base_url):
     return client
 
 
-async def ask_json(system, data, model=None, max_tokens=900):
+async def ask_json(system, data, model=None, max_tokens=900, *, prompt_name=None, langfuse_prompt=None):
     """data: a dict sent as JSON. Raises when the answer is not a JSON object: the queue tries the job again. Later: not now."""
+    if prompt_name:
+        managed = get_prompt(prompt_name, system)
+        system = managed.text
+        langfuse_prompt = managed.prompt
     client = _client_for(os.environ["OPENROUTER_API_KEY"],
                          os.environ.get("OPENROUTER_BASE_URL") or "https://openrouter.ai/api/v1")
     try:
         answer = await client.chat.completions.create(
+            name="generate-json",
+            metadata=trace_metadata(),
+            **langfuse_prompt_kwargs(langfuse_prompt),
             model=model or os.environ.get("LEADS_MODEL") or "openrouter/free", temperature=0, max_tokens=max_tokens,
             response_format={"type": "json_object"},
             messages=[{"role": "system", "content": system},

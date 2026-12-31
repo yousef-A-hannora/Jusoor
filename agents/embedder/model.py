@@ -6,9 +6,8 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 
-from openai import OpenAI
-
 from shared.config import setting
+from shared.tracing import OpenAI, trace_metadata
 
 # Some models expect a prefix that tells a question from a document: (model, before a query, before a company).
 MODELS = {
@@ -42,8 +41,14 @@ def embed(texts, model_id):
         return []
     cli = client()
     batches = [texts[i:i + BATCH] for i in range(0, len(texts), BATCH)]
+    metadata = trace_metadata()
     with ThreadPoolExecutor(PARALLEL) as pool:
-        answers = list(pool.map(lambda batch: cli.embeddings.create(model=model_id, input=batch).data, batches))
+        answers = list(pool.map(
+            lambda batch: cli.embeddings.create(
+                name="embed-company-text", metadata=metadata, model=model_id, input=batch,
+            ).data,
+            batches,
+        ))
     return [item.embedding for answer in answers for item in sorted(answer, key=lambda x: x.index)]
 
 

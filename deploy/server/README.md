@@ -31,6 +31,20 @@ sends their requests to Oracle. It has no key: the Oracle policy `jusoor-llm` al
 - It is paid from the Oracle credit. When the trial ends, remove `DATA_LLM_*`: the agents then use the same model as the rest.
 - On a new server: change the server's id in the policy.
 
+## Langfuse tracing
+
+Set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, and `LANGFUSE_BASE_URL` in `/srv/jusoor/deploy/.env`. Compose passes these
+settings to the API and worker services. To sync or update the managed prompt versions in that exact Langfuse project, run
+`python scripts/sync_langfuse_prompts.py --env-file deploy/.env` from the repo root. Then deploy/restart the code so each process loads the configuration. Current
+instrumentation records OpenAI-compatible LLM and embedding calls as generations, including prompt/completion content, model,
+usage, latency, and errors. Profile, match, and scoring generations are grouped into Langfuse sessions by ticket ID; enrichment
+and embedding jobs use company-scoped sessions. Sessions group traces but do not create one parent trace across queued services.
+Parent traces require request middleware and distributed trace-context propagation through the job queue.
+
+Check ingestion by triggering a real profile/match/scoring action and looking in Langfuse's Tracing view for named generations
+such as `extract-company-profile`, `score-lead-batch`, or `generate-json`. Input and output content is included, so use a
+Langfuse project approved to store that data. Set `LANGFUSE_TRACING_ENABLED=0` to disable tracing.
+
 ## Tests and deploy
 
 [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) runs the tests on every push. A push to `main` that passes them goes live.

@@ -3,6 +3,7 @@ pydantic-settings
 scrapling[fetchers]
 python-dotenv
 openai
+langfuse>=5.0,<6
 fastapi
 uvicorn
 duckdb

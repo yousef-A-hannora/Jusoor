@@ -16,6 +16,7 @@ from agents.embedder import model
 from shared import llm, mq
 from shared.db.setup import connect
 from shared.service import Later, Service, start
+from shared.tracing import company_trace_session
 
 logger = logging.getLogger("jusoor.embedder")
 BATCH = 512
@@ -64,6 +65,7 @@ def load(conn, company_id):
     return company, store.is_checked(conn, company), store.known(conn, company_id)
 
 
+@company_trace_session
 async def handle(job, service):
     """One company became gold or changed its text: check it, new vector, then look for clients it fits."""
     company, checked, known = await service.db(load, int(job["key"]))

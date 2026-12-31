@@ -9,7 +9,10 @@ from typing import Any
 from uuid import uuid4
 
 from dotenv import load_dotenv
-from openai import AsyncOpenAI, OpenAIError
+from openai import OpenAIError
+
+from shared.tracing import AsyncOpenAI, trace_metadata
+from shared.prompts import get_prompt
 
 from agents.identifier.clients import EnricherClient, ScorerClient
 from agents.identifier.prompts import (
@@ -492,10 +495,16 @@ class LeadMatcherAgent:
         if client is not None:
             for attempt in range(2):
                 try:
+                    system_prompt = get_prompt(
+                        "jusoor/identifier/expand-company-categories", CATEGORY_EXPANSION_PROMPT,
+                    )
                     resp = await client.chat.completions.create(
+                        name="expand-company-categories",
+                        metadata=trace_metadata(),
+                        **system_prompt.trace_kwargs,
                         model=self.model,
                         messages=[
-                            {"role": "system", "content": CATEGORY_EXPANSION_PROMPT},
+                            {"role": "system", "content": system_prompt.text},
                             {"role": "user", "content": profile.model_dump_json()},
                         ],
                         temperature=0.2,
@@ -713,10 +722,16 @@ class LeadMatcherAgent:
             async with semaphore:
                 for attempt in range(2):
                     try:
+                        system_prompt = get_prompt(
+                            "jusoor/identifier/score-company-match-batch", BATCH_SCORING_PROMPT,
+                        )
                         resp = await client.chat.completions.create(
+                            name="score-company-match-batch",
+                            metadata=trace_metadata(),
+                            **system_prompt.trace_kwargs,
                             model=self.model,
                             messages=[
-                                {"role": "system", "content": BATCH_SCORING_PROMPT},
+                                {"role": "system", "content": system_prompt.text},
                                 {
                                     "role": "user",
                                     "content": json.dumps(

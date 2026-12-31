@@ -9,7 +9,8 @@ import re
 from typing import Any
 
 from dotenv import load_dotenv
-from openai import AsyncOpenAI
+from shared.tracing import AsyncOpenAI, trace_metadata
+from shared.prompts import get_prompt
 
 from agents.scorer.evidence import fold_text, has_arabic, tokenize
 from agents.scorer.prompts import RUBRIC_PROMPT
@@ -252,12 +253,16 @@ class RubricBuilder:
         if client is None:
             return base
         try:
+            system_prompt = get_prompt("jusoor/scorer/build-rubric", RUBRIC_PROMPT)
             resp = await client.chat.completions.create(
+                name="score-lead-rubric",
+                metadata=trace_metadata(),
+                **system_prompt.trace_kwargs,
                 model=self.model,
                 temperature=0,
                 response_format={"type": "json_object"},
                 messages=[
-                    {"role": "system", "content": RUBRIC_PROMPT},
+                    {"role": "system", "content": system_prompt.text},
                     {
                         "role": "user",
                         "content": json.dumps(
