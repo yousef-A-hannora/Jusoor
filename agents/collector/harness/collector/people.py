@@ -1,6 +1,7 @@
 """Decision makers of a company (agents/RULES.md rule 1): who can buy, from what the company itself publishes.
 
-extract()  a page of the company's own site -> people in its schema.org data (JSON-LD) with a decision-making title
+extract()  a page of the company's own site -> people with a decision-making title, in its schema.org data (JSON-LD) and in
+           its visible text (people_text.py)
 clean()    title, name, email and phone rules; anything that does not pass is dropped
 save()     core.decision_makers, one row per person and company; people who asked to be removed are never stored
 forget()   removes a person and keeps the request, so a later crawl cannot bring them back
@@ -14,7 +15,7 @@ import re
 from urllib.parse import urlparse
 
 from harness import ingest
-from harness.collector import structured
+from harness.collector import people_text, structured
 
 MAX_PER_PAGE = 20
 ORG_PEOPLE_KEYS = {"founder": "Founder", "founders": "Founder", "employee": None, "employees": None, "member": None,
@@ -24,7 +25,7 @@ NOT_DECISION = re.compile(r"\b(assistant|secretary|intern|trainee|former|ex|reti
 # First match wins: a "Founder & CEO" is an owner, a "Procurement Director" is procurement.
 ROLE_GROUPS = [
     ("owner", re.compile(r"\b(owner|(co-?)?founder|proprietor)\b|^(managing |senior |founding )?partner\b|"
-                         r"مالك|صاحب|مؤسس", re.I)),
+                         r"(?<!\w)(وال|ال|و)?(مالك|مالكة|صاحب|مؤسس|مؤسسة(?= الشركة| ورئيس| ومدير))(?!\w)", re.I)),
     ("procurement", re.compile(r"\b(procurement|purchasing|sourcing|supply chain|buyer)\b|مشتريات|سلاسل الإمداد|"
                                r"سلسلة الإمداد", re.I)),
     ("executive", re.compile(r"\bchief [\w &]+ officer\b|\b(ceo|cfo|cto|coo|cmo|cio|gm|president|chairman|chairwoman|"
@@ -99,7 +100,7 @@ def _person(obj, title=None):
 
 
 def extract(html, url):
-    """Decision makers named in the page's JSON-LD, as published (clean() runs in the pipeline)."""
+    """Decision makers the page names, as published (clean() runs in the pipeline): its JSON-LD first, then its visible text."""
     doc = structured.parse(html)
     if doc is None:
         return []
@@ -122,7 +123,7 @@ def extract(html, url):
                 structured._text(obj.get("email")), host)):
             found.append(_person(obj))
     people, seen = [], set()
-    for person in found:
+    for person in found + people_text.extract(html, url):
         key = name_key(person.get("full_name"))
         if key and key not in seen and role_group(person.get("job_title")):
             seen.add(key)

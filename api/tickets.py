@@ -25,39 +25,20 @@ from shared.schemas.input_schemas import CompanyInput
 
 route = APIRouter()
 bearer = HTTPBearer()
-optional_bearer = HTTPBearer(auto_error=False)
 NOT_FOUND = HTTPException(status_code=404, detail="Not found")
 
-_AUTH_RATE_LIMIT = 30
-_AUTH_WINDOW_SECONDS = 900
-_auth_hits: dict[str, deque[float]] = {}
-_auth_hits_lock = threading.Lock()
+AUTH_TRIES, AUTH_SECONDS = 30, 900           # logins and new accounts from one address
+WRONG_PASSWORDS = 10                         # for one account in the same time, from any address
 
 
-def _check_auth_rate_limit(request: Request) -> None:
-    ip = request.client.host if request.client else "unknown"
-    now = time.monotonic()
-    with _auth_hits_lock:
-        if len(_auth_hits) > 1000:
-            stale = [k for k, q in _auth_hits.items() if not q or now - q[-1] >= _AUTH_WINDOW_SECONDS]
-            for k in stale:
-                _auth_hits.pop(k, None)
-        bucket = _auth_hits.setdefault(ip, deque())
-        while bucket and now - bucket[0] >= _AUTH_WINDOW_SECONDS:
-            bucket.popleft()
-        if len(bucket) >= _AUTH_RATE_LIMIT:
-            retry_after = max(1, int(_AUTH_WINDOW_SECONDS - (now - bucket[0])))
-            raise HTTPException(
-                status_code=429,
-                detail="Too many authentication attempts. Try again later.",
-                headers={"Retry-After": str(retry_after)},
-            )
-        bucket.append(now)
+def too_many(seconds):
+    return HTTPException(status_code=429, detail="Too many authentication attempts. Try again later.", headers={"Retry-After": str(seconds)})
 
 
-def _reset_auth_rate_limits() -> None:
-    with _auth_hits_lock:
-        _auth_hits.clear()
+def _check_auth_rate_limit(conn, request: Request) -> None:
+    seconds = rate_limit.take(conn, "auth:" + (request.client.host if request.client else "unknown"), AUTH_TRIES, AUTH_SECONDS)
+    if seconds:
+        raise too_many(seconds)
 
 
 def database():
@@ -78,23 +59,14 @@ def current_user(credentials: HTTPAuthorizationCredentials = Depends(bearer), co
     return user_id
 
 
-def compliance_caller(
-    x_compliance_key: str | None = Header(default=None),
-    credentials: HTTPAuthorizationCredentials | None = Depends(optional_bearer),
-    conn=Depends(database),
-):
-    """Require X-Compliance-Key when COMPLIANCE_API_KEY is configured, else a valid bearer token."""
+def compliance_caller(x_compliance_key: str | None = Header(default=None)):
+    """It hides a company from every client, so only the holder of COMPLIANCE_API_KEY may do it, never a client's login."""
     configured = os.environ.get("COMPLIANCE_API_KEY")
-    if configured:
-        if not x_compliance_key or not hmac.compare_digest(x_compliance_key, configured):
-            raise HTTPException(status_code=401, detail="Invalid compliance key")
-        return "compliance_key"
-    if credentials is None:
-        raise HTTPException(status_code=401, detail="Log in again")
-    user_id = auth.user_of(conn, credentials.credentials)
-    if user_id is None:
-        raise HTTPException(status_code=401, detail="Log in again")
-    return user_id
+    if not configured:
+        raise HTTPException(status_code=403, detail="Not available: COMPLIANCE_API_KEY is not set")
+    if not x_compliance_key or not hmac.compare_digest(x_compliance_key.encode(), configured.encode()):
+        raise HTTPException(status_code=401, detail="Invalid compliance key")
+    return "compliance_key"
 
 
 class Account(BaseModel):
@@ -164,7 +136,7 @@ class OptOutRequest(BaseModel):
 
 @route.post("/auth/register", status_code=201)
 def register(account: Account, request: Request, conn=Depends(database)):
-    _check_auth_rate_limit(request)
+    _check_auth_rate_limit(conn, request)
     user_id = auth.register(conn, account.email, account.password, account.name)
     if user_id is None:
         raise HTTPException(status_code=409, detail="This email already has an account")
@@ -173,9 +145,14 @@ def register(account: Account, request: Request, conn=Depends(database)):
 
 @route.post("/auth/login")
 def login(account: Account, request: Request, conn=Depends(database)):
-    _check_auth_rate_limit(request)
+    _check_auth_rate_limit(conn, request)
+    key = "password:" + auth.digest(account.email.strip().lower())
+    seconds = rate_limit.wait(conn, key, WRONG_PASSWORDS, AUTH_SECONDS)
+    if seconds:
+        raise too_many(seconds)
     token = auth.login(conn, account.email, account.password)
     if token is None:
+        rate_limit.hit(conn, key)
         raise HTTPException(status_code=401, detail="Wrong email or password")
     return {"access_token": token, "token_type": "bearer"}
 

@@ -11,6 +11,7 @@ from urllib.robotparser import RobotFileParser
 
 from shared.url_safety import fetch as safe_fetch
 
+from shared import safe_http
 from agents.enricher.tools.normalize import normalize_domain, normalize_email, normalize_phone
 
 JSON_LD_RE = re.compile(
