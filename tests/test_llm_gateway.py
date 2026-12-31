@@ -96,8 +96,12 @@ except Later as later:
 for status in (429, 402, 503):                       # used up, no money, not there: never "the company has nothing"
     session = ProviderSession("test", "http://llm/v1", "m")
     session.client = OpenAI(api_key="test", base_url="http://llm/v1", max_retries=0, http_client=httpx.Client(transport=answer(status)))
-    assert session.request("extract", "p") == {} and session.usage["rate_limits"] == 1 and session.request("extract", "p") == {}
-    assert session.usage["quota_skips"] == 1
+    first = session.request("extract", "p")
+    assert first == {}, f"HTTP {status}: failed provider response should produce an empty result"
+    assert session.usage["rate_limits"] == 1, f"HTTP {status}: expected one rate limit/cooldown, got {dict(session.usage)}"
+    second = session.request("extract", "p")
+    assert second == {}, f"HTTP {status}: request during cooldown should be skipped"
+    assert session.usage["quota_skips"] == 1, f"HTTP {status}: expected one cooldown skip, got {dict(session.usage)}"
 
 # ---------- the verifier goes on when the embedding API does not answer ----------
 from openai import OpenAIError  # noqa: E402

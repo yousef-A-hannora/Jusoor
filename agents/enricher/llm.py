@@ -75,16 +75,21 @@ class ProviderSession:
             self.usage["quota_skips"] += 1
             return {}
         from openai import APIConnectionError, APIError, APIStatusError, RateLimitError
-        from shared.tracing import OpenAI, langfuse_prompt_kwargs, trace_metadata
+        from shared.tracing import OpenAI, langfuse_prompt_kwargs, trace_metadata, tracing_enabled
 
         if self.client is None:
             self.client = OpenAI(api_key=self.api_key, base_url=self.base_url, max_retries=0, timeout=30)
         self.usage[stage + "_calls"] += 1
         try:
+            trace_kwargs = {}
+            if tracing_enabled():
+                trace_kwargs = {
+                    "name": f"enrich-{stage}",
+                    "metadata": trace_metadata(),
+                    **langfuse_prompt_kwargs(langfuse_prompt),
+                }
             response = self.client.chat.completions.create(
-                name=f"enrich-{stage}",
-                metadata=trace_metadata(),
-                **langfuse_prompt_kwargs(langfuse_prompt),
+                **trace_kwargs,
                 model=self.model, messages=[{"role": "user", "content": prompt}],
                 response_format={"type": "json_object"}, temperature=0.0,
             )
