@@ -4,6 +4,8 @@ import hashlib
 import hmac
 import secrets
 
+from shared import plans
+
 SESSION_DAYS = 14
 SCRYPT = {"n": 2 ** 14, "r": 8, "p": 5}
 NO_USER = "00" * 16 + "$" + "00" * 64      # checked when the email is unknown, so both answers take as long
@@ -28,9 +30,13 @@ def digest(token):
 
 def register(conn, email, password, name=None):
     """user_id, or None when the email already has an account."""
-    row = conn.execute("""INSERT INTO app.users (email, password_hash, name) VALUES (%s, %s, %s)
-                          ON CONFLICT (email) DO NOTHING RETURNING user_id""",
-                       (email.strip().lower(), hash_password(password), name)).fetchone()
+    hashed = hash_password(password)
+    with conn.transaction():
+        row = conn.execute("""INSERT INTO app.users (email, password_hash, name) VALUES (%s, %s, %s)
+                              ON CONFLICT (email) DO NOTHING RETURNING user_id""",
+                           (email.strip().lower(), hashed, name)).fetchone()
+        if row:
+            plans.ensure_plan(conn, row["user_id"])
     return row and row["user_id"]
 
 

@@ -275,7 +275,9 @@ class EntityMatcher:
             """SELECT company_id, company_key, company_name, country, city, domain, website
                FROM core.companies
                WHERE data_level = ANY(%s)
-                 AND coalesce(company_name, '') <> ''""",
+                 AND coalesce(company_name, '') <> ''
+                 AND (data_level = 'gold' OR domain IS NOT NULL)      -- silver without a website: mostly names from maps
+            """,
             (list(data_levels),),
         ).fetchall()
         targets = [
@@ -381,6 +383,8 @@ class EntityMatcher:
                     continue
                 if contains_whole_phrase(blob, fn):
                     for c in self._by_folded_name[fn]:
+                        if len(fn_words) == 1 and (_is_generic_token(fn) or not (c.domain or c.website)):
+                            continue                 # a map entry named "That" or "Riyadh": the word is in any news item
                         cc = normalize_country_code(c.country)
                         if not cc or _text_mentions_geo(blob, cc, c.city, country_hint):
                             exact_hits.append(c)
@@ -404,8 +408,10 @@ class EntityMatcher:
                 or (len(ar_toks) == 1 and len(ar_toks[0]) >= 5 and ar_ov == 1 and not _is_generic_token(ar_toks[0]))
             )
             overlap = max(en_ov, ar_ov)
-            if overlap >= 2 or single_strong:
-                comp = self._companies[idx]
+            # two shared words say something about a short name, and nothing about one of ten words
+            enough = (en_ov >= 2 and 2 * en_ov > len(en_toks)) or (ar_ov >= 2 and 2 * ar_ov > len(ar_toks))
+            comp = self._companies[idx]
+            if enough or (single_strong and (comp.domain or comp.website)):
                 cc = normalize_country_code(comp.country)
                 if not cc or _text_mentions_geo(blob, cc, comp.city, country_hint):
                     scored.append((overlap, comp))

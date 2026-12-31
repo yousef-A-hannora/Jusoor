@@ -11,6 +11,7 @@ from urllib.robotparser import RobotFileParser
 
 import requests
 
+from shared import safe_http
 from agents.enricher.tools.normalize import normalize_domain, normalize_email, normalize_phone
 
 JSON_LD_RE = re.compile(
@@ -180,7 +181,7 @@ class PoliteFetcher:
     @property
     def http(self) -> requests.Session:
         if not hasattr(self._local, "http"):
-            self._local.http = requests.Session()
+            self._local.http = safe_http.session()
         return self._local.http
 
     def _allowed_by_robots(self, url: str) -> bool:
