@@ -775,7 +775,7 @@ async def _gate(items_or_fn, cands=None, *, turn=None, fallback_model=None) -> t
     """Run verify_candidates with a mocked LLM; returns (verified, ok, call_log)."""
     calls: list[dict] = []
 
-    async def fake(_s, data, model=None, max_tokens=900):
+    async def fake(_s, data, model=None, max_tokens=900, *, prompt_name=None):
         calls.append({"model": model, "max_tokens": max_tokens, "n": len(data["results"])})
         if callable(items_or_fn):
             return items_or_fn(data)
@@ -854,7 +854,7 @@ async def run_fault_injection() -> bool:
 
     calls_models: list[str] = []
 
-    async def fake_fb(_s, data, model=None, max_tokens=900):
+    async def fake_fb(_s, data, model=None, max_tokens=900, *, prompt_name=None):
         calls_models.append(model)
         if model == "m-primary":
             raise ValueError("no json")
@@ -927,7 +927,8 @@ async def run_eval(*, live: bool = False) -> int:
             if ok:
                 json_ok += 1
         else:
-            async def fake_ask(_system: str, _data: dict[str, Any], model: str | None = None, max_tokens: int = 900) -> dict[str, Any]:
+            async def fake_ask(_system: str, _data: dict[str, Any], model: str | None = None,
+                               max_tokens: int = 900, *, prompt_name: str | None = None) -> dict[str, Any]:
                 assert model == DEFAULT_SIGNAL_CHECK_MODEL
                 return {"results": [case.mock_item]}
 
