@@ -111,10 +111,10 @@ def to_openai(model, answer):
 def call_oracle(request):
     url = f"https://inference.generativeai.{REGION}.oci.oraclecloud.com/20231130/actions/chat"
     headers = {"opc-genai-preferred-routing-regions": MODEL_REGIONS}
-    answer = requests.post(url, json=request, headers=headers, auth=signer(), timeout=90)
+    answer = requests.post(url, json=request, headers=headers, auth=signer(), timeout=90, allow_redirects=False)
     if answer.status_code == 401:                    # the server's own pass ran out
         signer().refresh_security_token()
-        answer = requests.post(url, json=request, headers=headers, auth=signer(), timeout=90)
+        answer = requests.post(url, json=request, headers=headers, auth=signer(), timeout=90, allow_redirects=False)
     return answer
 
 

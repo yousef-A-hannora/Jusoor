@@ -12,7 +12,6 @@ import os
 import re
 import time
 import urllib.parse
-import urllib.request
 
 from collections import deque
 from itertools import zip_longest
@@ -22,6 +21,7 @@ import yaml
 from harness import config, ingest, sources
 from harness.collector import frontier
 from harness.runner import expand_urls
+from shared.url_safety import fetch as safe_fetch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CATEGORIES_FILE = os.path.join(HERE, "categories.yaml")
@@ -137,12 +137,10 @@ def wanted_host(host):
 
 
 def http_json(url, timeout=30):
-    if urllib.parse.urlparse(url).scheme not in ("http", "https"):
-        raise ValueError("Unsupported URL scheme")
-    request = urllib.request.Request(url, headers={"User-Agent": config.USER_AGENT, "Accept": "application/json"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        body = response.read(10 * 1024 * 1024).decode("utf-8", errors="replace")
-    return body
+    response = safe_fetch(url, headers={"User-Agent": config.USER_AGENT, "Accept": "application/json"},
+                          timeout=timeout, max_bytes=2_000_000,
+                          expected_content_types=("application/json", "text/plain", "text/xml", "application/xml"))
+    return response.text
 
 
 ARABIC_FOLD = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ة": "ه", "ى": "ي"})

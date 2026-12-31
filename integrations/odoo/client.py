@@ -8,9 +8,7 @@ import os
 import re
 from urllib.parse import urlsplit
 
-import requests
-
-from agents.profiler.scraper import ScraplingWebsiteScraper
+from shared.url_safety import UnsafeURL, fetch as safe_fetch, validate_url
 
 TIMEOUT = 30
 
@@ -32,7 +30,9 @@ class NeedMore(Exception):
 
 
 def local_allowed():
-    return os.environ.get("JUSOOR_ODOO_LOCAL") == "1"
+    # Odoo addresses originate in user input. Never grant these requests an
+    # internal-network exception; internal services use separate config paths.
+    return False
 
 
 def clean_url(url):
@@ -47,18 +47,21 @@ def clean_url(url):
         raise OdooError("This is not a valid address.") from None
     if parts.scheme not in ("https", "http") or not parts.hostname or parts.username or parts.password:
         raise OdooError("This is not a valid address.")
-    if parts.scheme == "http" and not local_allowed():
+    if parts.scheme != "https":
         raise OdooError("The address must start with https://, because your API key is sent to it.")
-    host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname
-    return f"{parts.scheme}://{host}" + (f":{port}" if port else "")
+    try:
+        normalized, _, _, _ = validate_url(text)
+    except UnsafeURL as error:
+        raise OdooError("This address cannot be reached from the internet: " + str(error)) from None
+    parts = urlsplit(normalized)
+    host = f"[{parts.hostname}]" if ":" in (parts.hostname or "") else parts.hostname
+    return f"{parts.scheme}://{host}" + (f":{parts.port}" if parts.port else "")
 
 
 def check_host(url):
-    if local_allowed():
-        return
     try:
-        ScraplingWebsiteScraper.assert_public_host(urlsplit(url).hostname)
-    except ValueError as error:
+        validate_url(url)
+    except UnsafeURL as error:
         raise OdooError("This address cannot be reached from the internet: " + str(error)) from None
 
 
@@ -73,7 +76,6 @@ class Odoo:
 
     def __init__(self, url, key, database="", login=""):
         self.url, self.key, self.database, self.login = clean_url(url), key.strip(), database.strip(), login.strip()
-        self.http = requests.Session()
         self.version = None
         self.uid = None
 
@@ -81,19 +83,23 @@ class Odoo:
     def _post(self, path, body, headers=None):
         check_host(self.url)
         try:
-            # no redirects: the key must never travel to another address
-            answer = self.http.post(self.url + path, json=body, headers={"User-Agent": "Jusoor", **(headers or {})},
-                                    timeout=TIMEOUT, allow_redirects=False)
-        except requests.RequestException as error:
+            import json
+            answer = safe_fetch(
+                self.url + path, method="POST", body=json.dumps(body).encode("utf-8"),
+                headers={"User-Agent": "Jusoor", "Content-Type": "application/json", **(headers or {})},
+                timeout=TIMEOUT, max_bytes=1_000_000,
+                expected_content_types=("application/json",), max_redirects=0,
+            )
+        except UnsafeURL as error:
+            raise OdooError("Odoo redirects or resolves to an unsafe address: " + str(error)) from None
+        except Exception as error:
             raise OdooError("Odoo does not answer: " + type(error).__name__, retry=True) from None
-        if answer.is_redirect or answer.status_code in (301, 302, 303, 307, 308):
-            raise OdooError("Odoo redirects to another address. Use the address you see after you log in.")
-        if answer.status_code == 429 or answer.status_code >= 500 and "json" not in answer.headers.get("Content-Type", ""):
-            raise OdooError(f"Odoo is busy or down (status {answer.status_code}).", retry=True)
+        if answer.status == 429 or answer.status >= 500:
+            raise OdooError(f"Odoo is busy or down (status {answer.status}).", retry=True)
         try:
-            return answer.status_code, answer.json()
+            return answer.status, answer.json()
         except ValueError:
-            raise OdooError(f"This address is not an Odoo server, or its API is closed (status {answer.status_code}).") from None
+            raise OdooError(f"This address is not an Odoo server, or its API is closed (status {answer.status}).") from None
 
     def _rpc(self, service, method, *args):
         _, data = self._post("/jsonrpc", {"jsonrpc": "2.0", "method": "call", "id": 1,

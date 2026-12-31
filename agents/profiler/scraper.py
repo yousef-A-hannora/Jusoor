@@ -1,7 +1,5 @@
 import asyncio
-import ipaddress
 import os
-import socket
 
 # Set before importing Scrapling fetchers.
 os.environ.setdefault("SCRAPLING_INTERNAL_REQUESTS", "0")
@@ -10,11 +8,26 @@ from collections import deque
 from urllib.parse import urljoin, urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
 
-from scrapling.fetchers import AsyncFetcher
+from scrapling.parser import Selector
 
 from agents.profiler.keywords import KeywordsEnums
 from shared.schemas.input_schemas import SourceDocument
 from shared.config import get_settings
+from shared.url_safety import fetch as safe_fetch
+
+
+class _SafePage:
+    def __init__(self, response):
+        self.status = response.status
+        self.headers = response.headers
+        self.body = response.body
+        self._selector = Selector(content=response.text, url=response.url)
+
+    def css(self, query):
+        return self._selector.css(query)
+
+    def get_all_text(self, **kwargs):
+        return self._selector.get_all_text(**kwargs)
 
 class ScraplingWebsiteScraper:
 
@@ -35,7 +48,7 @@ class ScraplingWebsiteScraper:
 
         self.user_agent = "CompanyProfilerBot/1.0"
 
-    # URL validation
+    # URL normalization
     @staticmethod
     def normalize_url(url: str) -> str:
 
@@ -67,64 +80,10 @@ class ScraplingWebsiteScraper:
         ))
 
     @staticmethod
-    def _is_public_ip(addr: str) -> bool:
-        cleaned = addr.split("%", 1)[0].strip()
-        try:
-            address = ipaddress.ip_address(cleaned)
-        except ValueError:
-            return False
-        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
-            address = address.ipv4_mapped
-        return bool(
-            address.is_global
-            and not (
-                address.is_private
-                or address.is_loopback
-                or address.is_link_local
-                or address.is_multicast
-                or address.is_reserved
-                or address.is_unspecified
-            )
-        )
-
-    @classmethod
-    def assert_public_host(cls, host: str) -> None:
-        """
-        Reject local, private, reserved, and non-public destinations.
-        """
-        bare_host = host.split("%", 1)[0].strip()
-        try:
-            ipaddress.ip_address(bare_host)
-            is_literal = True
-        except ValueError:
-            is_literal = False
-
-        if is_literal:
-            if not cls._is_public_ip(host):
-                raise ValueError(
-                    "Private or non-public IP destinations are blocked."
-                )
-            return
-
-        try:
-            records = socket.getaddrinfo(
-                host,
-                None,
-                type=socket.SOCK_STREAM,
-            )
-            ip_strings = {record[4][0] for record in records}
-        except OSError as exc:
-            raise ValueError(
-                f"Could not resolve website hostname: {host}"
-            ) from exc
-
-        if not ip_strings:
-            raise ValueError("Hostname did not resolve.")
-
-        if any(not cls._is_public_ip(ip_str) for ip_str in ip_strings):
-            raise ValueError(
-                "Private or non-public IP destinations are blocked."
-            )
+    def assert_public_host(host: str) -> None:
+        from shared.url_safety import validate_url
+        authority = f"[{host}]" if ":" in host and not host.startswith("[") else host
+        validate_url(f"https://{authority}/")
 
     async def _safe_get(
         self,
@@ -141,21 +100,16 @@ class ScraplingWebsiteScraper:
             host = urlsplit(current).hostname
             if not host:
                 raise ValueError("Invalid website hostname.")
-            await asyncio.to_thread(self.assert_public_host, host)
-            response = await AsyncFetcher.get(
+            response = await asyncio.to_thread(
+                safe_fetch,
                 current,
                 timeout=self.timeout,
-                retries=1,
-                retry_delay=1,
-                follow_redirects=False,
+                max_bytes=self.max_response_bytes,
+                expected_content_types=("text/html", "application/xhtml+xml", "text/plain", "application/xml", "text/xml"),
+                max_redirects=max_redirects,
                 headers=req_headers,
             )
-            if response.status in (301, 302, 303, 307, 308):
-                loc = response.headers.get("location")
-                if loc:
-                    current = urljoin(current, str(loc).strip())
-                    continue
-            return current, response
+            return response.url, _SafePage(response)
         raise ValueError("Too many redirects")
 
     @staticmethod
