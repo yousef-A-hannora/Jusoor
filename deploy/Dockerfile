@@ -31,3 +31,5 @@ COPY agents/collector/requirements.txt /tmp/collector.txt
 RUN --mount=type=cache,target=/root/.cache/pip PIP_CACHE_DIR=/root/.cache/pip pip install --retries 10 --timeout 60 -r /tmp/collector.txt "scrapling[ai]"
 RUN HOME=/root scrapling install && chmod -R a+rX /opt/browsers && rm -rf /var/lib/apt/lists/*
 USER app
+# Scrapling runs as a process of its own that does not get the setting above: it looks in the home folder
+RUN mkdir -p /home/app/.cache && ln -s /opt/browsers /home/app/.cache/ms-playwright

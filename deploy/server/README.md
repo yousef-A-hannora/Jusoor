@@ -1,6 +1,10 @@
 # The Jusoor server
 
-Everything runs with [`deploy/docker-compose.yml`](../docker-compose.yml) in `/srv/jusoor`. Only SSH is open to the internet.
+Everything runs with [`deploy/docker-compose.yml`](../docker-compose.yml) in `/srv/jusoor`. Open to the internet: SSH, and the
+website through Caddy (ports 80 and 443; its settings are in `deploy/server/Caddyfile`, only on the server).
+
+Every account starts with the free plan (3 searches a month). To give one another plan:
+`docker compose -f deploy/docker-compose.yml exec api python -m shared.plans <email> agency`
 
 | File | What it does |
 |---|---|
@@ -10,7 +14,7 @@ Everything runs with [`deploy/docker-compose.yml`](../docker-compose.yml) in `/s
 
 ## Open the website
 
-It listens only inside the server. From your computer:
+The website's own port listens only inside the server. To reach it without Caddy, from your computer:
 
 ```bash
 ssh -i <private key> -L 8080:127.0.0.1:8000 ubuntu@<server>
