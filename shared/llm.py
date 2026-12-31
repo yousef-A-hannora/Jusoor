@@ -9,7 +9,7 @@ import weakref
 
 from openai import RateLimitError
 
-from shared.tracing import AsyncOpenAI, langfuse_prompt_kwargs, trace_metadata
+from shared.tracing import AsyncOpenAI, langfuse_prompt_kwargs, trace_metadata, tracing_enabled
 from shared.prompts import get_prompt
 
 from shared.service import Later
@@ -46,10 +46,15 @@ async def ask_json(system, data, model=None, max_tokens=900, *, prompt_name=None
     client = _client_for(os.environ["OPENROUTER_API_KEY"],
                          os.environ.get("OPENROUTER_BASE_URL") or "https://openrouter.ai/api/v1")
     try:
+        trace_kwargs = {}
+        if tracing_enabled():
+            trace_kwargs = {
+                "name": "generate-json",
+                "metadata": trace_metadata(),
+                **langfuse_prompt_kwargs(langfuse_prompt),
+            }
         answer = await client.chat.completions.create(
-            name="generate-json",
-            metadata=trace_metadata(),
-            **langfuse_prompt_kwargs(langfuse_prompt),
+            **trace_kwargs,
             model=model or os.environ.get("LEADS_MODEL") or "openrouter/free", temperature=0, max_tokens=max_tokens,
             response_format={"type": "json_object"},
             messages=[{"role": "system", "content": system},

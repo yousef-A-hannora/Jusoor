@@ -21,9 +21,6 @@ from dotenv import load_dotenv
 # its configuration. In containers, variables from the environment take priority.
 load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
 
-from langfuse.openai import AsyncOpenAI as _LangfuseAsyncOpenAI  # noqa: E402
-from langfuse.openai import OpenAI as _LangfuseOpenAI  # noqa: E402
-
 _configured = bool(
     os.environ.get("LANGFUSE_PUBLIC_KEY", "").strip()
     and os.environ.get("LANGFUSE_SECRET_KEY", "").strip()
@@ -36,8 +33,7 @@ _current_session_id: ContextVar[str | None] = ContextVar("langfuse_session_id", 
 # Use the wrapped clients only when tracing is configured. Otherwise preserve
 # the standard OpenAI SDK clients and avoid Langfuse initialization overhead.
 if _configured and _enabled:
-    AsyncOpenAI = _LangfuseAsyncOpenAI
-    OpenAI = _LangfuseOpenAI
+    from langfuse.openai import AsyncOpenAI, OpenAI  # noqa: E402
 else:
     from openai import AsyncOpenAI, OpenAI
 
@@ -66,6 +62,11 @@ def trace_metadata() -> dict[str, str] | None:
     if session_id and _configured and _enabled:
         return {"langfuse_session_id": session_id}
     return None
+
+
+def tracing_enabled() -> bool:
+    """Whether this process uses the Langfuse OpenAI integration."""
+    return _configured and _enabled
 
 
 def langfuse_prompt_kwargs(prompt: Any) -> dict[str, Any]:
@@ -98,5 +99,5 @@ def company_trace_session(fn: Callable[..., Any]) -> Callable[..., Any]:
 
 __all__ = [
     "AsyncOpenAI", "OpenAI", "company_trace_session", "langfuse_prompt_kwargs", "ticket_trace_session",
-    "trace_metadata", "trace_session",
+    "trace_metadata", "trace_session", "tracing_enabled",
 ]
