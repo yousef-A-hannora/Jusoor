@@ -479,6 +479,11 @@ else:
           "engines not answering 5 times in a row: pass ends (no hammering)")
     check(conn.execute("SELECT count(*) AS n FROM discovery.queries WHERE error = 'engines unresponsive'")
           .fetchone()["n"] == 5, "unanswered queries kept for a later retry")
+    conn.execute("DELETE FROM discovery.queries")
+    out4 = discovery.search_pass(conn, 50, search=lambda q, p, term=None: ([], None), pause=0)
+    check(out4["searxng_queries"] == discovery.UNRELATED_STOP and out4["searxng"] == discovery.UNRELATED_STOPPED,
+          "nothing useful many times in a row: the engine gives unrelated pages, pass ends")
+    check(not discovery.done_queries(conn), "its queries are not counted as done: they run again later")
     conn.execute("UPDATE discovery.queries SET ran_at = now() - interval '30 days', error = NULL")
     left = list(discovery.query_stream(conn, discovery.done_queries(conn)))
     check(any(q["tier"] == "again" for q in left), "every query run: old ones run again after JUSOOR_REQUERY_DAYS")

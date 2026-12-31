@@ -17,9 +17,10 @@ from agents.enricher.enricher import Found, site_turn
 from agents.enricher.extractor import LLMFieldExtractor
 from agents.enricher.tools.fetcher import FetchedPage, PoliteFetcher
 from agents.enricher.tools.normalize import normalize_domain
-from agents.enricher.tools.search import SearxngSearchTool, SqliteQueryCache
+from agents.enricher.tools.search import SearchResponse, SearxngSearchTool, SqliteQueryCache
 from agents.enricher.tools.social import FacebookLookupTool
 from agents.enricher.tools.writer import DryRunWriter
+from shared import search_health
 from shared.schemas.enrichment_schemas import ENRICHABLE_FIELDS, EnrichmentJob
 from shared.service import Later
 
@@ -51,6 +52,9 @@ class SharedSearch(SearxngSearchTool):
 
     def _search(self, query, language, page):
         if self.cache is None or self.cache.get(self._cache_key(query, language, page)) is None:
+            trouble = search_health.problem(self.base_url)
+            if trouble:
+                return SearchResponse(query=query, unavailable=True, error=trouble)
             self.turn()
         return super()._search(query, language, page)
 

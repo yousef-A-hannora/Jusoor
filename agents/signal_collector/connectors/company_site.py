@@ -27,6 +27,7 @@ from agents.signal_collector.connectors.rss_news import parse_feed_xml, strip_ht
 from agents.signal_collector.http import PoliteFetcher
 from agents.signal_collector.matcher import CompanyTarget
 from agents.signal_collector.verifier import RawCandidate
+from shared import search_health
 
 logger = logging.getLogger("jusoor.signal_collector.company_site")
 
@@ -255,6 +256,8 @@ async def search_searxng_fallback(
         return [], True
 
     target_url = base_url or os.getenv("JUSOOR_SEARXNG_URL", "http://127.0.0.1:8888")
+    if search_fetcher is None and await asyncio.to_thread(search_health.problem, target_url):
+        return [], True      # the check of the company counts without a search, else it is read again every few minutes
     leads_to_match = [
         ScorerLeadInput(
             company_id=company.company_key,

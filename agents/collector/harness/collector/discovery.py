@@ -12,6 +12,7 @@ import os
 import re
 import time
 import urllib.parse
+import urllib.request
 
 from collections import deque
 from itertools import zip_longest
@@ -21,7 +22,7 @@ import yaml
 from harness import config, ingest, sources
 from harness.collector import frontier
 from harness.runner import expand_urls
-from shared.url_safety import fetch as safe_fetch
+from shared import search_health
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CATEGORIES_FILE = os.path.join(HERE, "categories.yaml")
@@ -34,6 +35,8 @@ DEEP_PAGES = 3          # a productive query also gets result pages 2 and 3
 DEEP_MIN_NEW = 3        # "productive": this many new sites from one result page
 MIN_NEW = 10            # a pass keeps searching past max_queries until it found this many new sites
 ENGINE_FAILS_STOP = 5   # this many answers in a row with every engine unresponsive: end the pass (no hammering)
+UNRELATED_STOP = 10     # this many answers in a row without one useful result: the engine sends unrelated pages (a good one: 7 in 100)
+UNRELATED_STOPPED = "stopped: unrelated results " + str(UNRELATED_STOP) + " times in a row"
 
 # Big sites that are never a company's own site or a directory of companies we want.
 SKIP_HOSTS = {
@@ -137,10 +140,12 @@ def wanted_host(host):
 
 
 def http_json(url, timeout=30):
-    response = safe_fetch(url, headers={"User-Agent": config.USER_AGENT, "Accept": "application/json"},
-                          timeout=timeout, max_bytes=2_000_000,
-                          expected_content_types=("application/json", "text/plain", "text/xml", "application/xml"))
-    return response.text
+    """SearXNG (http://searxng:8080, inside our network) and Common Crawl: addresses from our settings, never from a page."""
+    if urllib.parse.urlparse(url).scheme not in ("http", "https"):
+        raise ValueError("Unsupported URL scheme")
+    request = urllib.request.Request(url, headers={"User-Agent": config.USER_AGENT, "Accept": "application/json"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.read(10 * 1024 * 1024).decode("utf-8", errors="replace")
 
 
 ARABIC_FOLD = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ة": "ه", "ى": "ي"})
@@ -190,14 +195,13 @@ def searxng_search(query, page=1, base=None, term=None):
     return urls, None
 
 
-def searxng(query, base=None):
-    """Result URLs, or None when SearXNG is not reachable."""
-    urls, error = searxng_search(query, 1, base)
-    return None if error == "no answer" else urls
+def search_problem(base=None):
+    """None when the search gives real answers, else why it must not be used (shared/search_health.py)."""
+    return search_health.problem(base or SEARXNG_URL)
 
 
 def searxng_up(base=None):
-    return searxng("test", base) is not None
+    return search_problem(base) is None
 
 
 def latest_cc_index():
@@ -345,7 +349,7 @@ def search_pass(conn, max_queries, deadline=None, log=print, search=None, pause=
     stream = query_stream(conn, done)
     deep = deque()
     out = {"searxng_new": 0, "searxng_queries": 0, "deep_pages": 0, "by_tier": {}}
-    fails = 0
+    fails, useless = 0, []
     while out["searxng_queries"] < max_queries * 4:
         if out["searxng_queries"] >= max_queries and out["searxng_new"] >= MIN_NEW:
             break
@@ -371,6 +375,16 @@ def search_pass(conn, max_queries, deadline=None, log=print, search=None, pause=
             out["deep_pages"] += 1
         if new >= DEEP_MIN_NEW and page < DEEP_PAGES:
             deep.append((q, page + 1))
+        if urls:
+            useless.clear()
+        elif not error:
+            useless.append((key, q))
+        if len(useless) >= UNRELATED_STOP:
+            for lost, lq in useless:             # not done: they run again when the search works
+                log_query(conn, "searxng", lost, lq["country"], lq["category"], 0, "unrelated results")
+            out["searxng"] = UNRELATED_STOPPED
+            log("discovery: the search engines send unrelated pages, pass ended")
+            break
         fails = fails + 1 if error else 0
         if fails >= ENGINE_FAILS_STOP:
             out["searxng"] = "stopped: " + str(error) + " " + str(fails) + " times in a row"
@@ -386,11 +400,15 @@ def run(conn, max_queries=20, cc_limit=200, deadline=None, log=print):
     """One discovery pass. Returns counts. deadline: time.time() value to stop at."""
     summary = {"rule_list_pages": seed_rule_sources(conn), "searxng": "not reachable", "searxng_new": 0,
                "commoncrawl_new": 0}
-    if searxng_up():
+    trouble = search_problem()
+    if trouble is None:
         summary["searxng"] = "ok"
         summary.update(search_pass(conn, max_queries, deadline, log))
+        if summary["searxng"] == UNRELATED_STOPPED:
+            search_health.mark_broken(SEARXNG_URL, UNRELATED_STOPPED)
     else:
-        log("discovery: SearXNG not reachable at " + SEARXNG_URL + " (start deploy/docker-compose.yml); skipped")
+        summary["searxng"] = trouble
+        log("discovery: SearXNG at " + SEARXNG_URL + " is not used: " + trouble)
     try:
         api = latest_cc_index()
     except Exception as error:

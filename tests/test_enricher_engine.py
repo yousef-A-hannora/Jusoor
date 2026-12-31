@@ -21,7 +21,7 @@ from agents.enricher import service as enricher_service  # noqa: E402
 from agents.enricher.tools.fetcher import FetchedPage, PoliteFetcher  # noqa: E402
 from agents.enricher.tools.search import SearchHit, SearchResponse, SearxngSearchTool  # noqa: E402
 from harness.collector import frontier, pipeline  # noqa: E402
-from shared import mq  # noqa: E402
+from shared import mq, search_health  # noqa: E402
 from shared.db.setup import connect, setup  # noqa: E402
 
 conn = connect(DSN)
@@ -53,6 +53,7 @@ def fake_fetch(self, domain, url, country, check_robots):
 
 
 SearxngSearchTool._search = fake_search
+search_health.problem = lambda base: None
 PoliteFetcher._fetch = fake_fetch
 PoliteFetcher._allowed_by_robots = lambda self, url: "private" not in url
 
