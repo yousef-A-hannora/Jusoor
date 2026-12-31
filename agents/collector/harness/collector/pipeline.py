@@ -5,7 +5,7 @@ A company that is gold gets an `embed` job (work.jobs) when it is new or its tex
 import json
 import os
 
-from harness import sources
+from harness import sources, storage
 from harness.collector import clean, people
 
 FIELDS = ["normalized_name", "company_name", "country", "city", "industry", "cr_or_700_number", "trade_license_no",
@@ -184,6 +184,37 @@ def process(conn, limit=2000, held=None):
 def stage(conn, source, site_id, record):
     conn.execute("INSERT INTO staging.records (source, site_id, record) VALUES (%s, %s, %s)",
                  (source, site_id, json.dumps(record, ensure_ascii=False, default=str)))
+
+
+def people_from_saved_pages(conn, save=False):
+    """Read the decision makers again in the company pages we saved (staging `_snapshot`): for a better reader, without visiting
+    the sites. save=False only counts. Companies that opted out and people who asked to be removed stay out."""
+    totals, last = {"pages": 0, "no_page_file": 0, "pages_with_people": 0, "people": 0, "saved": 0}, 0
+    while True:
+        rows = conn.execute(
+            """SELECT r.record_id, r.record->>'_snapshot' AS sha, r.record->>'_url' AS url, c.*
+               FROM staging.records r
+               JOIN LATERAL (SELECT company_key FROM analytics.company_sources
+                             WHERE source = r.source AND source_record_id = r.record->>'source_record_id' LIMIT 1) s ON true
+               JOIN core.companies c USING (company_key)
+               WHERE r.source = %s AND r.processed_at IS NOT NULL AND r.record_id > %s AND r.record->>'_snapshot' <> ''
+               ORDER BY r.record_id LIMIT 500""", (DISCOVERY_SOURCE, last)).fetchall()
+        if not rows:
+            return totals
+        for row in rows:
+            last = row["record_id"]
+            totals["pages"] += 1
+            html = storage.read_snapshot(DISCOVERY_SOURCE, row["sha"])
+            if html is None:
+                totals["no_page_file"] += 1
+                continue
+            found = [p for p in people.extract(html, row["url"] or "") if people.clean(p, row)]
+            if not found or _is_opted_out(conn, row["domain"], row["company_key"]):
+                continue
+            totals["pages_with_people"] += 1
+            totals["people"] += len(found)
+            if save:
+                totals["saved"] += people.save(conn, row, found, DISCOVERY_SOURCE, row["url"])
 
 
 def reprocess_discovery(conn, since, held=None):

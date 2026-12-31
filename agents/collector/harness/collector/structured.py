@@ -32,8 +32,10 @@ GENERIC_MAILBOXES = {
     "tenders", "quotation", "quotes", "rfq", "feedback", "webmaster",
 }
 CONTACT_WORDS = re.compile(r"contact|about|who-we-are|company-profile|اتصل|تواصل|من-نحن|من نحن|عن الشركة|عنا", re.I)
-TEAM_WORDS = re.compile(r"\b(our-?\s?team|leadership|management-?\s?team|board-of-directors|board of directors)\b|"
-                        r"فريق-العمل|فريق العمل|مجلس-الإدارة|مجلس الإدارة", re.I)
+TEAM_WORDS = re.compile(r"\b((our|the|meet)[- ]?team|meet[- ](the|our)[- ]?team|leadership|management[- ]?team|board[- ]of[- ]directors|"
+                        r"our[- ]?(people|leaders|founders?)|founders?|(ceo|chairman|president|director)('s|s)?[- ]message|"
+                        r"message[- ]from)\b|/team\b(?!-?(building|work))|"
+                        r"فريق[- ]?(العمل|الإدارة|القيادة)|فريقنا|مجلس[- ]الإدارة|كلمة[- ](رئيس|المدير|المؤسس|الرئيس)", re.I)
 # A site that calls itself a directory / list of companies (title or site name)
 DIRECTORY_WORDS = re.compile(r"\bdirectory\b|\byellow ?pages\b|\bbusiness listings?\b|\bcompanies list\b|"
                              r"\blist of companies\b|\bconstruction companies\b|\bb2b marketplace\b|دليل|الصفحات الصفراء|"

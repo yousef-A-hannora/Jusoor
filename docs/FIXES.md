@@ -52,7 +52,7 @@ Items 8 to 28 were not checked again on the server, except 17 and 22.
 | 13 | Old searches cannot be opened | P1 | S | Open |
 | 14 | Competitors take places in the results | P1 | M | Open |
 | 15 | WhatsApp button on every phone number | P1 | M | Open |
-| 16 | No decision makers in the results | P1 | M | Open |
+| 16 | No decision makers in the results | P1 | M | Code done: visible text |
 | 17 | No buying signals reach the score, so no lead is hot | P1 | M | Code fixed; start it |
 | 18 | A reported wrong number is not really checked again | P1 | M | Open |
 | 19 | No connection pool; connections held during LLM calls | P1 | M | Open |
@@ -195,10 +195,14 @@ The report calls this P0. I put it at P1, because the cost per ticket is small o
 - **Done when:** a Cairo landline (`+202...`) has no WhatsApp button.
 
 ### 16. No decision makers in the results
-- **Problem:** 0 of 100 scored leads had one. The code reads people only from hidden structured data (JSON-LD), which many sites do not have. *Code, Measured*
-- **Where:** `agents/collector/harness/collector/people.py` `extract`.
-- **Fix:** also read the visible text of "team", "about" and "contact" pages. Keep the current rules: a buying role, proof from the page, no LinkedIn reading, no free-mail addresses. Show the role to ask for when no name is found.
-- **Done when:** the share of leads with a named person is measured on a new test and is above zero.
+- **On the server (2026-12-31):** 104 people of 84 companies, none in procurement. In the live test 0 of 100 scored leads had one.
+- **Cause:** people were read only from hidden structured data (JSON-LD). Under 3% of saved company pages have it.
+- **Done:** the visible text is read too: a name beside a decision-making title, in English and Arabic (`harness/collector/people_text.py`). Privacy rules are the same (RULES.md rule 1). When it is not clear that the person belongs to this company, nothing is stored: clients' opinions, article authors, titles that name another company.
+- **Measured** on 14,000 saved pages: 277 more pages with people, next to 378 with structured data. In a sample of 100 sites one of the listed answers was wrong, and it is fixed. This was a check by eye that the names and titles make sense, not against the companies themselves.
+- **Limits:** still few pages name anyone, and few people have an email or phone. An invented person on an unfinished site cannot be recognised. The enricher's default engine (`adaptive`) does not collect people yet.
+- **To do on the server:** read the pages that are already saved, without visiting the sites. First count, then save:
+  `docker compose -f deploy/docker-compose.yml exec collector python -m harness.collector people-from-pages` and the same with `--save`.
+- **Done when:** the share of leads with a named person is measured on a new live test.
 
 ### 17. No buying signals reach the score
 - **On the server:** no signals at all. `analytics.fact_signal`, `signal_checks` and `signal_feed_state` are empty. Of 526 scored leads none is hot; the best has 55.

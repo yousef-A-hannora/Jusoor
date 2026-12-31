@@ -14,7 +14,7 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from harness import config  # noqa: E402
+from harness import config, storage  # noqa: E402
 
 TMP = tempfile.mkdtemp(prefix="jusoor_collector_test_")
 config.SNAPSHOT_DIR = os.path.join(TMP, "snapshots")
@@ -409,6 +409,21 @@ else:
     team_page("Procurement Director")
     check(conn.execute("SELECT count(*) AS n FROM core.decision_makers").fetchone()["n"] == 0,
           "a removed person is not stored again by a later crawl")
+    # names that a newer reader finds in the pages we already saved, without visiting the sites again
+    page_html = """<html><body><h2>Our Team</h2><div><h4>Karim Nabil</h4><p>Procurement Director</p></div>
+                   <div><h4>Mona Adel</h4><p>General Manager</p></div></body></html>"""
+    about = "https://nilesteel.com.eg/about-us"
+    pipeline.stage(conn, "web_discovery", a, {"company_name": "Nile Steel Co.", "country": "EG", "website": "https://nilesteel.com.eg",
+                   "source_record_id": "nilesteel.com.eg", "_url": about, "_snapshot": storage.save_snapshot("web_discovery", about, page_html)})
+    pipeline.process(conn)
+    trial = pipeline.people_from_saved_pages(conn)
+    check(trial["people"] == 2 and trial["saved"] == 0 and conn.execute("SELECT count(*) AS n FROM core.decision_makers").fetchone()["n"] == 0,
+          "saved pages: a trial counts and saves nothing " + str(trial))
+    pipeline.people_from_saved_pages(conn, save=True)
+    rows = conn.execute("SELECT * FROM core.decision_makers").fetchall()
+    check([r["full_name"] for r in rows] == ["Mona Adel"] and rows[0]["source_url"] == about,
+          "saved pages: stored with the page, and the person who asked to be removed stays out")
+    conn.execute("DELETE FROM core.decision_makers")
     # trial rows of an unapproved agent source stay in staging
     pipeline.stage(conn, "trial_dir", None, {"company_name": "Trial Co", "country": "EG", "source_record_id": "t1"})
     counts3 = pipeline.process(conn, held={"trial_dir"})
