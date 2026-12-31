@@ -81,6 +81,7 @@ jobs:
         working-directory: agents/collector
         run: |
           python -m tests.test_collector
+          python -m tests.test_people_text
           python -m tests.test_pipeline
           python -m tests.test_dynamic_source
           python -m tests.test_ingest
