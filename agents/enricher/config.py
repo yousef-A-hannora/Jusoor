@@ -20,8 +20,15 @@ class EnricherSettings(BaseSettings):
     jusoor_searxng_url: str = "http://127.0.0.1:8888"
     search_pause_seconds: float = 1.5
     max_queries_per_lead: int = 12
-    enricher_max_domains: int = 0
-    enricher_exploratory_visits: int = 0
+    enricher_max_domains: int = 0  # Opt in explicitly to generated domain guesses.
+    enricher_reliability_v2: bool = False
+    enricher_dns_preflight: bool = False
+    enricher_fallback_key: SecretStr = SecretStr("")
+    enricher_fallback_url: str = ""
+    enricher_fallback_model: str = ""
+    enricher_exploratory_visits: int = 2
+    enricher_max_unique_domains: int = 3
+    enricher_max_page_attempts: int = 6
     enricher_max_seconds: int = 150
     enricher_max_stale: int = 6
     enricher_min_site_score: float = 0.0

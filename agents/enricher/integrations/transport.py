@@ -8,13 +8,17 @@ from threading import BoundedSemaphore, local
 import requests
 from urllib3.connection import HTTPConnection, HTTPSConnection
 from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
-from urllib3.exceptions import NewConnectionError
+from urllib3.exceptions import ConnectTimeoutError, NewConnectionError
 
 from agents.enricher.rules.urls import public_addresses, resolve
 
 _resolver = ThreadPoolExecutor(max_workers=4, thread_name_prefix="public_dns")
 _slots = BoundedSemaphore(8)
 metrics = local()
+
+
+class DNSLookupError(NewConnectionError):
+    """The public resolver failed before a connection was attempted."""
 
 
 def bounded_lookup(host, port):
@@ -32,24 +36,44 @@ def bounded_lookup(host, port):
         metrics.dns_ms = getattr(metrics, "dns_ms", 0) + 1000 * (time.monotonic() - start)
 
 
+def preflight(url):
+    from urllib.parse import urlsplit
+    parts = urlsplit(url)
+    try:
+        bounded_lookup(parts.hostname, parts.port or (443 if parts.scheme == "https" else 80))
+        return "resolved"
+    except socket.gaierror as exc:
+        return "nxdomain" if exc.errno in {socket.EAI_NONAME, 11001} else "temporary_failure"
+    except OSError as exc:
+        return "restricted" if "restricted" in str(exc) else "temporary_failure"
+
+
 class PublicConnection:
     def _new_conn(self):
         try:
             addresses = bounded_lookup(self.host, self.port)
-            end = time.monotonic() + float(self.timeout)
-            for family, kind, proto, _, address in addresses[:4]:
-                sock = socket.socket(family, kind, proto)
-                try:
-                    sock.settimeout(max(0.01, end - time.monotonic()))
-                    sock.connect(address)
-                    return sock
-                except OSError:
-                    sock.close()
-                    if time.monotonic() >= end:
-                        break
         except OSError as exc:
-            raise NewConnectionError(self, "DNS failed or restricted") from exc
-        raise NewConnectionError(self, "connection failed")
+            raise DNSLookupError(self, "DNS failed or restricted") from exc
+        end = time.monotonic() + float(self.timeout)
+        last_error = None
+        for family, kind, proto, _, address in addresses[:4]:
+            try:
+                sock = socket.socket(family, kind, proto)
+            except OSError as exc:
+                last_error = exc
+                continue
+            try:
+                sock.settimeout(max(0.01, end - time.monotonic()))
+                sock.connect(address)
+                return sock
+            except OSError as exc:
+                sock.close()
+                last_error = exc
+                if time.monotonic() >= end:
+                    break
+        if isinstance(last_error, TimeoutError):
+            raise ConnectTimeoutError(self, "connect timeout") from last_error
+        raise NewConnectionError(self, "connection failed") from last_error
 
 
 class PublicHTTP(HTTPConnectionPool):

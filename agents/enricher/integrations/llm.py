@@ -28,6 +28,7 @@ class ProviderSession:
         self.retries = 0
         self.max_calls = 4
         self.failures = 0
+        self.fallback = None
 
     @property
     def calls(self):
@@ -81,10 +82,25 @@ class ProviderSession:
             self.usage["cache_errors"] += 1
 
     def request(self, stage: str, prompt: str) -> dict[str, Any]:
+        previous = len(self.calls)
+        result = self._attempt(stage, prompt)
+        if not self.fallback or result or len(self.calls) >= self.max_calls:
+            return result
+        if len(self.calls) > previous and not self.calls[-1]["error"]:
+            return result
+        other = self.fallback
+        other.calls.clear()
+        other.usage.clear()
+        result = other._attempt(stage, prompt, limit=self.max_calls - len(self.calls))
+        self.calls.extend(other.calls)
+        self.usage.update(other.usage)
+        return result
+
+    def _attempt(self, stage: str, prompt: str, *, limit=None) -> dict[str, Any]:
         # Serialize calls and recheck cooldown after waiting for an in-flight request.
         with self._provider_lock:
             for attempt in range(1 + max(0, min(self.retries, 2))):
-                if len(self.calls) >= self.max_calls:
+                if len(self.calls) >= (self.max_calls if limit is None else min(self.max_calls,limit)):
                     self.usage["budget_skips"] += 1
                     return {}
                 if time.monotonic() < self.resume_at:
@@ -162,7 +178,8 @@ class ProviderSession:
         except RateLimitError as exc:
             self.calls[-1]["error"] = "rate_limit"
             retry = exc.response.headers.get("retry-after", "")
-            delay = int(retry) if retry.isdecimal() else 300
+            from agents.enricher.integrations.fetcher import retry_after
+            delay = retry_after(retry) if retry else 300
             self.resume_at = time.monotonic() + max(1, delay)
             self.usage["rate_limits"] += 1
         except (APIError, ValueError, IndexError, TypeError, AttributeError) as exc:

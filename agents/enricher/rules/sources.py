@@ -54,6 +54,17 @@ SKIP_OFFICIAL_HOSTS = {
 
 
 DIRECTORY_HOSTS = {
+    "addarea.com",
+    "near-place.com",
+    "spmprofessionals.com",
+    "dalil140.com",
+    "egyfinder.net",
+    "qassimfood.com",
+    "bizmideast.com",
+    "businessdirectorylists.com",
+    "elmenus.com",
+    "menuegypt.com",
+    "contractors1000.com",
     "uaebusinessgate.ae",
     "dictionary.cambridge.org",
     "saudistudios.com",
@@ -232,6 +243,10 @@ def brand_domain(host: str, company_name: str, alias: str | None = None) -> bool
     brand = source_group(host).split(".")[0].replace("-", "")
     for name in (company_name, alias):
         if name:
+            # Keep meaningful final tokens (e.g. "Group") for exact brand matches.
+            raw = re.sub(r"[^a-z0-9]", "", name.casefold())
+            if len(brand) >= 6 and raw == brand and len(clean_company_name(name)) >= 4:
+                return True
             compact = re.sub(r"[^a-z0-9]", "", clean_company_name(name))
             if (
                 len(brand) >= 4

@@ -31,8 +31,10 @@ CITY_ALIASES = (
     ("الغردقة", "hurghada"),
     ("تبوك", "tabuk"),
     ("القاهرة", "cairo"),
+    ("الجيزة", "giza"),
     ("الأقصر", "luxor"),
     ("الرياض", "riyadh"),
+    ("عنيزة", "unayzah", "unaizah", "unayza"),
     ("جدة", "jeddah"),
 )
 

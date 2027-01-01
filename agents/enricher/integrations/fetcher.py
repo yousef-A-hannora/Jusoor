@@ -2,17 +2,22 @@
 
 import html as htmllib
 import json
+import math
 import re
+import socket
+import ssl
 import time
 from dataclasses import dataclass, field
+from email.utils import parsedate_to_datetime
 from threading import Lock, local
 from urllib.parse import urlparse
 from urllib.robotparser import RobotFileParser
 
 import requests
+from urllib3 import exceptions as network_errors
 
 from agents.enricher.integrations.browser import render_website
-from agents.enricher.integrations.transport import metrics, public_session
+from agents.enricher.integrations.transport import DNSLookupError, metrics, public_session
 from agents.enricher.rules.normalize import (
     extract_contacts_from_text,
     normalize_domain,
@@ -20,6 +25,7 @@ from agents.enricher.rules.normalize import (
     normalize_phone,
 )
 from agents.enricher.rules.sources import is_official_candidate
+from agents.enricher.rules.quality import page_kind
 from agents.enricher.rules.urls import registered, resolve
 
 JSON_LD_RE = re.compile(r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>', re.I | re.S)
@@ -56,6 +62,64 @@ class FetchedPage:
     browser_outcome: str | None = None
     redirect_chain: list[str] = field(default_factory=list)
     timings: dict = field(default_factory=dict)
+    failure_stage: str = "page"
+    retry_after_seconds: int | None = None
+    needs_javascript: bool = False
+
+    @property
+    def failure_reason(self):
+        if self.error == "disallowed by robots.txt":
+            return "robots_disallowed"
+        if self.status >= 400:
+            return f"http_{self.status}"
+        if self.error:
+            return self.error
+        if self.blocked:
+            return "access_restricted"
+        if self.needs_javascript:
+            return "javascript_required"
+        if not self.text.strip():
+            return "empty_response"
+        return None
+
+
+def request_failure(exc):
+    """Requests wraps DNS, TLS and streamed read failures in connection errors."""
+    pending = [exc]
+    seen = set()
+    while pending:
+        error = pending.pop()
+        if id(error) in seen:
+            continue
+        seen.add(id(error))
+        if isinstance(error, (requests.exceptions.SSLError, network_errors.SSLError, ssl.SSLError)):
+            return "ssl_error"
+        if isinstance(error, (DNSLookupError, socket.gaierror, network_errors.NameResolutionError)):
+            if str(error.__cause__) == "restricted DNS destination":
+                return "restricted_destination"
+            return "dns_resolution_failure"
+        if isinstance(error, (requests.ReadTimeout, network_errors.ReadTimeoutError)):
+            return "read_timeout"
+        # urllib3's NewConnectionError also inherits ConnectTimeoutError.
+        if isinstance(error, (requests.ConnectTimeout, network_errors.ConnectTimeoutError)) and not isinstance(
+            error, network_errors.NewConnectionError
+        ):
+            return "connect_timeout"
+        nested = (error.__cause__, error.__context__, getattr(error, "reason", None), *error.args)
+        pending.extend(item for item in nested if isinstance(item, BaseException))
+    return "request_timeout" if isinstance(exc, requests.Timeout) else "connection_error"
+
+
+def retry_after(value):
+    """Accept both forms of Retry-After. A missing or invalid header gets a short cooldown."""
+    try:
+        if value and value.strip().isdigit() and len(value.strip()) <= 15:
+            return max(1, int(value))
+        if value:
+            return max(1, math.ceil(parsedate_to_datetime(value).timestamp() - time.time()))
+    except (TypeError, ValueError, OverflowError, OSError):
+        pass
+    return 60
 
 
 def _needs_render(page: FetchedPage, country: str | None) -> bool:
@@ -191,10 +255,18 @@ def extract_structured(
             if canonical.canonical_url and normalize_domain(canonical.canonical_url) == normalize_domain(url):
                 meta["canonical"] = canonical.canonical_url
     base_domain = normalize_domain(url)
-    contact_links: list[str] = []
+    ranked_links = []
     seen: set[str] = set()
     for href, label in LINK_RE.findall(raw_html):
-        if href.startswith(("#", "javascript:", "mailto:", "tel:")):
+        href = htmllib.unescape(href).strip()
+        if href.lower().startswith(("#", "javascript:", "mailto:", "tel:")):
+            continue
+        label_text = HTML_TAG_RE.sub("", label)
+        if re.fullmatch(r"/?\+?[\d ()-]{7,22}/?", href):
+            raw = href.strip("/")
+            if raw.startswith(("0", "+")) or re.search("phone|call|هاتف|اتصل", label_text, re.I):
+                if number := normalize_phone(raw, country):
+                    out.setdefault("phone", number)
             continue
         full = resolve(href, url).canonical_url
         if not full:
@@ -209,14 +281,13 @@ def extract_structured(
             continue
         if full in seen or full.rstrip("/") == url.rstrip("/"):
             continue
-        label_text = HTML_TAG_RE.sub("", label)
-        if CONTACT_HINT_RE.search(full) or CONTACT_HINT_RE.search(label_text):
+        kind = page_kind(full, label_text)
+        if kind in ("contact", "branch", "about"):
             seen.add(full)
-            contact_links.append(full)
-            if len(contact_links) >= 4:
-                break
+            meta["link:" + full] = label_text[:150]
+            ranked_links.append(({"contact": 0, "branch": 1, "about": 2}[kind], full))
 
-    return meta, out, contact_links
+    return meta, out, [url for _, url in sorted(ranked_links, key=lambda item: item[0])[:8]]
 
 
 class PoliteFetcher:
@@ -242,6 +313,7 @@ class PoliteFetcher:
         self.max_browser_visits = max(0, max_browser_visits)
         self._last_hit: dict[str, float] = {}
         self._robots: dict[str, RobotFileParser | None] = {}
+        self._cooldowns: dict[str, float] = {}
 
     def start_job(self):
         self._local.browser_remaining = self.max_browser_visits
@@ -257,25 +329,37 @@ class PoliteFetcher:
         origin = f"{parsed.scheme}://{parsed.netloc}"
         if origin not in self._robots:
             rp = RobotFileParser()
-            try:
-                self.http.cookies.clear()
-                resp = self.http.get(
-                    f"{origin}/robots.txt",
-                    headers={"User-Agent": self.user_agent},
-                    timeout=min(5, self.timeout),
-                    allow_redirects=False,
-                )
-                if resp.status_code == 200:
-                    rp.parse(resp.text.splitlines())
-                    self._robots[origin] = rp
-                elif resp.status_code in (404, 410):
-                    self._robots[origin] = None
-                else:
-                    return False
-            except requests.RequestException:
-                return False
+            self.http.cookies.clear()
+            resp = self.http.get(
+                f"{origin}/robots.txt",
+                headers={"User-Agent": self.user_agent},
+                timeout=min(5, self.timeout),
+                allow_redirects=False,
+            )
+            if resp.status_code == 200:
+                rp.parse(resp.text.splitlines())
+                self._robots[origin] = rp
+            elif resp.status_code in (404, 410):
+                self._robots[origin] = None
+            else:
+                raise requests.HTTPError("robots.txt unavailable", response=resp)
         rp = self._robots[origin]
         return True if rp is None else rp.can_fetch(self.user_agent, url)
+
+    def _robots_denial(self, url):
+        try:
+            if self._allowed_by_robots(url):
+                return None
+            reason = "robots_disallowed"
+        except requests.RequestException as exc:
+            if exc.response is not None:
+                status = exc.response.status_code
+                return FetchedPage(
+                    url, url, status, blocked=True, error=f"http_{status}", failure_stage="robots",
+                    retry_after_seconds=retry_after(exc.response.headers.get("Retry-After")) if status == 429 else None,
+                )
+            reason = request_failure(exc)
+        return FetchedPage(url, url, 0, error=reason, blocked=True, failure_stage="robots")
 
     def fetch(self, url: str, *, country: str | None = None, check_robots: bool = True) -> FetchedPage:
         metrics.attempts = metrics.dns_ms = metrics.headers_ms = 0
@@ -286,7 +370,14 @@ class PoliteFetcher:
             with self._guard:
                 lock = self._domains.setdefault(registered(domain) or domain, Lock())
             with lock:
-                page = self._fetch(domain, target, country, check_robots)
+                remaining = self._cooldowns.get(domain, 0) - time.monotonic()
+                if remaining > 0:
+                    page = FetchedPage(target, target, 0, blocked=True, error="http_429",
+                                       failure_stage="cooldown", retry_after_seconds=int(remaining) + 1)
+                else:
+                    page = self._fetch(domain, target, country, check_robots)
+                    if isinstance(page, FetchedPage) and page.status == 429:
+                        self._cooldowns[domain] = time.monotonic() + (page.retry_after_seconds or 60)
             chain.append(target)
             if not isinstance(page, FetchedPage):
                 return page
@@ -313,12 +404,11 @@ class PoliteFetcher:
         self._last_hit[domain] = time.monotonic()
 
     def _fetch(self, domain: str, url: str, country: str | None, check_robots: bool) -> FetchedPage:
-        if check_robots and not self._allowed_by_robots(url):
-            return FetchedPage(
-                url=url, final_url=url, status=0, blocked=True, error="disallowed by robots.txt"
-            )
+        if check_robots and (denial := self._robots_denial(url)):
+            return denial
 
         self._pace(registered(domain) or domain)
+        resp = None
         try:
             self.http.cookies.clear()
             resp = self.http.get(
@@ -331,28 +421,30 @@ class PoliteFetcher:
             if getattr(resp, "raw", None) is not None:
                 try:
                     body = bytearray()
-                    for block in resp.iter_content(16384):
-                        body.extend(block)
-                        if len(body) > self.max_bytes:
-                            break
+                    if resp.status_code == 200:
+                        for block in resp.iter_content(16384):
+                            body.extend(block)
+                            if len(body) > self.max_bytes:
+                                break
                     resp._content = bytes(body)
                     resp._content_consumed = True
                 finally:
                     resp.close()
         except requests.RequestException as exc:
-            return FetchedPage(url=url, final_url=url, status=0, error=f"{type(exc).__name__}: {exc}")
+            status = resp.status_code if resp is not None else 0
+            return FetchedPage(url, url, status, error=request_failure(exc))
 
         if resp.is_redirect:
             target = resolve(resp.headers.get("Location"), url).canonical_url
             return FetchedPage(url, target, resp.status_code, error="redirect")
-        if resp.status_code in (401, 403, 429) or any(m in resp.url.lower() for m in LOGIN_MARKERS):
-            return FetchedPage(
-                url=url, final_url=resp.url, status=resp.status_code, blocked=True, error="blocked_or_login"
-            )
         if resp.status_code != 200:
             return FetchedPage(
-                url=url, final_url=resp.url, status=resp.status_code, error=f"http_{resp.status_code}"
+                url, resp.url, resp.status_code, error="empty_response" if resp.status_code == 204 else f"http_{resp.status_code}",
+                blocked=resp.status_code in (401, 403, 429),
+                retry_after_seconds=retry_after(resp.headers.get("Retry-After")) if resp.status_code == 429 else None,
             )
+        if any(m in resp.url.lower() for m in LOGIN_MARKERS):
+            return FetchedPage(url, resp.url, 200, blocked=True, error="login_required")
 
         # Fix mojibake when servers serve UTF-8 without a charset header (e.g. Arabic sites)
         content_type = (resp.headers.get("Content-Type") or "").lower()
@@ -363,22 +455,39 @@ class PoliteFetcher:
         parsed_at = time.monotonic()
         page = self._parse(url, resp.url, raw_html, country)
         page.timings["parse_ms"] = round((time.monotonic() - parsed_at) * 1000, 3)
+        if not raw_html.strip():
+            page.error = "empty_response"
+            return page
+        if len(page.text) < 180 and (WALL_RE.search(page.text) or PASSWORD_RE.search(raw_html)):
+            page.blocked = True
+            page.error = "access_restricted"
+            return page
+        if not _needs_render(page, country):
+            return page
+        page.needs_javascript = not page.text or bool(
+            re.search(r"\bloading\b|enable javascript|requires? javascript|جاري التحميل|تفعيل الجافا", page.text, re.I)
+        )
         if (
             not self.render_websites
             or registered(domain) == "facebook.com"
             or not check_robots
             or "html" not in content_type
         ):
+            if page.needs_javascript:
+                page.browser_outcome = "disabled" if not self.render_websites else "ineligible"
             return page
-        if len(resp.content) > self.max_bytes or not _needs_render(page, country):
+        if len(resp.content) > self.max_bytes:
+            page.browser_outcome = "size_limit"
             return page
         if normalize_domain(resp.url) != domain or not is_official_candidate(resp.url):
+            page.browser_outcome = "ineligible"
             return page
-        if not self._allowed_by_robots(resp.url):
-            return page
+        if denial := self._robots_denial(resp.url):
+            return denial
 
         remaining = getattr(self._local, "browser_remaining", self.max_browser_visits)
         if remaining <= 0:
+            page.browser_outcome = "budget_exhausted"
             return page
         self._local.browser_remaining = remaining - 1
         self._pace(registered(domain) or domain)

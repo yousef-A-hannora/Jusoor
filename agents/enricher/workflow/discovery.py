@@ -5,7 +5,8 @@ import unicodedata
 from urllib.parse import urlsplit
 
 from agents.enricher.integrations.social import transliterate_en_to_ar
-from agents.enricher.rules.identity import CITY_ALIASES, significant_tokens
+from agents.enricher.rules.identity import CITY_ALIASES, NOISE_RE, significant_tokens
+from agents.enricher.rules.normalize import normalize_domain
 from agents.enricher.rules.sources import COUNTRY_NAMES
 from agents.enricher.rules.verification import phone_info
 
@@ -80,17 +81,57 @@ def alternatives(c):
         yield f'"{raw}"'
 
 
+SERVICE_TERMS_AR = {
+    "landscaping": "لاند سكيب", "irrigation": "ري", "networks": "شبكات",
+    "maintenance": "صيانة", "garden": "حدائق", "cleaning": "تنظيف",
+    "construction": "مقاولات", "contracting": "مقاولات", "services": "خدمات",
+    "systems": "أنظمة", "engineering": "هندسة", "design": "تصميم",
+}
+
+
+def long_name_queries(c):
+    """Search long listing titles using short phrases and original identifiers."""
+    country = c.job.country
+    name = forms(c.job.company_name.split("|")[0], country)[0]
+    if len(name.split()) < 6:
+        return
+    tokens = re.findall(r"\w+", NOISE_RE.sub(" ", name))
+    terms = [t for t in tokens if t.casefold() not in {"for", "and", "of", "the", "شركة", "مؤسسة"}][:3]
+    if not terms:
+        return
+    city = c.job.city or COUNTRY_NAMES.get(country, country)
+    aliases = next((group for group in CITY_ALIASES if city.casefold() in group), (city,))
+    english = next((s.title() for s in aliases if s.isascii()), city)
+    local = next((s for s in aliases if not s.isascii()), city)
+    location = english if terms[0].isascii() else local
+    yield f"{' '.join(terms)} {location}", "short business keywords"
+    translated = [SERVICE_TERMS_AR[t.casefold()] for t in terms if t.casefold() in SERVICE_TERMS_AR]
+    if len(translated) >= 2 and country in MARKETS:
+        phrase = " ".join(translated).replace("ري شبكات", "شبكات ري")
+        yield f"شركة {phrase} {local}", "Arabic service keywords"
+    if c.original.get("phone"):
+        info = phone_info(c.original["phone"], country)
+        if info["valid"] and not info.get("country_review"):
+            national = re.sub(r"\D", "", info["national"])
+            yield national, "national phone"
+            yield f"{national.removeprefix('0')} {terms[0].casefold()}", "phone and keyword"
+    domain = normalize_domain(c.original.get("domain") or c.original.get("website"))
+    if domain:
+        yield domain, "stored domain"
+
+
 def search_templates(c):
     """Build discovery queries from the business details currently available."""
     country = c.job.country
     name, _, _, _ = forms((c.alias or c.job.company_name).split("|")[0], country)
     city = c.hint("city")
     location = city or COUNTRY_NAMES.get(country, country)
-    yield f'"{name}" {location}', "exact business name"
-    yield f'"{name}" {location} contact', "business contact"
-    yield f'"{name}" {location} phone email', "business phone and email"
+    phrase = f'"{name}"' if len(name.split()) < 6 else name
+    yield f"{phrase} {location}", "exact business name" if phrase != name else "business keywords"
+    yield f"{phrase} {location} contact", "business contact"
+    yield f"{phrase} {location} phone email", "business phone and email"
     yield f"{name} site:linkedin.com", "LinkedIn discovery"
-    yield f'"{name}" {location} licence', "business licence"
+    yield f"{phrase} {location} licence", "business licence"
     industry = c.hint("industry")
     if industry:
         address = str(c.hint("address") or "").replace('"', "")[:80]
@@ -100,9 +141,10 @@ def search_templates(c):
     if local_name:
         local_location = transliterate_en_to_ar(city) if city else None
         yield f"{local_name} {local_location or MARKETS.get(country, (location, ''))[0]}", "Arabic variant"
-    guesses = domains(name, country)
-    if guesses and set(c.remaining()) & {"website", "domain"}:
-        yield f'"{guesses[0]}" {location}', "domain guess"
+    if c.generated < c.max_domains and set(c.remaining()) & {"website", "domain"}:
+        guesses = domains(name, country)
+        if guesses:
+            yield f'"{guesses[0]}" {location}', "domain guess"
 
 
 def domains(name, country):

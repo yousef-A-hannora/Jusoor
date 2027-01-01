@@ -296,9 +296,9 @@ class FacebookLookupTool:
         page = self.fetcher.fetch(url, check_robots=True)
         if resolve(page.final_url).registered_domain != "facebook.com":
             return "", "invalid_social_redirect"
-        if page.blocked or not page.text:
+        if page.failure_reason:
             self.breaker.record_failure()
-            return "", page.error or "login_wall_or_blocked"
+            return "", page.failure_reason
         self.breaker.record_success()
         header = [
             v

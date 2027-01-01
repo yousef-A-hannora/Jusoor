@@ -55,6 +55,8 @@ class PostgresWriter:
         if policy and policy.get("identity_status") != "verified":
             return
         if policy:
+            if "description_needs_review" in policy.get("blocking_reasons", []):
+                filled.pop("description", None)
             approved = set(policy["verified_contact_ids"])
             for key in ("phone", "email"):
                 if not any(i["id"] in approved and i["field"] == key for i in result.evidence_store):
