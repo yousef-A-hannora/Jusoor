@@ -15,7 +15,7 @@ FAKES = {
     "git": "echo abc",
     "crontab": "echo line",
     "rclone": 'echo "$*" >> "$CALLS"; case "$1" in listremotes) printf "%s\\n" $REMOTES;; esac; '
-              '[ -n "${BROKEN:-}" ] && case "$*" in *"$BROKEN"*) exit 1;; esac; exit 0',
+              '[ -n "$BROKEN" ] && case "$*" in *"$BROKEN"*) exit 1;; esac; exit 0',
 }
 
 
@@ -33,7 +33,7 @@ def run(tmp_path):
     def go(**env):
         calls.write_text("")
         done = subprocess.run(["bash", str(script)], capture_output=True, text=True, env={
-            **os.environ, "PATH": f"{tools}:{os.environ['PATH']}", "CALLS": str(calls), "LOCAL_DIR": str(tmp_path / "local"),
+            **os.environ, "PATH": os.pathsep.join([str(tools), *os.get_exec_path()]), "BROKEN": "", "CALLS": str(calls), "LOCAL_DIR": str(tmp_path / "local"),
             "PROJECT_DIR": str(project), "REMOTES": "oracle: jusoor-backup: jusoor-gdrive:", **env})
         return done, calls.read_text(), list((tmp_path / "local").glob("20*"))
     return go
