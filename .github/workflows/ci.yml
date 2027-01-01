@@ -53,6 +53,7 @@ jobs:
           bash -n deploy/server/backup.sh
           bash -n deploy/server/restore.sh
           POSTGRES_PASSWORD=x SEARXNG_SECRET=x docker compose -f deploy/docker-compose.yml config --quiet
+          docker compose config --quiet
 
       # These tests wipe the test database, so they run one after the other.
       - run: python -m tests.test_env_example

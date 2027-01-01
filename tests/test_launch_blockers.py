@@ -67,6 +67,8 @@ check(plans.get_plan_status(conn, old)["lead_limit"] == 20000, "a person can giv
 
 print("\n-- 2. no way around the plan")
 check(client.post("/leads/match", json={}, headers=headers).status_code in (404, 405), "/leads/match is gone")
+check(client.get("/metrics").status_code == 200, "Prometheus reads /metrics inside Docker")
+check(client.get("/metrics", headers={"X-Forwarded-For": "203.0.113.9"}).status_code == 404, "from the internet (through Caddy) it is not there")
 
 print("\n-- 3. leads the client got still count after a cancel")
 user, headers = account("cancel@a.co")

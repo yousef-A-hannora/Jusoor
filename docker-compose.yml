@@ -168,11 +168,9 @@ services:
   signal-collector:                                # 24/7 buying signals (tenders, jobs, expansions, news)
     <<: *service
     profiles: [collect]
-    restart: unless-stopped
-    environment:
-      SEARXNG_SECRET: ${SEARXNG_SECRET:-only-reachable-inside-docker}
-    volumes: ["./agents/collector/deploy/searxng:/etc/searxng"]
-    mem_limit: 300m
+    command: ["agents.signal_collector.service"]
+
+  # ---- monitoring, off by default: docker compose --profile monitoring up -d ----
   metrics-exporter:
     <<: *service
     profiles: [monitoring]
@@ -212,7 +210,6 @@ services:
     volumes:
       - grafanadata:/var/lib/grafana
       - ./deploy/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
-    command: ["agents.signal_collector.service"]
 
 configs:
   restore:
@@ -235,5 +232,5 @@ configs:
 
 volumes:
   pgdata:
-  promdata: 
+  promdata:
   grafanadata:
