@@ -14,10 +14,13 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
+from api.admin import route as admin_route
 from api.demo import route as demo_route
 from api.odoo import route as odoo_route
 from api.routes import route
 from api.tickets import route as tickets_route
+from shared import admin as admin_module, agent_manager
+from shared.db.setup import connect
 
 load_dotenv()
 
@@ -26,10 +29,10 @@ logger = logging.getLogger("jusoor.api")
 _DEFAULT_WORKER_MODULES = (
     "workflow.ticket_worker",
     "agents.scorer.service",
-    "agents.signal_collector.service",
 )
 _ALLOWED_WORKER_MODULES = frozenset({
     *_DEFAULT_WORKER_MODULES,
+    "agents.signal_collector.service",
     "agents.enricher.service",
     "agents.embedder.service",
 })
@@ -78,6 +81,16 @@ async def lifespan(app: FastAPI):
     restarts: dict[str, int] = {}
     supervisor: asyncio.Task | None = None
 
+    if (os.environ.get("JUSOOR_PG_DSN") or "").strip():
+        try:
+            def _bootstrap_admin() -> None:
+                with connect() as conn:
+                    admin_module.seed_admin(conn)
+
+            await asyncio.to_thread(_bootstrap_admin)
+        except Exception as exc:
+            logger.warning("Admin schema/seed bootstrap skipped: %s", exc)
+
     if _should_auto_start_workers():
         modules = _worker_modules()
         for mod in modules:
@@ -112,9 +125,13 @@ async def lifespan(app: FastAPI):
         if procs:
             supervisor = asyncio.create_task(_supervise())
 
+    if agent_manager.spawner_enabled():
+        await agent_manager.manager.start()
+
     try:
         yield
     finally:
+        await agent_manager.manager.stop()
         if supervisor is not None:
             supervisor.cancel()
             with suppress(asyncio.CancelledError):
@@ -126,6 +143,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Jusoor", lifespan=lifespan)
 app.include_router(route)
 app.include_router(tickets_route)
+app.include_router(admin_route)
 app.include_router(odoo_route)
 app.include_router(demo_route)
 app.mount("/", StaticFiles(directory=Path(__file__).resolve().parents[1] / "web", html=True), name="web")

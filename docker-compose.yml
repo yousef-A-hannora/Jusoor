@@ -85,11 +85,35 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
 
-  # ------------------------------------------------------------------ the client's side
-  web:                                             # website and API
+  # ------------------------------------------------------------------ the client's side + admin control panel
+  folders:                                         # gives the writable folders to the services' user, then stops
+    image: jusoor/app:1
+    build: {context: ., dockerfile: deploy/Dockerfile, target: app}
+    restart: "no"
+    user: "0"
+    network_mode: none
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_READ_SEARCH]
+    volumes: ["./agents/collector/data:/srv/data/collector", "./data/enricher:/srv/data/enricher"]
+    entrypoint: ["chown", "app:app", "/srv/data/collector", "/srv/data/enricher"]
+
+  web:                                             # website, admin dashboard, API, and dynamic 24/7 agent spawner
     <<: *service
+    depends_on:
+      setup: {condition: service_completed_successfully}
+      folders: {condition: service_completed_successfully}
     command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
-    environment: {<<: *env, JUSOOR_AUTO_WORKERS: "0"}   # the workers are the services below
+    environment: {<<: *env, JUSOOR_AUTO_WORKERS: "0", JUSOOR_AGENT_SPAWNER: "${JUSOOR_AGENT_SPAWNER:-1}"}
+    shm_size: 256m
+    volumes:
+      - ./agents:/srv/jusoor/agents:ro
+      - ./api:/srv/jusoor/api:ro
+      - ./integrations:/srv/jusoor/integrations:ro
+      - ./shared:/srv/jusoor/shared:ro
+      - ./web:/srv/jusoor/web:ro
+      - ./workflow:/srv/jusoor/workflow:ro
+      - ./agents/collector/data:/srv/data/collector
+      - ./data/enricher:/srv/data/enricher
     ports: ["127.0.0.1:${DEV_WEB_PORT:-8000}:8000"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health/live', timeout=3)"]
@@ -113,19 +137,16 @@ services:
     <<: *service
     command: ["integrations.odoo.service"]
 
-  # ------------------------------------------------------------------ 24/7, only with --profile collect
-  folders:                                         # gives the writable folders to the services' user, then stops
-    image: jusoor/crawler:1
-    build: {context: ., dockerfile: deploy/Dockerfile, target: crawler}
-    profiles: [collect]
-    user: "0"
-    network_mode: none
-    cap_drop: [ALL]
-    cap_add: [CHOWN, DAC_READ_SEARCH]
-    volumes: ["./agents/collector/data:/srv/data/collector", "./data/enricher:/srv/data/enricher"]
-    entrypoint: ["chown", "-R", "app:app", "/srv/data/collector", "/srv/data/enricher"]
+  searxng:                                         # private web search of the collector, enricher and signal collector
+    image: searxng/searxng:latest
+    restart: unless-stopped
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-only-reachable-inside-docker}
+    volumes: ["./agents/collector/deploy/searxng:/etc/searxng"]
+    mem_limit: 300m
 
-  collector:                                       # finds companies
+  # ------------------------------------------------------------------ optional dedicated 24/7 crawler containers (--profile collect)
+  collector:                                       # finds companies (browser-enabled dedicated container)
     <<: *crawler
     depends_on: &after_folders
       setup: {condition: service_completed_successfully}
@@ -133,7 +154,7 @@ services:
     working_dir: /srv/jusoor/agents/collector
     environment:
       <<: *env
-      PYTHONPATH: /srv/jusoor/agents/collector
+      PYTHONPATH: /srv/jusoor/agents/collector:/srv/jusoor
     command: ["harness.collector", "run", "--minutes", "1440"]
 
   enricher:                                        # completes them; its first records wait for a person's approval
@@ -141,14 +162,10 @@ services:
     depends_on: *after_folders
     command: ["agents.enricher.service"]
 
-  searxng:                                         # private web search of the collector and the enricher
-    image: searxng/searxng:latest
+  signal-collector:                                # 24/7 buying signals (tenders, jobs, expansions, news)
+    <<: *service
     profiles: [collect]
-    restart: unless-stopped
-    environment:
-      SEARXNG_SECRET: ${SEARXNG_SECRET:-only-reachable-inside-docker}
-    volumes: ["./agents/collector/deploy/searxng:/etc/searxng"]
-    mem_limit: 300m
+    command: ["agents.signal_collector.service"]
 
 configs:
   restore:

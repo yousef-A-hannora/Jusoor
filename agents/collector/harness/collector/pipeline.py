@@ -160,23 +160,37 @@ def held_sources():
 
 
 def process(conn, limit=2000, held=None):
-    """Process up to `limit` staged records (not the held ones). Returns counts by result."""
+    """Process up to `limit` staged records (not the held ones). Safe across multiple collector instances via SKIP LOCKED."""
     counts = {}
-    held = held_sources() if held is None else held
-    rows = conn.execute("SELECT * FROM staging.records WHERE processed_at IS NULL AND NOT (source = ANY(%s)) "
-                        "ORDER BY record_id LIMIT %s", (list(held), limit)).fetchall()
-    for row in rows:
-        if isinstance(row["record"], str):
-            row["record"] = json.loads(row["record"])
+    held = list(held_sources() if held is None else held)
+    for _ in range(limit):
+        record_id = None
         try:
             with conn.transaction():
+                row = conn.execute(
+                    """SELECT * FROM staging.records
+                       WHERE processed_at IS NULL AND NOT (source = ANY(%s))
+                       ORDER BY record_id LIMIT 1 FOR UPDATE SKIP LOCKED""",
+                    (held,),
+                ).fetchone()
+                if row is None:
+                    break
+                record_id = row["record_id"]
+                if isinstance(row["record"], str):
+                    row["record"] = json.loads(row["record"])
                 result = process_one(conn, row)
-                conn.execute("UPDATE staging.records SET processed_at = now(), result = %s WHERE record_id = %s",
-                             (result, row["record_id"]))
+                conn.execute(
+                    "UPDATE staging.records SET processed_at = now(), result = %s WHERE record_id = %s",
+                    (result, record_id),
+                )
         except Exception as error:                      # one bad record must not stop the pipeline
+            if record_id is None:
+                raise
             result = "error"
-            conn.execute("UPDATE staging.records SET processed_at = now(), result = %s WHERE record_id = %s",
-                         ("error: " + str(error)[:300], row["record_id"]))
+            conn.execute(
+                "UPDATE staging.records SET processed_at = now(), result = %s WHERE record_id = %s",
+                ("error: " + str(error)[:300], record_id),
+            )
         counts[result] = counts.get(result, 0) + 1
     return counts
 

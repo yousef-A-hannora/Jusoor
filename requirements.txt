@@ -1,6 +1,6 @@
 pydantic
 pydantic-settings
-scrapling[fetchers]
+scrapling[fetchers,ai]
 python-dotenv
 openai
 fastapi
@@ -10,3 +10,5 @@ psycopg[binary]
 pyyaml
 requests
 cryptography
+psutil
+mcp

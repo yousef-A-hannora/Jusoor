@@ -19,6 +19,12 @@ from shared.db.setup import connect
 logger = logging.getLogger("jusoor.service")
 IDLE = 1.0            # seconds between two looks at an empty queue
 HEARTBEAT = 180.0     # well inside the 10 minute lease
+_MANAGED_247_NAMES = {
+    "enricher": "enricher",
+    "signal-collector": "signal_collector",
+    "signal_collector": "signal_collector",
+    "embedder": "embedder",
+}
 
 
 class Later(Exception):
@@ -40,6 +46,11 @@ class Service:
         self.slots = slots
         self.dsn = dsn
         self.worker = "-".join([name, socket.gethostname()[:20], str(os.getpid()), uuid.uuid4().hex[:6]])
+        self.agent_role = _MANAGED_247_NAMES.get(name)
+        self.host = socket.gethostname()[:60]
+        self.pid = os.getpid()
+        self.managed = os.environ.get("JUSOOR_MANAGED_WORKER") == "1"
+        self.active_allowed = True
         self.conn = connect(dsn)
         self.lock = asyncio.Lock()
         self.stop = asyncio.Event()
@@ -105,8 +116,38 @@ class Service:
                     self.on_failed[job["kind"]](conn, job, job["error"])
         mq.purge(conn)
 
+    def _sync_control(self, conn):
+        if not self.agent_role:
+            return
+        from shared import admin
+
+        admin.record_heartbeat(
+            conn,
+            self.worker,
+            self.agent_role,
+            host=self.host,
+            pid=self.pid,
+            managed=self.managed,
+            state="running" if self.active_allowed else "paused",
+        )
+        allowed = admin.instance_should_work(conn, self.worker, self.agent_role)
+        if allowed != self.active_allowed:
+            self.active_allowed = allowed
+            admin.record_heartbeat(
+                conn,
+                self.worker,
+                self.agent_role,
+                host=self.host,
+                pid=self.pid,
+                managed=self.managed,
+                state="running" if allowed else "paused",
+            )
+
     async def _slot(self):
         while not self.stop.is_set():
+            if self.agent_role and not self.active_allowed:
+                await asyncio.sleep(2.0)
+                continue
             try:
                 busy = await self.run_one()
             except Exception as error:                # the database is away: the service waits for it
@@ -117,10 +158,16 @@ class Service:
                 await asyncio.sleep(IDLE)
 
     async def _housekeeping(self):
-        tasks = [[seconds, fn, 0.0] for seconds, fn in [(60, self._reap), *self.every]]
+        base = [(60, self._reap)]
+        if self.agent_role:
+            base.insert(0, (5, self._sync_control))
+        tasks = [[seconds, fn, 0.0] for seconds, fn in [*base, *self.every]]
         while not self.stop.is_set():
             for task in tasks:
                 if time.monotonic() >= task[2]:
+                    if self.agent_role and not self.active_allowed and task[1] not in (self._sync_control, self._reap):
+                        task[2] = time.monotonic() + min(task[0], 5.0)
+                        continue
                     try:
                         await self.db(task[1])
                     except Exception as error:
@@ -137,7 +184,15 @@ class Service:
             except NotImplementedError:               # Windows: Ctrl+C raises KeyboardInterrupt, the lease covers it
                 pass
         logger.info("%s started, %d at a time", self.worker, self.slots)
-        await asyncio.gather(self._housekeeping(), *(self._slot() for _ in range(self.slots)))
+        try:
+            await asyncio.gather(self._housekeeping(), *(self._slot() for _ in range(self.slots)))
+        finally:
+            if self.agent_role:
+                try:
+                    from shared import admin
+                    await self.db(admin.remove_heartbeat, self.worker)
+                except Exception:
+                    pass
 
     async def drain(self):
         """Work until the queue is empty (tests and one-off runs)."""

@@ -3,14 +3,15 @@
 ## Data rules
 1. Company data, plus the company's decision makers. Nothing about anyone else.
    Company: name, website, generic emails (info@, sales@ ...), company phone on a public listing.
-   Decision makers: owners, founders, executives, directors, department heads, and procurement staff.
-   - Only: full name, job title, work email on the company's domain, the phone the company publishes for them,
-     a public profile link the company publishes.
-   - Only from a page where the company itself names the person, and always with that page's `source_url`.
-   - Never: other employees, personal or free-mail addresses, guessed emails, home addresses, private details.
-     Never fetch LinkedIn or other people's profiles; the link is stored, not opened.
-   - They are stored only in `core.decision_makers`, by `harness/collector/people.py`. Never put a person in a company
-     field, a crawl rule (`save_rules`) or a description.
+   Decision makers (for any company or factory): owners, founders, executives, directors, plant/factory managers,
+   department heads, and procurement staff.
+   - Allowed fields: full name, job title, business/work email, published business phone, and public profile links.
+   - Collect from any legitimate public source where the person is linked to the company or factory (the company's
+     own website, industrial/B2B directories, chambers of commerce, trade registries, exhibitions, press/news pages,
+     and public web listings permitted by robots.txt), always recording that page's `source_url`.
+   - Never: non-decision-maker employees, guessed/fabricated emails, home addresses, or private non-business details.
+   - Store decision makers in `core.decision_makers` (linked to the company/factory with provenance), rather than
+     mixing them into generic company identity fields.
    - A person who asks to be removed: `python -m harness.collector forget-person` deletes them and blocks them for good.
 2. News: headline + teaser (max 500 chars) + link only. Never the full article.
 3. Every record keeps provenance: `_source`, `_url`, `_snapshot`, `_fetched_via`, `_collected_at`.

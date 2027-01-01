@@ -12,7 +12,7 @@ import time
 import psutil
 
 from harness import config, sources, storage
-from harness.collector import db, discovery, frontier, pipeline
+from harness.collector import control, db, discovery, frontier, pipeline
 from harness.collector.worker import Worker
 from harness.scrapling_mcp import ScraplingClient
 
@@ -87,6 +87,8 @@ class Supervisor:
         self.specs = sources.load_sources()
         self.conn = db.connect(dsn)
         self.timeline = []
+        self.worker_id = control.make_worker_id("collector")
+        self.managed = os.environ.get("JUSOOR_MANAGED_WORKER") == "1"
 
     async def _hold_client(self, ready, close):
         """Owns one Scrapling MCP client from start to end in its own task: the MCP stdio context must be entered
@@ -206,6 +208,16 @@ class Supervisor:
 
     async def adjust(self):
         await self.remove_dead()
+        allowed = await asyncio.to_thread(control.should_work, self.conn, self.worker_id)
+        await asyncio.to_thread(
+            control.heartbeat, self.conn, self.worker_id, "running" if allowed else "paused", self.managed
+        )
+        if not allowed:
+            while self.browser:
+                await self.stop_one(True)
+            while self.http:
+                await self.stop_one(False)
+            return
         ready_http = await asyncio.to_thread(frontier.ready_count, self.conn, False)
         ready_browser = await asyncio.to_thread(frontier.ready_count, self.conn, True)
         avail, load = memory_mb(), load_avg()
@@ -315,6 +327,7 @@ class Supervisor:
                 self.stats["discovery"] = passes[-1] if len(passes) == 1 else passes   # every pass, not only the last
                 dconn.close()
             await self.run_pipeline()
+            await asyncio.to_thread(control.remove_heartbeat, self.conn, self.worker_id)
         self.stats["max_http_workers"] = max([s["http"] for s in self.timeline] or [0])
         self.stats["max_browser_workers"] = max([s["browser"] for s in self.timeline] or [0])
         self.stats["min_free_mb"] = min([s["free_mb"] for s in self.timeline] or [0])

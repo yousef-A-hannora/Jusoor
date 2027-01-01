@@ -20,7 +20,7 @@ from itertools import zip_longest
 import yaml
 
 from harness import config, ingest, sources
-from harness.collector import frontier
+from harness.collector import control, frontier
 from harness.runner import expand_urls
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -285,10 +285,14 @@ def seed_rule_sources(conn, operator_busy=None):
     """Directories with written rules (contract: company, kind: web). Approved: full; not approved: trial pages.
     While the operator (Devin) works, a trial source not yet in crawl.sites waits: Devin may be running its trial
     itself, and one site must not get two crawlers at once."""
+    ctrl = control.get(conn)
+    focus_country = ctrl["target_country"] if ctrl["mode"] == "country_enrichment" else None
     busy = operator_running() if operator_busy is None else operator_busy
     count = 0
     for source_id, spec in sources.load_sources().items():
         if spec.get("kind") != "web" or spec.get("contract") != "company" or not spec.get("extract"):
+            continue
+        if focus_country and spec.get("country") and spec.get("country") != focus_country:
             continue
         targets = expand_urls(spec)
         if not targets:
@@ -327,16 +331,29 @@ def old_queries(conn, limit=500):
 
 
 def query_stream(conn, done):
-    """Base queries, then the keyword dictionary, then old queries again. Skips what already ran."""
+    """Base queries, then the keyword dictionary, then old queries again. Skips what already ran.
+    Honors admin focus mode (country_enrichment / category_enrichment) when set in work.agent_control."""
+    ctrl = control.get(conn)
+    focus_country = ctrl["target_country"] if ctrl["mode"] == "country_enrichment" else None
+    focus_category = ctrl["target_category"] if ctrl["mode"] == "category_enrichment" else None
+
+    def matches(q):
+        if focus_country and q.get("country") != focus_country:
+            return False
+        if focus_category and q.get("category") != focus_category:
+            return False
+        return True
+
     cfg = load_categories()
     for q in build_queries(cfg["categories"], cfg["countries"]):
-        if q["query"] not in done:
+        if q["query"] not in done and matches(q):
             yield dict(q, tier="base")
     for q in keyword_queries(load_keywords()):
-        if q["query"] not in done:
+        if q["query"] not in done and matches(q):
             yield dict(q, tier="keywords")
     for q in old_queries(conn):           # up to 500 per pass; the next pass takes the next oldest
-        yield dict(q, tier="again")
+        if matches(q):
+            yield dict(q, tier="again")
 
 
 def search_pass(conn, max_queries, deadline=None, log=print, search=None, pause=None):
@@ -386,6 +403,12 @@ def search_pass(conn, max_queries, deadline=None, log=print, search=None, pause=
 
 def run(conn, max_queries=20, cc_limit=200, deadline=None, log=print):
     """One discovery pass. Returns counts. deadline: time.time() value to stop at."""
+    ctrl = control.get(conn, use_cache=False)
+    if not ctrl["enabled"]:
+        return {"paused": True, "rule_list_pages": 0, "searxng_new": 0, "commoncrawl_new": 0}
+    focus_country = ctrl["target_country"] if ctrl["mode"] == "country_enrichment" else None
+    focus_category = ctrl["target_category"] if ctrl["mode"] == "category_enrichment" else None
+
     summary = {"rule_list_pages": seed_rule_sources(conn), "searxng": "not reachable", "searxng_new": 0,
                "commoncrawl_new": 0}
     if searxng_up():
@@ -393,20 +416,24 @@ def run(conn, max_queries=20, cc_limit=200, deadline=None, log=print):
         summary.update(search_pass(conn, max_queries, deadline, log))
     else:
         log("discovery: SearXNG not reachable at " + SEARXNG_URL + " (start deploy/docker-compose.yml); skipped")
+    if focus_category:
+        return summary                    # Common Crawl domain scan is broad; skip it during targeted category mode
     try:
         api = latest_cc_index()
     except Exception as error:
         api = None
         summary["commoncrawl"] = "index list not reachable: " + str(error)[:120]
     if api:
-        for pattern in ("*.com.eg", "*.com.sa", "*.ae", "*.com.kw"):
+        cc_by_country = {"EG": ("*.com.eg",), "SA": ("*.com.sa",), "AE": ("*.ae",), "KW": ("*.com.kw",)}
+        patterns = cc_by_country.get(focus_country, ("*.com.eg", "*.com.sa", "*.ae", "*.com.kw"))
+        for pattern in patterns:
             if deadline and time.time() > deadline:
                 break
             query = pattern + " contact"
             if query_done(conn, "commoncrawl", query):
                 continue
             urls = commoncrawl(pattern, cc_limit, ".*(contact|about).*", api)
-            log_query(conn, "commoncrawl", query, None, None, len(urls or []), None if urls is not None else "no answer")
-            summary["commoncrawl_new"] += add_candidates(conn, urls or [], "commoncrawl")
+            log_query(conn, "commoncrawl", query, focus_country, None, len(urls or []), None if urls is not None else "no answer")
+            summary["commoncrawl_new"] += add_candidates(conn, urls or [], "commoncrawl", country=focus_country)
             time.sleep(SEARCH_PAUSE)
     return summary
