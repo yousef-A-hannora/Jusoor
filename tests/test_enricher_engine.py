@@ -18,8 +18,8 @@ os.environ.pop("JUSOOR_ENRICHER_APPROVED", None)
 os.environ["OUTPUT_DIR"] = tempfile.mkdtemp(prefix="jusoor_engine_test_")
 
 from agents.enricher import service as enricher_service  # noqa: E402
-from agents.enricher.tools.fetcher import FetchedPage, PoliteFetcher  # noqa: E402
-from agents.enricher.tools.search import SearchHit, SearchResponse, SearxngSearchTool  # noqa: E402
+from agents.enricher.integrations.fetcher import FetchedPage, PoliteFetcher  # noqa: E402
+from agents.enricher.integrations.search import SearchHit, SearchResponse, SearxngSearchTool  # noqa: E402
 from harness.collector import frontier, pipeline  # noqa: E402
 from shared import mq, search_health  # noqa: E402
 from shared.db.setup import connect, setup  # noqa: E402

@@ -105,7 +105,7 @@ server = http.server.HTTPServer(("127.0.0.1", 0), Inside)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 inside = f"http://127.0.0.1:{server.server_port}"
 
-from agents.enricher.tools.fetcher import PoliteFetcher  # noqa: E402
+from agents.enricher.integrations.fetcher import PoliteFetcher  # noqa: E402
 page = PoliteFetcher(site_delay_seconds=0).fetch(inside + "/enricher")
 check(not page.text and not page.html, "the enricher gets nothing")
 

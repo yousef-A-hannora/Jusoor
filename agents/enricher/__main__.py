@@ -1,4 +1,4 @@
-"""CLI entrypoint for Agent 4 (Enricher): eval-snapshot | eval | init | seed | run-once | run | stats."""
+"""CLI entrypoint for Agent 4 (Enricher)."""
 
 import argparse
 import json
@@ -7,75 +7,9 @@ from functools import partial
 from pathlib import Path
 
 from agents.enricher.config import get_enricher_settings
-from agents.enricher.eval import llm_judge_description, render_markdown_report, run_eval, snapshot_gold_duckdb
-from agents.enricher.extractor import LLMFieldExtractor
-from agents.enricher.identity import llm_judge_candidate
-from agents.enricher.pipeline import EnrichmentPipeline
-from agents.enricher.queue import PostgresJobQueue, init_schema, seed_jobs
-from agents.enricher.tools.fetcher import PoliteFetcher
-from agents.enricher.tools.search import SearxngSearchTool, SqliteQueryCache
-from agents.enricher.tools.social import FacebookLookupTool
-from agents.enricher.tools.writer import DryRunWriter, PostgresWriter
-from agents.enricher.worker import EnrichmentWorker
-
-
-def build_pipeline(*, dry_run: bool = False, adaptive: bool | None = None) -> EnrichmentPipeline:
-    cfg = get_enricher_settings()
-    cache = SqliteQueryCache(Path(cfg.output_dir) / "query_cache.sqlite")
-    search_tool = SearxngSearchTool(
-        base_url=cfg.jusoor_searxng_url,
-        pause_seconds=cfg.search_pause_seconds,
-        timeout=cfg.request_timeout,
-        cache=cache,
-    )
-    fetcher = PoliteFetcher(
-        user_agent=cfg.user_agent,
-        timeout=cfg.request_timeout,
-        site_delay_seconds=cfg.site_delay_seconds,
-        max_bytes=cfg.max_response_bytes,
-    )
-    api_key, base_url, model = cfg.llm_credentials()
-    extractor = LLMFieldExtractor(api_key=api_key, base_url=base_url, model=model)
-    extractor.session.cache_path = Path(cfg.output_dir) / "evidence.sqlite"
-    extractor.session.cache_ttl = cfg.enricher_cache_ttl_seconds
-    judge_fn = (
-        (
-            lambda name, country, city, cands, known=None: llm_judge_candidate(
-                name,
-                country,
-                city,
-                cands,
-                session=extractor.session,
-                known_hints=known,
-            )
-        )
-        if api_key
-        else None
-    )
-    social_tool = FacebookLookupTool(
-        search_tool=search_tool,
-        fetcher=fetcher,
-        enabled=cfg.social_enabled,
-        circuit_threshold=cfg.social_circuit_threshold,
-        cooldown_seconds=cfg.social_cooldown_seconds,
-        use_stealthy=cfg.use_stealthy_social,
-        judge_fn=judge_fn,
-    )
-    writer = DryRunWriter() if (dry_run or not cfg.jusoor_pg_dsn) else PostgresWriter(cfg.jusoor_pg_dsn)
-    pipeline_type = EnrichmentPipeline
-    use_adaptive = cfg.enricher_adaptive if adaptive is None else adaptive
-    if use_adaptive:
-        from agents.enricher.adaptive import AdaptivePipeline
-        pipeline_type = AdaptivePipeline
-    return pipeline_type(
-        search_tool=search_tool,
-        fetcher=fetcher,
-        social_tool=social_tool,
-        extractor=extractor,
-        writer=writer,
-        max_pages_per_site=cfg.max_pages_per_site,
-        max_queries_per_lead=cfg.max_queries_per_lead,
-    )
+from agents.enricher.factory import build_pipeline
+from agents.enricher.runtime.queue import PostgresJobQueue, init_schema, seed_jobs
+from agents.enricher.runtime.worker import EnrichmentWorker
 
 
 def main() -> None:
@@ -84,6 +18,11 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(prog="python -m agents.enricher")
     sub = parser.add_subparsers(dest="cmd", required=True)
+
+    smoke = sub.add_parser("smoke", help="Run three masked Gold companies through live discovery (dry run)")
+    smoke.add_argument("--snapshot", type=Path, default=Path(cfg.output_dir) / "gold_100.json")
+    smoke.add_argument("--out-dir", type=Path, default=Path(cfg.output_dir) / "smoke")
+    smoke.add_argument("--replay", type=Path, help="Offline replay from a previous Gold benchmark directory")
 
     p_snap = sub.add_parser("eval-snapshot", help="Freeze a stratified Gold sample from DuckDB")
     p_snap.add_argument("--duckdb", default=cfg.leads_db_path)
@@ -116,10 +55,25 @@ def main() -> None:
         # This older worker writes to core.companies itself: no trial, no approval, no quality check, no vector.
         raise SystemExit("Use the project's service: python -m agents.enricher.service (same engine, shared queue, a person approves).")
 
-    if args.cmd == "eval-snapshot":
+    if args.cmd == "smoke":
+        from agents.enricher.evaluation.smoke import run_smoke
+
+        if not args.snapshot.is_file():
+            parser.error("Missing Gold snapshot. Run python -m agents.enricher eval-snapshot first.")
+        try:
+            ok = run_smoke(args.snapshot, args.out_dir, replay=args.replay)
+        except ValueError as exc:
+            parser.error(str(exc))
+        if not ok:
+            raise SystemExit(1)
+    elif args.cmd == "eval-snapshot":
+        from agents.enricher.evaluation.scoring import snapshot_gold_duckdb
+
         sample = snapshot_gold_duckdb(args.duckdb, size=args.size, seed=args.seed, out_path=args.out)
         print(f"Saved {len(sample)} stratified Gold companies to {args.out}")
     elif args.cmd == "eval":
+        from agents.enricher.evaluation.scoring import llm_judge_description, render_markdown_report, run_eval
+
         pipeline = build_pipeline(dry_run=True)
         api_key, base_url, model = cfg.llm_credentials()
         judge = partial(llm_judge_description, api_key=api_key, base_url=base_url, model=model)
@@ -147,7 +101,8 @@ def main() -> None:
         if not cfg.jusoor_pg_dsn:
             raise SystemExit("Set JUSOOR_PG_DSN in .env first.")
         worker = EnrichmentWorker(
-            PostgresJobQueue(cfg.jusoor_pg_dsn), build_pipeline(dry_run=False),
+            PostgresJobQueue(cfg.jusoor_pg_dsn, prioritize_silver=cfg.enricher_prioritize_silver),
+            build_pipeline(dry_run=False),
             concurrency=cfg.worker_concurrency, max_attempts=cfg.max_attempts,
         )
         done = worker.run_once(limit=args.limit)
@@ -156,7 +111,7 @@ def main() -> None:
         if not cfg.jusoor_pg_dsn:
             raise SystemExit("Set JUSOOR_PG_DSN in .env first.")
         worker = EnrichmentWorker(
-            PostgresJobQueue(cfg.jusoor_pg_dsn),
+            PostgresJobQueue(cfg.jusoor_pg_dsn, prioritize_silver=cfg.enricher_prioritize_silver),
             build_pipeline(dry_run=False),
             batch_size=args.batch_size,
             concurrency=cfg.worker_concurrency,

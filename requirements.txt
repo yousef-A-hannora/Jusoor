@@ -9,7 +9,10 @@ uvicorn
 duckdb
 psycopg[binary]
 pyyaml
-requests
+phonenumbers==9.0.46
+publicsuffix2==2.20191221
+idna>=3
+requests>=2.32
 cryptography
 psutil
 mcp

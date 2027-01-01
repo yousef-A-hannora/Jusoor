@@ -1,0 +1,39 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Jusoor | Gold 100</title>
+<style>
+*{box-sizing:border-box}body{background:#091324;color:#e8eefb;font:15px/1.5 system-ui;margin:auto;max-width:1240px;padding:3vw}
+h1{font-size:clamp(32px,4vw,52px);margin:.25em 0;letter-spacing:-.04em}h2{margin-top:2em}p,small{color:#abbdd7}b,summary{color:#66e3cf}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
+article,details{padding:18px;background:#10213a;border:1px solid #243956;border-radius:12px}strong{display:block;font-size:30px}table{width:100%;border-collapse:collapse}
+td,th{text-align:left;padding:9px;border-bottom:1px solid #233955}input,select{background:#162c47;color:white;padding:10px;border:1px solid #425775;border-radius:6px;margin:5px}
+i{display:block;height:7px;background:#61d8c3;border-radius:3px}i.alt{background:#93baff}summary{cursor:pointer}details{margin-top:8px}pre{white-space:pre-wrap;font:13px/1.5 monospace;overflow-wrap:anywhere}div{overflow:auto}label{color:#abc2de}em{color:#ffcc83;font-style:normal}
+</style>
+<b>JUSOOR &nbsp; / &nbsp; QUALITY REVIEW &nbsp; / &nbsp; GOLD 100</b>
+<h1>Company discovery</h1><p id=intro></p><section id=kpi></section>
+<h2>Four experiments</h2><p>A and B use the frozen evaluator. C and D use conservative reference grading. A and C share original predictions. B and D share revised predictions.</p><div id=matrix></div>
+<h2>Field precision and recall</h2><label>Evaluator <select id=ev><option>V1</option><option>V2</option></select></label><label>Field <select id=field><option>All</option></select></label><div id=fields></div>
+<h2>Country results</h2><div id=markets></div>
+<h2>Runtime and model usage</h2><p>Timings here use local replay. Live acquisition shared earlier responses and cannot establish a speedup. Model tokens represent logical demand including recorded calls. Missing usage is excluded.</p><div id=runtime></div>
+<h2>Company replay latency distribution</h2><div id=hist></div>
+<h2>Reference quality</h2><p id=warnings></p>
+<h2>Company and regression explorer</h2><input id=find placeholder="Company, ID or country"><select id=filter><option>All</option></select><span id=num></span>
+<p>Expand a company for source domains and actions. Raw contact details stay in the private benchmark directory.</p><main id=companies></main>
+<script>
+const d=__DATA__, $=id=>document.getElementById(id), esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'),pct=v=>v==null?'—':(v*100).toFixed(1)+'%',table=(heads,rows)=>'<table><tr>'+heads.map(h=>'<th>'+h+'</th>').join('')+'</tr>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</table>',bar=(v,b)=>pct(v)+'<i class="'+(b?'alt':'')+'" style="width:'+100*v+'%"></i>';
+$('intro').textContent='100 companies · AE, EG, KW, SA · Bronze-hard · '+d.stats.baseline.model_name+' · Cold shared search panel';
+$('kpi').innerHTML=d.matrix.map(x=>'<article><b>'+x.experiment+' / '+('AC'.includes(x.experiment)?'Original':'Revised')+'</b><strong>'+pct(x.f1)+'</strong>Micro F1<p>'+x.matched+' matches / '+x.predicted+' predictions</p></article>').join('');
+const heads=['Arm','Matches','Predicted','Scorable','Precision','Recall','F1'],row=x=>[x.experiment,x.matched,x.predicted,x.denominator,pct(x.precision),pct(x.recall),pct(x.f1)];
+$('matrix').innerHTML=table([...heads,'Web recall','Abstention'],d.matrix.map(x=>[...row(x),pct(x.web_recall),pct(x.abstention)]));
+function options(id,values){for(let v of new Set(values))$(id).add(new Option(v,v))}
+options('field',d.fields.map(x=>x.field));options('filter',d.companies.map(x=>x.classification));
+function draw(){
+let active=$('ev').value==='V1'?'AB':'CD',f=$('field').value;
+$('fields').innerHTML=table(['Field','Arm','Correct / Pred / Ref','Precision','Recall'],d.fields.filter(x=>active.includes(x.experiment)&&(f==='All'||f===x.field)).sort((x,y)=>x.field.localeCompare(y.field)).map(x=>[x.field,x.experiment,[x.matched,x.predicted,x.denominator].join(' / '),bar(x.precision,x.experiment===active[1]),bar(x.recall,x.experiment===active[1])]));
+$('markets').innerHTML=table(['Market',...heads],d.countries.filter(x=>active.includes(x.experiment)).map(x=>[x.country,...row(x)]))}
+$('field').onchange=$('ev').onchange=draw;draw();
+$('runtime').innerHTML=table(['Version','Median s','P95 s','Measured tokens','Calls measured','Cost'],Object.entries(d.stats).map(([k,s])=>[k,s.p50.toFixed(3),s.p95.toFixed(3),s.tokens??'—',(s.measured||0)+' / '+(s.calls||0),'Unavailable']));
+let bins=[0,.01,.1,1,5,10,20,Infinity];
+$('hist').innerHTML=table(['Seconds','Baseline','Revised'],bins.slice(1).map((end,j)=>[bins[j]+' – '+end,...[0,1].map(k=>bar(d.companies.filter(c=>c.latencies[k]>=bins[j]&&c.latencies[k]<end).length/d.companies.length,k))]));
+$('warnings').textContent=Object.entries(d.audit).map(([k,v])=>k.replaceAll('_',' ')+' × '+v).join(' · ')+' · Freshness unverified';
+function list(){let q=$('find').value.toLowerCase(),f=$('filter').value,items=d.companies.filter(c=>(c.company+c.company_id+c.country).toLowerCase().includes(q)&&(f==='All'||c.classification===f));
+$('num').textContent=items.length+' companies';$('companies').innerHTML=items.map(c=>'<details><summary>'+esc(c.company)+' · '+c.country+' · '+c.company_id+' · '+c.classification+'</summary><p>Matches A/B/C/D '+[c.A,c.B,c.C,c.D].join(' / ')+' · '+c.identity+' · Eligible tier '+c.eligible+'</p><section>'+[0,1].map(i=>'<article>'+['Original','Revised'][i]+'<pre>'+esc(JSON.stringify({evidence:c.evidence[i],actions:c.trace[i]},null,2))+'</pre></article>').join('')+'</section></details>').join('')}
+$('find').oninput=$('filter').onchange=list;list();
+</script></html>

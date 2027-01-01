@@ -18,7 +18,7 @@ import httpx2 as httpx  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from openai import OpenAI, RateLimitError  # noqa: E402
 
-from agents.enricher.llm import ProviderSession  # noqa: E402
+from agents.enricher.integrations.llm import ProviderSession  # noqa: E402
 from shared import llm, llm_gateway as gateway, tickets  # noqa: E402
 from shared.db.setup import connect, setup  # noqa: E402
 from shared.service import Later  # noqa: E402

@@ -1,0 +1,23 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jusoor recovery audit</title>
+<style>body{font:16px system-ui;margin:auto;padding:2rem;max-width:1120px;background:#0b1423;color:#edf3ff}section,details{background:#132138;padding:1rem;margin:1rem 0;border-radius:.65rem}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:.45rem;border-bottom:1px solid #35455e}meter{width:15vw}summary{cursor:pointer;color:#7be1d3}pre{white-space:pre-wrap;overflow-wrap:anywhere}input,select{background:#243653;color:white;padding:.6rem}article{overflow:auto}</style>
+<h1>Gold 100 website recovery audit</h1><p>55 reference websites · public health probes · blinded search comparisons</p>
+<section><h2>Recovery ceilings</h2><article id="ceilings"></article><p>These measures overlap. Use the company records for the ordered waterfall.</p></section>
+<section><h2>Reference health</h2><article id="health"></article></section>
+<section><h2>Search strategies</h2><label>Rank cutoff <select id="cutoff"><option>1</option><option>3</option><option>5</option><option>10</option><option selected>20</option></select></label><article id="strategies"></article></section>
+<section><h2>Diverse strategy by query budget</h2><article id="budget"></article></section>
+<section><h2>Engine attribution</h2><article id="engine"></article></section>
+<section><h2>Company evidence</h2><label>Company, domain or ID <input id="query"></label> <label>Filter <select id="mode"><option>All</option><option>Identity rejected</option><option>Fetch failed</option></select></label><main id="companies"></main></section>
+<script>
+const d=__DATA__, $=id=>document.getElementById(id), e=v=>String(v??"—").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
+const t=(head,rows)=>'<table><thead><tr>'+head.map(x=>'<th>'+e(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+const bars=n=>n+' / 55 <meter min="0" max="55" value="'+n+'"></meter>';
+$('ceilings').innerHTML=t(['Measure','Companies'],[['Accessible references',d.summary.accessible],['Identity-consistent references',d.summary.validated],['Original search retrieved',d.summary.original_retrieved],['Original retrieval and identity-consistent live site',d.summary.original_retrieved_validated],['Any measured deterministic query retrieved',d.summary.any_query_retrieved],['Sites nominated',d.summary.nominated],['Selected',d.summary.selected],['Fetched successfully',d.summary.fetched],['Correctly accepted',d.summary.accepted]].map(x=>[x[0],bars(x[1])]));
+$('health').innerHTML=t(['Classification','Count'],Object.entries(d.summary.health_counts));
+function draw(){let k=$('cutoff').value;for(let [id,rows] of [['strategies',d.strategies],['budget',d.budget]])$(id).innerHTML=t(['Strategy','Covered','Queries','Recall@'+k,'MRR','New vs original'],rows.map(x=>[x.strategy,x.available,x.queries,bars(x['hits_at_'+k]),x.mrr.toFixed(3),x.incremental_vs_original]));}
+$('cutoff').onchange=draw;draw();
+$('engine').innerHTML=t(['Engine','Queries with contribution','Reported errors','Attributed reference hits in aggregate top 20','Native latency'],d.engine.map(x=>[e(x.engine),x.query_contributions,x.reported_failures,x.aggregate_slot_hits_at_20,'Unavailable']));
+function show(){const q=$('query').value.toLowerCase(),m=$('mode').value;
+$('companies').innerHTML=d.companies.filter(c=>(c.name+' '+c.company_id+' '+c.reference).toLowerCase().includes(q)&&(m==='All'||(m==='Identity rejected'?d.identity:d.fetch).some(x=>x.company_id===c.company_id))).map(c=>'<details><summary>'+e(c.name+' · '+c.reference+' · '+c.health)+'</summary><pre>'+e(JSON.stringify({waterfall:c,health:d.health.find(x=>x.company_id===c.company_id),identity:d.identity.find(x=>x.company_id===c.company_id),fetch:d.fetch.find(x=>x.company_id===c.company_id)},null,2))+'</pre></details>').join('');}
+$('query').oninput=$('mode').onchange=show;show();
+</script></html>

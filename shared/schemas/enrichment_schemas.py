@@ -72,6 +72,19 @@ class EnrichmentResult(BaseModel):
     notes: list[str] = Field(default_factory=list)
     llm_usage: dict[str, int] = Field(default_factory=dict)
     action_trace: list[dict[str, Any]] = Field(default_factory=list)
+    verification: dict[str, Any] = Field(default_factory=dict)
+    evidence_store: list[dict[str, Any]] = Field(default_factory=list)
+    url_records: list[dict[str, Any]] = Field(default_factory=list)
+    provider_calls: list[dict[str, Any]] = Field(default_factory=list)
+    execution_status: str = "unknown"
+    stop_reason: str = "unknown"
+    outcome: str = "unknown"
+    qualification: dict[str, Any] = Field(default_factory=dict)
+    industry_prediction: dict[str, Any] = Field(default_factory=dict)
+    description_claims: list[dict[str, Any]] = Field(default_factory=list)
+    domain_lifecycle: list[dict[str, Any]] = Field(default_factory=list)
+    source_records: list[dict[str, Any]] = Field(default_factory=list)
+    stop_detail: dict[str, Any] = Field(default_factory=dict)
 
 
 class EvalItemScore(BaseModel):
