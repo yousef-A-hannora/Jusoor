@@ -167,6 +167,8 @@ Settings are read from the repository `.env` file (`agents/enricher/config.py`).
 | Variable | Default | Purpose |
 |---|---|---|
 | `JUSOOR_PG_DSN` | empty | PostgreSQL connection for the queue and writer. Without it, only dry-run commands work. |
+| `ENRICHER_DISABLE_WRITE_VERIFICATION` | `false` | When enabled, the PostgreSQL writer accepts extracted fields without the identity, contact, or description review gates and uses field completeness for tier promotion. Restart the worker after changing this setting. |
+| `ENRICHER_PRIORITIZE_SILVER` | `false` | When enabled, the worker claims ready Silver jobs before ready Bronze jobs, regardless of their queue priority. It keeps the existing order within each tier. Restart the worker after changing this setting. |
 | `LEADS_DB_PATH` | `data/jusoor_levels.duckdb` | DuckDB snapshot used by `eval-snapshot` and `enrich_sample` |
 | `JUSOOR_SEARXNG_URL` | `http://127.0.0.1:8888` | SearXNG endpoint |
 | `SEARCH_PAUSE_SECONDS` | `1.5` | Minimum gap between search queries |
@@ -268,6 +270,10 @@ Different sites can load concurrently. Within one process, same-domain page fetc
 2. **Record the source.** The writer inserts the first filled field's URL in `analytics.company_sources` with `source = 'agent4_enrichment'`. Repeated inserts for the same run and company are deduplicated.
 3. **Keep disagreements for review.** When a found value differs from an existing one, it goes to `enrich.conflicts` instead of the company row.
 
+For a Silver row, a missing description can also be saved without verified ownership when a fetched page matches the company name and city, has no identity conflict, and contains the candidate description verbatim after normalization. This path leaves the row Silver and only writes the description and its provenance.
+
+With `ENRICHER_DISABLE_WRITE_VERIFICATION=true`, the worker still extracts from sources and records provenance. PostgreSQL still fills only SQL `NULL` fields. The writer logs `verification_disabled=True` for these writes.
+
 `data_level` is recalculated in the same `UPDATE`, so a record moves between the `gold`, `silver` and `bronze` views as soon as the transaction commits.
 
 Keep the source DuckDB snapshot read-only for reproducible comparisons. Use PostgreSQL, a working copy, or the JSONL staging writer for enrichment output.
@@ -292,7 +298,7 @@ For offline replay, pass a previous Gold benchmark directory containing `query_c
 python -m agents.enricher smoke --replay data/enricher/live_mask10_1226/run2
 ```
 
-For deterministic checks with synthetic companies and no saved data or services, run `python -m pytest -q tests/test_enricher_smoke.py`.
+For deterministic checks with synthetic companies and no saved data or services, run `python -m pytest -q tests/evaluation/test_gold_workflow.py`.
 
 ### Gold snapshots
 
@@ -333,7 +339,7 @@ The Gold benchmark requires `SOVEREIGNEG_API_KEY` and `SOVEREIGNEG_MODEL=Soverei
 
 A verified Silver promotion requires a normalized phone or email match and a matching industry. Gold also requires a matching description. The same model grades industry and description for semantic equivalence after enrichment. This measures agreement with the snapshot. Alternative contacts may be valid. Field precision uses graded predictions as the denominator. Recall uses all masked values. Quality metrics use eligible Gold references. Cost totals cover all evaluated records.
 
-The cost estimate uses the [SovereignEG Qwen4-35B-A3B price list](https://sovereigneg.com/models/SovereignEG%2FQwen4-35B-A3B) recorded on 2026-12-24. Check the rates in `evaluation/gold_report.py` before future runs. Costs exclude infrastructure, allowances and any charges missing from provider usage. Enrichment includes the social candidate judge. Separate evaluation calls appear under grading.
+The cost estimate uses the [SovereignEG Qwen4-35B-A3B price list](https://sovereigneg.com/models/SovereignEG%2FQwen4-35B-A3B) recorded on 2026-12-24. Check the rates in `evaluation/gold/report.py` before future runs. Costs exclude infrastructure, allowances and any charges missing from provider usage. Enrichment includes the social candidate judge. Separate evaluation calls appear under grading.
 
 `eval` measures recovery on real Gold records by hiding fields and checking what comes back.
 
@@ -393,7 +399,7 @@ The enricher stores verified field responses and selected candidate IDs in `evid
 Search and website fetching use separate HTTP connection pools. The connection reuse test runs a temporary loopback server and requires local network access.
 
 ```powershell
-py -m pytest tests -o "python_files=test_enricher*.py" -v --durations=10
+py -m pytest tests/enricher tests/evaluation -v --durations=10
 ```
 
 The suite runs offline with fake search, fetch and social tools. It covers normalization, identity checks, structured extraction and verbatim gates, the circuit breaker, the Facebook fast path and judge, progressive chaining, the evidence pool, and masked Gold scoring. One test reads the DuckDB snapshot if it is present and skips otherwise.

@@ -78,10 +78,18 @@ def seed_jobs(dsn: str, tier: DataLevel = "silver", limit: int = 100) -> int:
 class PostgresJobQueue:
     """Multi-worker safe queue using SELECT ... FOR UPDATE SKIP LOCKED."""
 
-    def __init__(self, dsn: str, worker_id: str | None = None, lease_seconds: int = 180):
+    def __init__(
+        self,
+        dsn: str,
+        worker_id: str | None = None,
+        lease_seconds: int = 180,
+        *,
+        prioritize_silver: bool = False,
+    ):
         self.dsn = dsn
         self.worker_id = worker_id or f"{socket.gethostname()}"
         self.lease_seconds = lease_seconds
+        self.prioritize_silver = prioritize_silver
 
     def claim(self, limit: int = 5) -> list[EnrichmentJob]:
         import psycopg
@@ -96,7 +104,7 @@ class PostgresJobQueue:
                         FROM enrich.jobs
                         WHERE (status = 'queued' AND next_retry_at <= now())
                            OR (status = 'running' AND locked_until < now())
-                        ORDER BY priority ASC, next_retry_at ASC, company_id ASC
+                        ORDER BY (%s AND tier = 'silver') DESC, priority, next_retry_at, company_id
                         LIMIT %s
                         FOR UPDATE SKIP LOCKED
                     )
@@ -110,18 +118,21 @@ class PostgresJobQueue:
                     WHERE j.company_id = n.company_id
                     RETURNING j.company_id
                     """,
-                    (limit, self.worker_id, self.lease_seconds),
+                    (self.prioritize_silver, limit, self.worker_id, self.lease_seconds),
                 )
                 ids = [row[0] for row in cur.fetchall()]
                 if ids:
                     cur.execute(
                         """
-                        SELECT company_id, company_key, company_name, country, city,
-                               industry, domain, website, email, phone, description, address, data_level
-                        FROM core.companies
-                        WHERE company_id = ANY(%s)
+                        SELECT c.company_id, c.company_key, c.company_name, c.country, c.city,
+                               c.industry, c.domain, c.website, c.email, c.phone, c.description,
+                               c.address, c.data_level
+                        FROM core.companies c
+                        JOIN enrich.jobs j USING (company_id)
+                        WHERE c.company_id = ANY(%s)
+                        ORDER BY (%s AND j.tier = 'silver') DESC, j.priority, j.next_retry_at, j.company_id
                         """,
-                        (ids,),
+                        (ids, self.prioritize_silver),
                     )
                     for row in cur.fetchall():
                         (

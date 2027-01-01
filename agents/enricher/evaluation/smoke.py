@@ -6,7 +6,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
-from agents.enricher.evaluation.scoring import mask_record, score_item
+from agents.enricher.evaluation.scoring import blind_job, score_item
 from agents.enricher.factory import build_pipeline
 from agents.enricher.integrations.fetcher import FetchedPage
 from agents.enricher.integrations.search import SearchHit, SearchResponse
@@ -91,7 +91,9 @@ def run_smoke(snapshot: Path, out_dir: Path, *, replay: Path | None = None) -> b
     results = []
     print(f"Report directory: {run}", flush=True)
     for index, record in enumerate(cases, 1):
-        job, masked = mask_record(record, "bronze-hard")
+        job, masked = blind_job(record, "bronze-hard")
+        # This smoke check requests only the two website outputs. All other labels stay hidden.
+        job.missing_fields = masked = ["website", "domain"]
         job.company_key = ""
         job.known = {key: record[key] for key in ("company_name", "country", "city")}
         if recorded:

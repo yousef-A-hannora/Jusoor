@@ -48,12 +48,12 @@ class EnrichmentWorker:
                 return 0
             self.queue.complete(job.company_id)
             log.info(
-                "company_id=%s status=%s level=%s->%s filled=%d seconds=%.2f",
+                "company_id=%s job_status=done candidate_status=%s candidate_level=%s->%s candidate_fields=%s seconds=%.2f",
                 job.company_id,
                 res.status,
                 res.previous_level,
                 res.new_level,
-                len(res.filled),
+                sorted(res.filled),
                 res.seconds,
             )
             return 1

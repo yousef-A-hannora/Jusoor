@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 
 from agents.enricher.evaluation.scoring import mask_record, score_item
-from agents.enricher.evaluation.settings import MODEL
+from agents.enricher.evaluation.gold import MODEL
 from agents.enricher.rules.normalize import compute_data_level
 from shared.schemas.enrichment_schemas import EnrichmentResult
 

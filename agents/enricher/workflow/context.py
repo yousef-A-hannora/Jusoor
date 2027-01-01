@@ -42,6 +42,7 @@ class CompanyContext:
     observations: dict[str, list[FieldEvidence]] = field(default_factory=dict)
     conflicts: list[FieldConflict] = field(default_factory=list)
     sources: list[tuple[str, str, str]] = field(default_factory=list)
+    description_pages: dict[str, str] = field(default_factory=dict)
     sites: list[str] = field(default_factory=list)
     links: list[str] = field(default_factory=list)
     facebook: dict[str, SocialCandidate] = field(default_factory=dict)

@@ -28,6 +28,7 @@ from agents.enricher.rules.normalize import (
     normalize_phone,
     normalize_website,
     phone_candidates,
+    squash_for_match,
 )
 from agents.enricher.rules.quality import (
     channel,
@@ -437,6 +438,25 @@ class AdaptivePipeline:
             )
             if company_site_match:
                 info_record["decision"]["head_office_legal_name"] = legal_name
+            # A matching listing can support its own description without proving site ownership.
+            listing_signals = (c.selected_rank or {}).get("signals", {})
+            if (
+                c.job.tier == "silver"
+                and "description" in c.wanted
+                and 200 <= page.status < 300
+                and c.job.city
+                and {"name", "city"} <= listing_signals.keys()
+                and not any(weight < 0 for weight in listing_signals.values())
+                and not (
+                    wrong_name or parked or branch_mismatch or mismatch or has_foreign_script(blob)
+                )
+                and normalize_domain(url) == domain
+                and mentions_city(c.job.city, page.text)
+                and is_hit_relevant(c.job.company_name, corporate_name, page.text[:1200])
+                and relationship(c.job, final, page.text, named=True) == "SAME_BRAND"
+            ):
+                description_text = page.text[:30000] + "\n" + str(page.structured.get("description") or "")
+                c.description_pages[resolve(final).canonical_url] = squash_for_match(description_text)
             c.last_timings["identity_ms"] = round(
                 (time.monotonic() - verify_start) * 1000, 3
             )

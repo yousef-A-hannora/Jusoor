@@ -1,11 +1,14 @@
 """Gated enrichment writers: DryRun, append-only JSONL, and safe PostgreSQL COALESCE writer."""
 
 import json
+import logging
 from pathlib import Path
 from threading import Lock
 from typing import Protocol
 
 from shared.schemas.enrichment_schemas import EnrichmentJob, EnrichmentResult
+
+log = logging.getLogger(__name__)
 
 
 class ResultWriter(Protocol):
@@ -41,9 +44,12 @@ class JsonlWriter:
 class PostgresWriter:
     """Single gated PostgreSQL writer: fill NULLs only, log provenance, never overwrite silently."""
 
-    def __init__(self, dsn: str, run_id: str = "enricher-v1"):
+    def __init__(
+        self, dsn: str, run_id: str = "enricher-v1", *, disable_verification: bool = False
+    ):
         self.dsn = dsn
         self.run_id = run_id
+        self.disable_verification = disable_verification
 
     def write(self, job: EnrichmentJob, result: EnrichmentResult) -> None:
         if job.dry_run or not (result.filled or result.conflicts):
@@ -52,16 +58,41 @@ class PostgresWriter:
 
         filled = {k: v.value for k, v in result.filled.items()}
         policy = result.verification
-        if policy and policy.get("identity_status") != "verified":
+        apply_verification = bool(policy) and not self.disable_verification
+        identity_unverified = apply_verification and policy.get("identity_status") != "verified"
+        description_only = (
+            identity_unverified
+            and job.tier == "silver"
+            and "description" in filled
+            and policy.get("description_supported_without_verified_identity", False)
+        )
+        if identity_unverified and not description_only:
+            log.info(
+                "company_id=%s postgres_write=skipped identity_status=%s blockers=%s",
+                job.company_id,
+                policy.get("identity_status"),
+                policy.get("blocking_reasons"),
+            )
             return
-        if policy:
+        conflicts = result.conflicts
+        if description_only:
+            filled = {"description": filled["description"]}
+            conflicts = []
+        elif apply_verification:
             if "description_needs_review" in policy.get("blocking_reasons", []):
                 filled.pop("description", None)
             approved = set(policy["verified_contact_ids"])
             for key in ("phone", "email"):
                 if not any(i["id"] in approved and i["field"] == key for i in result.evidence_store):
                     filled.pop(key, None)
+        if self.disable_verification:
+            eligible_tier = result.new_level
+        elif description_only:
+            eligible_tier = "silver"
+        else:
+            eligible_tier = policy.get("proposed_tier", job.tier)
         source_url = next((result.filled[k].source_url for k in filled), None)
+        stored = None
 
         with psycopg.connect(self.dsn) as conn:
             with conn.cursor() as cur:
@@ -86,9 +117,12 @@ class PostgresWriter:
                                 WHEN data_level = 'silver' OR %(eligible)s = 'silver' THEN 'silver'
                                 ELSE 'bronze' END
                         WHERE company_id = %(company_id)s
+                          AND (NOT %(description_only)s OR (data_level = 'silver' AND description IS NULL))
+                        RETURNING data_level
                         """,
                         {
-                            "eligible": policy.get("proposed_tier", job.tier),
+                            "eligible": eligible_tier,
+                            "description_only": description_only,
                             "company_id": job.company_id,
                             "website": filled.get("website"),
                             "domain": filled.get("domain"),
@@ -100,6 +134,8 @@ class PostgresWriter:
                             "address": filled.get("address"),
                         },
                     )
+                    stored = cur.fetchone()
+                if stored:
                     cur.execute(
                         """
                         INSERT INTO analytics.company_sources
@@ -109,7 +145,7 @@ class PostgresWriter:
                         """,
                         (job.company_key, f"{self.run_id}:{job.company_id}", source_url),
                     )
-                for conflict in result.conflicts:
+                for conflict in conflicts:
                     cur.execute(
                         """
                         INSERT INTO enrich.conflicts
@@ -126,3 +162,14 @@ class PostgresWriter:
                         ),
                     )
             conn.commit()
+        log.info(
+            "company_id=%s postgres_company_updated=%s stored_tier=%s approved_fields=%s "
+            "description_only=%s verification_disabled=%s conflicts_logged=%d",
+            job.company_id,
+            stored is not None,
+            stored[0] if stored else None,
+            sorted(filled),
+            description_only,
+            self.disable_verification,
+            len(conflicts),
+        )

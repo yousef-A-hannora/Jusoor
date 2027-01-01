@@ -8,12 +8,14 @@ from agents.enricher import factory
 from agents.enricher.config import EnricherSettings
 from agents.enricher.integrations.fetcher import FetchedPage
 from agents.enricher.integrations.search import SearchHit, SearchResponse
-from agents.enricher.integrations.social import SocialLookupResult
+from agents.enricher.integrations.social import FacebookLookupTool, SocialLookupResult
 from agents.enricher.runtime.writer import DryRunWriter, PostgresWriter
 from agents.enricher.workflow.adaptive import AdaptivePipeline
 from agents.enricher.workflow.context import CompanyContext
 from agents.enricher.workflow.extractor import LLMFieldExtractor
-from shared.schemas.enrichment_schemas import EnrichmentJob
+from agents.enricher.workflow.planner import next_action
+from agents.enricher.workflow.ranking import score_candidate
+from shared.schemas.enrichment_schemas import EnrichmentJob, FieldEvidence
 
 
 def setup_case():
@@ -214,3 +216,133 @@ def test_factory_uses_adaptive_workflow_and_safe_writer(monkeypatch, tmp_path, d
     assert pipeline.max_queries_per_lead == 5
     cache.assert_called_once_with(tmp_path / "query_cache.sqlite")
     assert pipeline.extractor.session.cache_path == tmp_path / "evidence.sqlite"
+
+
+def test_ranked_discovery_skips_directory_competitor_and_duplicate_contact():
+    search, fetcher = Mock(), Mock()
+    contact = "https://deltaworkshop.eg/contact"
+    hits = [
+        SearchHit("https://www.bizmideast.com/eg/delta", "Delta Workshop Cairo", "+201001234567"),
+        SearchHit("https://otherbrand.eg/contact", "OtherBrand in Cairo", "Delta Workshop in Cairo"),
+        SearchHit("https://deltaworkshop.eg/blog", "Delta Workshop Cairo", ""),
+        SearchHit(contact, "Delta Workshop Cairo", "Phone +201001234567"),
+        SearchHit(contact + "/?utm_source=search", "Delta Workshop Cairo", ""),
+    ]
+    search.search.return_value = SearchResponse("test", hits)
+    fetcher.fetch.side_effect = lambda url, **kw: FetchedPage(url, url, 503, error="offline")
+    pipeline = AdaptivePipeline(
+        search_tool=search, fetcher=fetcher, exploratory_limit=2, max_queries_per_lead=2,
+        social_tool=FacebookLookupTool(search, fetcher, enabled=False),
+        extractor=LLMFieldExtractor("", None, "offline"),
+    )
+    record = EnrichmentJob(company_id=44, company_name="Delta Workshop", country="EG", city="Cairo",
+                           known={"phone": "+201001234567"}, missing_fields=["website", "email"], dry_run=True)
+    result = pipeline.enrich(record)
+    visits = [a for a in result.action_trace if a["action"] == "visit"]
+    assert [v["target"] for v in visits] == [contact, "https://deltaworkshop.eg/blog"]
+    assert visits[0]["candidate_ranking"]["signals"]["phone"] == 50
+    assert visits[0]["candidate_ranking"]["field_relevance_score"] == 100
+    assert result.url_records[0]["ranking"]["decision"] == "evidence only"
+    assert result.url_records[1]["ranking"]["decision"] == "low identity"
+    assert not result.verification["website_verified"]
+
+
+def test_internal_priority_changes_after_email_fill():
+    job = EnrichmentJob(company_id=45, company_name="Delta", country="EG",
+                        missing_fields=["description", "email"], dry_run=True)
+    c = CompanyContext(job)
+    c.accepted_site = "delta.eg"
+    c.links = ["https://delta.eg/about", "https://delta.eg/اتصل-بنا"]
+    assert next_action(c, 1, 3, False).target == c.links[1]
+    c.filled["email"] = FieldEvidence(value="info@delta.eg", source_url=c.links[1], method="structured",
+                                      confidence=0.9)
+    assert next_action(c, 1, 3, False).target == c.links[0]
+
+
+def test_arabic_listing_can_rank_high_without_website_ownership():
+    job = EnrichmentJob(company_id=46, company_name="مخبز الوفاء", country="SA", city="Unayzah",
+                        known={"phone": "+966501234567"}, missing_fields=["address"], dry_run=True)
+    score = score_candidate(CompanyContext(job), "https://reviewsaudi.com/list",
+                            "مَخبز الوفاء", "Unaizah +966 50 123 4567")
+    assert score["identity_match_score"] == 95
+    assert score["decision"] == "evidence only"
+
+
+def test_other_city_and_weak_snippets_do_not_supply_company_descriptions():
+    job = EnrichmentJob(company_id=47, company_name="Delta Taxi", country="SA", city="Riyadh",
+                        known={"domain": "deltataxi.com"}, missing_fields=["description"], dry_run=True)
+    c = CompanyContext(job)
+    other_branch = score_candidate(c, "https://deltataxiksa.com", "Delta Taxi KSA", "Transfers in Jeddah")
+    assert other_branch["decision"] == "alternate domain with conflicting city"
+    assert not other_branch["allow_snippet_text"]
+    assert not score_candidate(c, "https://youtube.com/@DeltaTaxiAI", "Delta Taxi AI")["allow_snippet_text"]
+    assert score_candidate(c, "https://maps.yango.com/org/123", "Delta Taxi", "Riyadh")["allow_snippet_text"]
+
+
+def test_alias_learned_from_search_cannot_confirm_its_own_alternate_domain():
+    job = EnrichmentJob(company_id=48, company_name="النور للسيارات", country="SA", city="الدمام",
+                        known={"domain": "cars.sa", "phone": "+966501234567"}, missing_fields=["email"])
+    c = CompanyContext(job)
+    c.alias = "Alnoor Clean"
+    url = "https://alnoor-clean.com"
+    score = score_candidate(c, url, "النور للتنظيف", "الدمام")
+    assert score["decision"] == "unconfirmed alias on alternate domain"
+    assert not score["allow_snippet_text"]
+    assert score_candidate(c, url, "النور للسيارات", "الدمام +966501234567")["decision"] == "eligible"
+
+
+def test_exploratory_visit_does_not_accept_unowned_fields():
+    url = "https://workshop-cairo.net"
+    search, fetcher = Mock(), Mock()
+    search.search.return_value = SearchResponse("query", [SearchHit(url, "Delta Workshop", "Cairo")])
+    fetcher.fetch.return_value = FetchedPage(
+        url,
+        url,
+        200,
+        text="Delta Workshop in Cairo",
+        structured={"company_name": "Delta Workshop", "phone": "+201001234567"},
+    )
+    job = EnrichmentJob(
+        company_id=42,
+        company_name="Delta Workshop",
+        country="EG",
+        city="Cairo",
+        missing_fields=["website", "phone"],
+        dry_run=True,
+    )
+    for budget in (0, 1):
+        fetcher.reset_mock()
+        pipeline = AdaptivePipeline(
+            search_tool=search,
+            fetcher=fetcher,
+            social_tool=FacebookLookupTool(search, fetcher, enabled=False),
+            extractor=LLMFieldExtractor("", None, "disabled"),
+            max_queries_per_lead=1,
+            max_pages_per_site=1,
+            exploratory_limit=budget,
+        )
+        result = pipeline.enrich(job)
+        assert fetcher.fetch.call_count == budget
+        assert not result.filled
+        if budget:
+            assert result.url_records[-1]["decision"]["ownership"] is None
+            assert result.url_records[-1]["decision"]["decision"] == "rejected"
+
+
+def test_exploration_order_preserves_strong_candidates_and_page_cap():
+    job = EnrichmentJob(company_id=42, company_name="Delta Workshop", country="EG", city="Cairo",
+                        missing_fields=["website"], dry_run=True)
+    ctx = CompanyContext(job, exploratory_limit=3)
+    strong = "https://deltaworkshop.eg"
+    higher = "https://higher.net"
+    lower = "https://lower.net"
+    for site in (lower, higher, strong):
+        ctx.offer_site(site)
+    ctx.candidates[lower] = [("Delta Workshop", "Egypt")]
+    ctx.candidates[higher] = [("Delta Workshop", "Cairo")]
+    ctx.queries.append("Delta Workshop Egypt")
+    assert next_action(ctx,1,3,False).target == strong
+    ctx.visited.add(strong)
+    ctx.site_attempts = 1
+    assert next_action(ctx,1,3,False).target == higher
+    assert next_action(ctx,1,1,False) is None

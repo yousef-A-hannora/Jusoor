@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import duckdb
 import pytest
 
-from agents.enricher.evaluation import enrich_sample as sample
+from agents.enricher.evaluation import sample
 from agents.enricher.evaluation.scoring import snapshot_gold_duckdb
 
 

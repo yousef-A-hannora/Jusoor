@@ -218,4 +218,4 @@
 |---|---|---|---|---|---|---|
 | … | … | … | … | … | TP / FP / FN / TN / غير محسوم | … |
 
-للاطلاع على أمثلة قابلة للتنفيذ، راجع [اختبارات البحث والميزانية ومطابقة الأدلة](../../tests/test_enricher_budget.py)، [اختبارات الهوية والترقية](../../tests/test_enricher_v2.py) و[اختبارات الزيارة الاستكشافية](../../tests/test_enricher_exploratory.py).
+للاطلاع على أمثلة قابلة للتنفيذ، راجع [اختبارات البحث والميزانية ومطابقة الأدلة](../../tests/enricher/test_search_and_budget.py)، [اختبارات الهوية والترقية](../../tests/enricher/test_verification_and_recovery.py) و[اختبارات الزيارة الاستكشافية](../../tests/enricher/test_adaptive_discovery.py).

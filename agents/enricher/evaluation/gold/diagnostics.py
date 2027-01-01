@@ -7,7 +7,7 @@ from collections import Counter
 from contextlib import closing
 from pathlib import Path
 
-from agents.enricher.evaluation.gold_report import classify
+from agents.enricher.evaluation.gold.report import classify
 from agents.enricher.rules.normalize import (
     normalize_domain, normalize_email, normalize_phone, phone_candidates,
 )

@@ -98,7 +98,8 @@ def main() -> None:
         if not cfg.jusoor_pg_dsn:
             raise SystemExit("Set JUSOOR_PG_DSN in .env first.")
         worker = EnrichmentWorker(
-            PostgresJobQueue(cfg.jusoor_pg_dsn), build_pipeline(dry_run=False),
+            PostgresJobQueue(cfg.jusoor_pg_dsn, prioritize_silver=cfg.enricher_prioritize_silver),
+            build_pipeline(dry_run=False),
             concurrency=cfg.worker_concurrency, max_attempts=cfg.max_attempts,
         )
         done = worker.run_once(limit=args.limit)
@@ -107,7 +108,7 @@ def main() -> None:
         if not cfg.jusoor_pg_dsn:
             raise SystemExit("Set JUSOOR_PG_DSN in .env first.")
         worker = EnrichmentWorker(
-            PostgresJobQueue(cfg.jusoor_pg_dsn),
+            PostgresJobQueue(cfg.jusoor_pg_dsn, prioritize_silver=cfg.enricher_prioritize_silver),
             build_pipeline(dry_run=False),
             batch_size=args.batch_size,
             concurrency=cfg.worker_concurrency,

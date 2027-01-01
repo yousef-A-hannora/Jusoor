@@ -1,4 +1,4 @@
-"""Offline three-company smoke test with real planning, identity checks and scoring."""
+"""Offline masked Gold smoke tests and report checks."""
 
 import json
 import sqlite3
@@ -8,11 +8,13 @@ from unittest.mock import Mock
 import pytest
 
 from agents.enricher.evaluation import smoke
+from agents.enricher.evaluation.gold.report import classify, estimate, summarize
 from agents.enricher.integrations.fetcher import FetchedPage
 from agents.enricher.integrations.search import SearchHit, SearchResponse
 from agents.enricher.integrations.social import SocialLookupResult
 from agents.enricher.workflow.adaptive import AdaptivePipeline
 from agents.enricher.workflow.extractor import LLMFieldExtractor
+from shared.schemas.enrichment_schemas import EnrichmentResult, FieldEvidence
 
 
 def examples():
@@ -91,3 +93,37 @@ def test_replay_uses_recorded_pages_without_live_factory(tmp_path, monkeypatch):
         db.commit()
     monkeypatch.setattr(smoke, "build_pipeline", Mock(side_effect=AssertionError("Live factory called")))
     assert smoke.run_smoke(snapshot, tmp_path, replay=tmp_path)
+
+
+def sample(tier="gold", phone="+201001234567", description=True):
+    rec = dict(company_id=1, country="EG", company_name="Nile", phone="+201001234567",
+               industry="Cartons", description="Manufactures cartons in Egypt")
+    values = dict(phone=phone, industry="Packaging")
+    if tier == "gold":
+        values["description"] = rec["description"]
+    result = EnrichmentResult(
+        company_id=1, new_level=tier, previous_level="bronze",
+        filled={k: FieldEvidence(value=v, source_url="https://example.org") for k, v in values.items()},
+    )
+    row = classify(rec, result, {"industry": True, "description": description})
+    return dict(row, usage={"prompt_tokens": 100}, grading={"completion_tokens": 25})
+
+
+def test_verification_requires_tier_specific_evidence():
+    assert sample()["verified"]
+    assert not sample(phone="+201009876543")["verified"]
+    assert not sample(description=False)["verified"]
+    assert sample(tier="silver", description=False)["verified"]
+    assert not sample(description="true")["verified"]
+    assert sample(description=[True])["verified"]
+    assert not sample(description=[False])["verified"]
+    assert not sample(description=[True, False])["verified"]
+
+
+def test_cost_includes_unsuccessful_and_ineligible_attempts():
+    summary = summarize([sample(), sample(description=False), dict(sample(), eligible=False)])
+    assert (summary["eligible"], summary["promoted"], summary["verified"]) == (2, 2, 1)
+    assert summary["total_per_verified_egp"] == pytest.approx((300*2.90 + 75*17.40)/1e6)
+    assert summary["fields"]["description"]["precision"] == 0.5
+    assert summarize([sample(description=False)])["enrichment_per_verified_egp"] is None
+    assert estimate({"prompt_tokens": 1000000, "cached_prompt_tokens": 1000000}) == pytest.approx(0.14)

@@ -1,6 +1,6 @@
-"""Command entry point for evaluation.gold_benchmark."""
+"""Command entry point for evaluation.gold.benchmark."""
 
-from agents.enricher.evaluation.gold_benchmark import main
+from agents.enricher.evaluation.gold.benchmark import main
 
 
 if __name__ == "__main__":

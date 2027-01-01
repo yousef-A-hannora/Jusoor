@@ -15,6 +15,8 @@ class EnricherSettings(BaseSettings):
     # Databases
     jusoor_pg_dsn: str = ""
     leads_db_path: str = str(ROOT / "data" / "jusoor_levels.duckdb")
+    enricher_disable_write_verification: bool = False
+    enricher_prioritize_silver: bool = False
 
     # Search
     jusoor_searxng_url: str = "http://127.0.0.1:8888"

@@ -9,6 +9,7 @@ from agents.enricher.rules.normalize import (
     compute_data_level,
     normalize_email,
     normalize_phone,
+    squash_for_match,
 )
 from agents.enricher.rules.quality import supported_claims
 from agents.enricher.rules.urls import registered, resolve
@@ -253,6 +254,15 @@ def decide(c, minimum=0.82):
         and completeness == "silver"
     ):
         proposed = "silver"
+    description = c.filled.get("description")
+    description_supported = bool(
+        previous == "silver"
+        and status in {"probable", "insufficient_evidence"}
+        and "description_needs_review" not in blockers
+        and description
+        and (text := squash_for_match(description.value))
+        and text in c.description_pages.get(resolve(description.source_url).canonical_url, "")
+    )
     return dict(
         previous_tier=previous,
         proposed_tier=proposed,
@@ -274,6 +284,7 @@ def decide(c, minimum=0.82):
         blocking_reasons=blockers,
         promotion_reasons=signals,
         verified_contact_ids=verified_contacts,
+        description_supported_without_verified_identity=description_supported,
         completeness=completeness,
         website_verified=accepted,
         minimum_site_score=minimum,

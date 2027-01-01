@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jusoor website diagnostics</title>
+<style>
+body{background:#0b1423;color:#edf3ff;font:16px system-ui;margin:auto;max-width:1120px;padding:2rem}h1{font-size:2.4rem}
+section,details{background:#132138;padding:1rem;margin:1rem 0;border-radius:.7rem}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:.5rem;border-bottom:1px solid #30415c}meter{width:min(27vw,230px);height:1.15rem}input,select{background:#243653;color:white;padding:.6rem;margin:.25rem}summary{cursor:pointer;color:#7be1d3}pre{white-space:pre-wrap;overflow-wrap:anywhere}small{color:#b7cade}article{overflow:auto}
+</style>
+<h1>Gold 100 website diagnostics</h1><p>6 of 55 reference websites recovered · 49 individually classified misses</p>
+<section><h2>Discovery funnel</h2><article id="funnel"></article><small>The URL funnel excludes snippet-only paths.</small></section>
+<section><h2>Failure Pareto</h2><article id="pareto"></article></section>
+<section><h2>Search recall and candidate ranking</h2><article id="curves"></article><p id="ranks"></p></section>
+<section><h2>Markets</h2><article id="markets"></article></section>
+<section><h2>Counterfactuals</h2><article id="metrics"></article></section>
+<h2>Company traces</h2><label>Company or query <input id="q"></label><label>Failure <select id="f"><option value="">All</option></select></label>
+<output id="count"></output><main id="cases"></main>
+<script>
+const data=__DATA__;
+const el=id=>document.getElementById(id);
+const esc=v=>String(v??"—").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
+const table=(headers,rows)=>"<table><thead><tr>"+headers.map(x=>"<th>"+esc(x)+"</th>").join("")+"</tr></thead><tbody>"+rows.map(row=>"<tr>"+row.map(x=>"<td>"+x+"</td>").join("")+"</tr>").join("")+"</tbody></table>";
+const meter=(v,n)=>'<meter min="0" max="'+n+'" value="'+v+'"></meter>';
+el("funnel").innerHTML=table(["Stage","Remaining","Lost","Conversion","Recall"],data.funnel.map(r=>[esc(r.stage),r.remaining+" "+meter(r.remaining,55),r.lost,r.conversion,r.recall]));
+let cumulative=0;
+el("pareto").innerHTML=table(["Reason","Misses","Cumulative share"],data.failures.map(r=>[esc(r.reason),r.count+" "+meter(r.count,49),Math.round(100*(cumulative+=r.count)/49)+"%"]));
+el("curves").innerHTML=table(["Rank cutoff","Retrieved","Eligible candidates"],[1,3,5,10,20].map(k=>[k,...["Search","Candidate"].map(t=>{const n=data.metrics.find(m=>m.metric===t+" Recall@"+k).count;return n+"/55 "+meter(n,55)})]));
+el("ranks").textContent="First eligible reference rank 1: "+data.companies.filter(c=>c.candidate_rank===1).length+" · rank 2: "+data.companies.filter(c=>c.candidate_rank===2).length;
+el("markets").innerHTML=table(["Country","Eligible","Retrieved","Recovered"],[...new Set(data.companies.map(c=>c.country))].sort().map(k=>{const r=data.companies.filter(c=>c.country===k);return [esc(k),r.length,r.filter(c=>c.reference_found_in_search).length,r.filter(c=>c.success).length]}));
+el("metrics").innerHTML=table(["Measure","Value","Interpretation"],data.metrics.map(m=>[esc(m.metric),esc(m.count),esc(m.note)]));
+for(const r of data.failures)el("f").add(new Option(r.reason,r.reason));
+function show(){
+ const q=el("q").value.toLowerCase(),failure=el("f").value;
+ const rows=data.companies.filter(c=>(!failure||c.primary_failure_stage===failure)&&[c.company_id,c.company_name,c.country,c.reference_domain,...c.queries_executed].join(" ").toLowerCase().includes(q));
+ el("count").textContent=rows.length+" companies";
+ el("cases").innerHTML=rows.map(c=>"<details><summary>"+esc(c.company_id+" · "+c.company_name+" · "+(c.primary_failure_stage||"Recovered"))+"</summary><p>"+esc(c.primary_failure_reason)+"</p><pre>"+esc(JSON.stringify(c,null,2))+"</pre></details>").join("");
+}
+el("q").oninput=el("f").onchange=show;show();
+</script></html>

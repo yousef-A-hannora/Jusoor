@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "decisions": [
+    {
+      "company_id": 58607,
+      "reference": "flashcloudrentacar.com",
+      "accepted_domains": [
+        "flashcloudrentacar.com",
+        "flashcloudlimo.com"
+      ],
+      "alternate_domains": [
+        "flashcloudlimo.com"
+      ],
+      "historical_domains": [],
+      "pending_review_domains": [],
+      "rejected_domains": [],
+      "reviewer": "Codex automated evidence review",
+      "review_date": "2027-01-01",
+      "scope": "Flash Cloud Limousine, Mussafah M36, Abu Dhabi AE",
+      "independent_source": [
+        "https://flashcloudrentacar.com/",
+        "https://flashcloudlimo.com/contact-us/",
+        "https://flashcloudlimo.com/"
+      ],
+      "reviewer_decision": "VERIFIED_ALTERNATIVE",
+      "freshness": "live pages captured 2027-01-01 in review_additional.json",
+      "basis": "Reference homepage links to the alternative. Both publish office 3 on the first floor of Millennium Supermarket Building, M36, Mussafah, Abu Dhabi, landline 02 641 1819 and mobile 055 776 1315. The contact page identifies Flash Cloud Limousine and lists the reference phone and email. No migration or legal merger assumed."
+    },
+    {
+      "company_id": 138026,
+      "reference": "thtc.ae",
+      "accepted_domains": [
+        "thtc.ae"
+      ],
+      "alternate_domains": [],
+      "historical_domains": [],
+      "pending_review_domains": [
+        "thtc.sa"
+      ],
+      "rejected_domains": [],
+      "reviewer": "Codex automated evidence review",
+      "review_date": "2027-01-01",
+      "scope": "Saudi target Al Khubar Ash Shamaliyah",
+      "independent_source": [
+        "https://thtc.ae",
+        "https://thtc.sa"
+      ],
+      "reviewer_decision": "NEEDS_REVIEW",
+      "freshness": "live pages captured 2027-01-01 in review_only.json",
+      "basis": "Cross-links and shared mailbox suggest brand relationship. Different national phones. The AE domain in the Saudi record needs branch adjudication."
+    }
+  ]
+}

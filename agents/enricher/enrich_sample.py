@@ -1,6 +1,6 @@
-"""Command entry point for evaluation.enrich_sample."""
+"""Command entry point for evaluation.sample."""
 
-from agents.enricher.evaluation.enrich_sample import main
+from agents.enricher.evaluation.sample import main
 
 
 if __name__ == "__main__":

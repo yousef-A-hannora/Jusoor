@@ -13,6 +13,7 @@ from agents.enricher.integrations.search import SearchHit, SearchResponse
 from agents.enricher.integrations.social import FacebookLookupTool
 from agents.enricher.rules.normalize import normalize_description
 from agents.enricher.workflow.adaptive import AdaptivePipeline
+from agents.enricher.workflow.context import CompanyContext
 from agents.enricher.workflow.extractor import LLMFieldExtractor
 from shared.schemas.enrichment_schemas import EnrichmentJob
 
@@ -29,6 +30,111 @@ def make_pipeline(hits, limit=4):
     )
 
 
+@pytest.mark.parametrize("limit", [1, 3, 5])
+def test_long_listing_search_uses_identifiers_before_stopping(limit):
+    record = EnrichmentJob(
+        company_id=7, company_name="Landscaping Company Irrigation networks Annual maintenance contracts",
+        country="EG", city="الجيزة", missing_fields=["email"], dry_run=True,
+        known={"phone": "+201001234567", "domain": "garden.test", "industry": "agriculture",
+               "description": "Garden maintenance in Giza"},
+    )
+    pipeline = make_pipeline([], limit)
+    pipeline.max_pages_per_site = 0
+    expected = ["Landscaping Irrigation networks Giza", "شركة لاند سكيب شبكات ري الجيزة",
+                "01001234567", "1001234567 landscaping", "garden.test"]
+    assert pipeline.enrich(record).queries_used == expected[:limit]
+
+
+def test_cross_language_hit_requires_matching_phone_and_city():
+    record = EnrichmentJob(
+        company_id=8, company_name="Landscaping Company Irrigation networks Annual maintenance contracts",
+        country="EG", city="الجيزة", missing_fields=["email"], dry_run=True,
+        known={"phone": "+201001234567"},
+    )
+    pipeline = make_pipeline([
+        SearchHit("https://listing.eg/a", "حدائق الجيزة", "01001234567"),
+        SearchHit("https://listing.eg/b", "حدائق القاهرة", "01001234567"),
+        SearchHit("https://listing.eg/c", "حدائق الجيزة", "01001234568"),
+    ], limit=1)
+    result = pipeline.enrich(record)
+    assert [item["source_url"] for item in result.evidence_store] == ["https://listing.eg/a"]
+    assert not result.verification["promotion_allowed"]
+
+
+def test_unique_domain_cap_still_allows_contact_pages_and_counts_subdomains():
+    c = CompanyContext(job(), max_unique_domains=1, max_pages_per_site=2)
+    c.record_visit("https://nilepack.eg")
+    assert not c.can_visit("https://other.eg", 6)
+    assert c.can_visit("https://help.nilepack.eg/contact", 6)
+    c.record_visit("https://help.nilepack.eg/contact")
+    assert not c.can_visit("https://nilepack.eg/branches", 6)
+
+
+@pytest.mark.parametrize("total,unique,expected", [(6, 3, 3), (2, 3, 2), (6, 1, 1), (0, 3, 0)])
+def test_failed_site_recovery_charges_each_attempt(total, unique, expected):
+    record = job()
+    record.known.update(phone="+201001234567", website="https://oldsite.eg", domain="oldsite.eg")
+    record.missing_fields = ["email"]
+    pipeline = make_pipeline([
+        SearchHit(f"https://{host}.eg", "Nile Pack", "Nile Pack Cairo")
+        for host in ("alternate", "another", "third")
+    ], limit=1)
+    pipeline.max_page_attempts = total
+    pipeline.max_unique_domains = unique
+    pipeline.exploratory_limit = 2
+    pipeline.fetcher.fetch.side_effect = lambda url, **kw: FetchedPage(url, url, 503, error="offline")
+    result = pipeline.enrich(record)
+    assert pipeline.fetcher.fetch.call_count == expected
+    assert len(result.queries_used) == 1
+    assert sum(step["cost"]["page_attempts"] for step in result.action_trace) == expected
+    last = result.action_trace[-1]
+    assert last["visited_domains"] == expected
+    assert last["remaining_budget"]["unique_domains"] == unique - expected
+    assert last["remaining_budget"]["page_attempts"] == total - expected
+    assert last["remaining_budget"]["exploratory_visits"] == 2 - max(0, expected - 1)
+    assert last["stop_reason"] == result.stop_reason
+
+
+@pytest.mark.parametrize("city,host,expected", [
+    ("عنيزة", "second.com", 0.70),
+    ("Riyadh", "second.com", 0.0),
+    ("عنيزة", "maps.first.com", 0.0),
+])
+def test_listing_confidence_does_not_grant_ownership(city, host, expected):
+    record = EnrichmentJob(
+        company_id=9, company_name="مخبز الوفاء", country="SA", city="Unayzah", tier="silver",
+        known={"phone": "+966501234567", "industry": "Bakery", "description": "Bakery in Unayzah"},
+        missing_fields=["website"], dry_run=True,
+    )
+    pipeline = make_pipeline([
+        SearchHit("https://first.com/a", "مخبز الوفاء", "Opening hours"),
+        SearchHit("https://first.com/a", "مخبز الوفاء للخبز", "Unaizah +966 50 123 4567"),
+        SearchHit(f"https://{host}/b", "مخبز الوفاء", f"{city} +966 50 123 4567"),
+    ], limit=1)
+    result = pipeline.enrich(record)
+    assert result.identity_confidence == expected
+    if expected:
+        assert result.verification["identity_status"] == "probable"
+        assert len(result.identity_evidence) == 2
+    assert not result.verification["website_verified"]
+    assert not result.verification["verified_contact_ids"]
+    assert not result.verification["promotion_allowed"]
+
+
+def test_disabled_domain_guessing_skips_search_templates_and_probes(monkeypatch):
+    from agents.enricher.config import EnricherSettings
+    from agents.enricher.workflow.discovery import search_templates
+
+    assert EnricherSettings.model_fields["enricher_max_domains"].default == 0
+    guess = Mock(side_effect=AssertionError("unexpected domain generation"))
+    monkeypatch.setattr("agents.enricher.workflow.discovery.domains", guess)
+    monkeypatch.setattr("agents.enricher.workflow.planner.domains", guess)
+    assert all(reason != "domain guess" for _, reason in search_templates(CompanyContext(job())))
+    result = make_pipeline([], limit=12).enrich(job())
+    assert result.queries_used
+    guess.assert_not_called()
+
+
 def job():
     return EnrichmentJob(
         company_id=1, company_name="Nile Pack", country="EG", city="Cairo",
@@ -38,16 +144,15 @@ def job():
 
 
 @pytest.mark.parametrize("name,city", [("Nile Pack", "New Cairo"), ("نيل باك", "القاهرة الجديدة")])
-def test_unquoted_discovery_rejects_unrelated_business(name, city):
+def test_templated_discovery_rejects_unrelated_business(name, city):
     record = job()
     record.company_name, record.city = name, city
     pipeline = make_pipeline([
         SearchHit("https://other.example/", "Delta Motors", f"{city} +201001234567 sales@other.example"),
     ], limit=10)
     result = pipeline.enrich(record)
-    assert result.queries_used[0] == f"{name} {city} Egypt"
+    assert result.queries_used[0] == f'"{name}" {city}'
     assert f"{name} {city} facebook" in result.queries_used
-    assert all('"' not in query for query in result.queries_used)
     assert not result.filled
     pipeline.fetcher.fetch.assert_not_called()
 
@@ -80,15 +185,32 @@ def test_expand_until_phone_is_corroborated(limit, expected_calls):
     assert ("phone" in result.filled) == (limit >= 4)
 
 
-def test_repeated_evidence_ends_expansion():
+def test_repeated_evidence_exhausts_templates_without_repeating_queries():
     pipeline = make_pipeline([SearchHit("https://mapcarta.com/nile", "Nile Pack", "Cairo packaging")], 12)
     pipeline.social_tool.enabled = False
     record = job()
     record.missing_fields = ["phone"]
     result = pipeline.enrich(record)
-    assert len(result.queries_used) == 3
-    assert len(set(result.queries_used)) == 3
+    assert '"Nile Pack" Cairo contact' in result.queries_used
+    assert "Nile Pack site:linkedin.com" in result.queries_used
+    assert 5 <= len(result.queries_used) <= 8
+    assert len(set(result.queries_used)) == len(result.queries_used)
     assert "phone" not in result.filled
+
+
+def test_discovered_alias_refreshes_phone_search(monkeypatch):
+    monkeypatch.setattr(
+        "agents.enricher.workflow.adaptive.extract_bilingual_alias",
+        lambda name, snippets: "نيل باك" if snippets else None,
+    )
+    pipeline = make_pipeline(
+        [SearchHit("https://mapcarta.com/nile", "Nile Pack", "Cairo packaging")], 2
+    )
+    record = job()
+    record.missing_fields = ["phone"]
+    result = pipeline.enrich(record)
+    assert result.queries_used[0] == '"Nile Pack" Cairo'
+    assert result.queries_used[1].startswith('"نيل باك" Cairo (phone')
 
 
 def test_complete_record_needs_no_expansion():
@@ -409,6 +531,9 @@ def test_http_connection_reuse_without_cookie_carryover(monkeypatch):
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         fetcher = PoliteFetcher(site_delay_seconds=0)
+        # Explicitly inject a loopback transport only for this connection reuse test.
+        import requests
+        fetcher._local.http = requests.Session()
         search = SearxngSearchTool(base_url=origin, pause_seconds=0)
         try:
             fetcher.fetch(origin + "/first")

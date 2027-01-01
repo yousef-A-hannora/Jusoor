@@ -119,6 +119,28 @@ def mask_record(record: dict[str, Any], mode: EvalMode) -> tuple[EnrichmentJob, 
     return job, actually_masked
 
 
+def blind_job(record: dict[str, Any], mode: EvalMode):
+    """Mask labels and field-availability hints while keeping the legacy scorer unchanged."""
+    job, targets = mask_record(record, mode)
+    job.company_key = ""
+    job.missing_fields = MASK_PRESETS[mode].copy()
+    if mode == "bronze-hard":
+        job.known = {k: v for k, v in job.known.items() if k in {"city", "country", "company_name"}}
+        # Some display names contain a URL, mailbox or phone. Sanitize independently of labels.
+        for field in ("company_name", "city"):
+            text = getattr(job, field)
+            if not text:
+                continue
+            clean = re.sub(r"(?i)(?:https?://|www\.)\S+|(?:[\w.+-]+@)?(?:[\w-]+\.)+[a-z]{2,}\b\S*|(?<!\w)\+?(?:\d[\s()-]*){9,15}(?!\w)", "", text)
+            if clean != text:
+                clean = " ".join(clean.split()).strip(" -|,،")
+                if not clean:
+                    raise ValueError("Masked display field contains only an identifier")
+                setattr(job, field, clean)
+                job.known[field] = clean
+    return job, targets
+
+
 def _token_overlap(truth: str, pred: str) -> float:
     tok = lambda s: {w for w in re.findall(r"\w+", s.lower()) if len(w) >= 3}
     t_set, p_set = tok(truth), tok(pred)
@@ -389,7 +411,7 @@ def run_eval(
 
     items: list[EvalItemScore] = []
     for rec in records:
-        job, masked = mask_record(rec, mode)
+        job, masked = blind_job(rec, mode)
         result = pipeline.enrich(job)
         if not (str(rec.get("industry") or "").strip() and str(rec.get("description") or "").strip()
                 and any(str(rec.get(k) or "").strip() for k in ("phone", "email"))):

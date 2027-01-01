@@ -64,7 +64,14 @@ def build_pipeline(*, dry_run: bool = False) -> AdaptivePipeline:
         use_stealthy=cfg.use_stealthy_social,
         judge_fn=judge_fn,
     )
-    writer = DryRunWriter() if (dry_run or not cfg.jusoor_pg_dsn) else PostgresWriter(cfg.jusoor_pg_dsn)
+    writer = (
+        DryRunWriter()
+        if dry_run or not cfg.jusoor_pg_dsn
+        else PostgresWriter(
+            cfg.jusoor_pg_dsn,
+            disable_verification=cfg.enricher_disable_write_verification,
+        )
+    )
     return AdaptivePipeline(
         search_tool=search_tool,
         fetcher=fetcher,
