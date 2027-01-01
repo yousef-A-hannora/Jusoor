@@ -5,10 +5,11 @@ Web pages use Scrapling MCP; APIs return JSON, so plain HTTP is enough.
 
 import json
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 
 from harness import config
-from shared.url_safety import fetch as safe_fetch
 
 
 def request_json(url, method="GET", params=None, body=None, headers=None, form=None, timeout=60, retries=3):
@@ -29,22 +30,19 @@ def request_json(url, method="GET", params=None, body=None, headers=None, form=N
 
     attempt = 1
     while True:
+        request = urllib.request.Request(url, data=data, headers=all_headers, method=method)
         try:
-            response = safe_fetch(url, method=method, body=data, headers=all_headers, timeout=timeout,
-                                  max_bytes=2_000_000, expected_content_types=("application/json", "text/plain"))
-        except Exception as error:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return response.status, json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as error:
+            # 4xx (except 429) will not get better by retrying
+            if error.code != 429 and error.code < 500:
+                text = error.read().decode("utf-8", errors="replace")[:300]
+                return error.code, {"error": text}
             if attempt >= retries:
-                return 0, {"error": str(error)[:300]}
-        else:
-            if response.status < 400:
-                try:
-                    return response.status, json.loads(response.text)
-                except ValueError:
-                    return response.status, {"error": "invalid JSON response"}
-            # 4xx (except 429) will not get better by retrying.
-            if response.status != 429 and response.status < 500:
-                return response.status, {"error": response.text[:300]}
+                return error.code, {"error": "gave up after retries"}
+        except (urllib.error.URLError, TimeoutError) as error:
             if attempt >= retries:
-                return response.status, {"error": "gave up after retries"}
+                return 0, {"error": str(error)}
         time.sleep(config.DELAY_SECONDS * attempt * 3)
         attempt = attempt + 1

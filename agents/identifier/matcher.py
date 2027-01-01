@@ -11,7 +11,7 @@ from uuid import uuid4
 from dotenv import load_dotenv
 from openai import OpenAIError
 
-from shared.tracing import AsyncOpenAI, trace_metadata
+from shared.tracing import AsyncOpenAI, trace_call
 from shared.prompts import get_prompt
 
 from agents.identifier.clients import EnricherClient, ScorerClient
@@ -499,8 +499,7 @@ class LeadMatcherAgent:
                         "jusoor/identifier/expand-company-categories", CATEGORY_EXPANSION_PROMPT,
                     )
                     resp = await client.chat.completions.create(
-                        name="expand-company-categories",
-                        metadata=trace_metadata(),
+                        **trace_call("expand-company-categories"),
                         **system_prompt.trace_kwargs,
                         model=self.model,
                         messages=[
@@ -726,8 +725,7 @@ class LeadMatcherAgent:
                             "jusoor/identifier/score-company-match-batch", BATCH_SCORING_PROMPT,
                         )
                         resp = await client.chat.completions.create(
-                            name="score-company-match-batch",
-                            metadata=trace_metadata(),
+                            **trace_call("score-company-match-batch"),
                             **system_prompt.trace_kwargs,
                             model=self.model,
                             messages=[

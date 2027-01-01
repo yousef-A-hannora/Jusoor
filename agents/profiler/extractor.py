@@ -3,7 +3,7 @@ import os
 import re
 
 from dotenv import load_dotenv
-from shared.tracing import AsyncOpenAI, trace_metadata
+from shared.tracing import AsyncOpenAI, trace_call
 from shared.prompts import get_prompt
 
 from shared.schemas.input_schemas import (
@@ -82,8 +82,7 @@ class ProfileExtractor:
         system_prompt = get_prompt("jusoor/profiler/company-profile", SYSTEM_PROMPT)
 
         response = await self.client.chat.completions.create(
-            name="extract-company-profile",
-            metadata=trace_metadata(),
+            **trace_call("extract-company-profile"),
             **system_prompt.trace_kwargs,
             model=self.model,
 

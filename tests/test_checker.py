@@ -162,7 +162,7 @@ def test_database(dsn):
     asyncio.run(run.run(dsn, ask=ask))
     assert row(phone)["data_level"] == "silver" and row(phone)["phone"] is None
 
-    # through the embedder: a bad company gets no vector and no follow-up, a good one gets both
+    # through the embedder: a bad company gets no vector, a good one gets one
     if vectors:
         embedder.model.embed_companies = lambda texts, **options: [[0.1] * 768 for _ in texts]
         real, reviewer.llm.ask_json = reviewer.llm.ask_json, ask
@@ -174,7 +174,6 @@ def test_database(dsn):
         reviewer.llm.ask_json = real
         have = {r["company_id"] for r in conn.execute("SELECT company_id FROM core.company_embeddings")}
         assert fine in have and bad not in have and row(bad)["data_level"] == "silver" and row(fine)["company_name"] == "Nile Pipes"
-        assert [r["key"] for r in conn.execute("SELECT key FROM work.jobs WHERE kind = 'follow_up'")] == [str(fine)]
         assert embedder.fill_missing(dsn) == 2 and embedder.fill_missing(dsn) == 0    # the two checked before
     else:
         print("skip vectors (no pgvector in this Postgres)")

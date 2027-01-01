@@ -27,7 +27,7 @@ from agents.scorer.evidence import (
 from agents.scorer.prompts import SIGNAL_VERIFY_PROMPT
 from agents.scorer.schemas import EvidenceRecord, ScorerLeadInput
 from agents.scorer.signals import contains_whole_phrase
-from shared import llm
+from shared import llm, search_health
 from shared.service import Later
 
 load_dotenv()
@@ -157,6 +157,9 @@ def _name_tokens(text: str | None) -> list[str]:
 
 
 def _default_searxng_fetch(base_url: str, query: str, timeout: float = 12.0) -> list[dict[str, Any]]:
+    trouble = search_health.problem(base_url)
+    if trouble:
+        raise RuntimeError("web search not used: " + trouble)
     url = base_url.rstrip("/") + "/search?" + urllib.parse.urlencode({"q": query, "format": "json"})
     req = urllib.request.Request(
         url,

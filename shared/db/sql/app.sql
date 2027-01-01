@@ -156,3 +156,11 @@ BEGIN
             WHERE user_id IS NOT NULL;
     END IF;
 END $$;
+
+-- Leads in batches: a search gives 20 companies, "more" the next 20. No company is shown to a client twice.
+ALTER TABLE app.ticket_leads ADD COLUMN IF NOT EXISTS batch INTEGER NOT NULL DEFAULT 1;
+CREATE INDEX IF NOT EXISTS ticket_leads_ticket ON app.ticket_leads (ticket_id, batch);
+-- The quota counts leads, not searches (shared/plans.py). lead_limit NULL: what the plan gives.
+ALTER TABLE app.user_plans
+    ADD COLUMN IF NOT EXISTS lead_limit  INTEGER CHECK (lead_limit >= 0),
+    ADD COLUMN IF NOT EXISTS extra_leads INTEGER NOT NULL DEFAULT 0 CHECK (extra_leads >= 0);

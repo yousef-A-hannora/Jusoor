@@ -6,15 +6,19 @@ import unicodedata
 from typing import Any
 
 
-def clean_text(value: Any, *, max_length: int | None = None) -> Any:
-    """Remove control/format characters, preserving Arabic letters and marks."""
+def clean_text(value: Any, *, max_length: int | None = None, lines: bool = False) -> Any:
+    """Remove control/format characters, preserving Arabic letters and marks. lines: keep line breaks (long texts:
+    the profiler reads "Company name: ..." line by line)."""
     if not isinstance(value, str):
         return value
     if max_length is not None and len(value) > max_length:
         raise ValueError(f"Text must be at most {max_length} characters.")
+    if lines:
+        kept = (clean_text(line) for line in value.replace("\r\n", "\n").replace("\r", "\n").split("\n"))
+        return "\n".join(kept).strip()
     cleaned = "".join(
-        ch for ch in value
-        if unicodedata.category(ch) not in {"Cc", "Cf", "Cs"}
+        " " if ch.isspace() else ch for ch in value
+        if ch.isspace() or unicodedata.category(ch) not in {"Cc", "Cf", "Cs"}
     )
     return " ".join(cleaned.split())
 
@@ -29,7 +33,7 @@ def clean_text_tree(value: Any, *, max_string: int = 4000, max_items: int = 100,
     if isinstance(value, str):
         if len(value) > max_string:
             raise ValueError(f"Text values must be at most {max_string} characters.")
-        text = clean_text(value)
+        text = clean_text(value, lines=True)
         if len(text) > max_string:
             raise ValueError(f"Text values must be at most {max_string} characters.")
         return text

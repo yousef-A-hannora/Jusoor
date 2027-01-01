@@ -15,7 +15,7 @@ from datetime import date
 from typing import Any
 
 from dotenv import load_dotenv
-from shared.tracing import AsyncOpenAI, trace_metadata
+from shared.tracing import AsyncOpenAI, trace_call
 from shared.prompts import get_prompt
 
 from agents.scorer.evidence import (
@@ -698,8 +698,7 @@ class NeedScorerAgent:
             }
             system_prompt = get_prompt("jusoor/scorer/evidence-fit", EVIDENCE_FIT_PROMPT)
             resp = await client.chat.completions.create(
-                name="analyze-lead-evidence",
-                metadata=trace_metadata(),
+                **trace_call("analyze-lead-evidence"),
                 **system_prompt.trace_kwargs,
                 model=self.model,
                 temperature=0,
@@ -753,8 +752,7 @@ class NeedScorerAgent:
                 }
                 system_prompt = get_prompt("jusoor/scorer/batch-evidence-fit", BATCH_EVIDENCE_FIT_PROMPT)
                 resp = await client.chat.completions.create(
-                    name="score-lead-batch",
-                    metadata=trace_metadata(),
+                    **trace_call("score-lead-batch"),
                     **system_prompt.trace_kwargs,
                     model=self.model,
                     temperature=0,
@@ -829,8 +827,7 @@ class NeedScorerAgent:
                 try:
                     system_prompt = get_prompt("jusoor/scorer/narrative", NARRATIVE_PROMPT)
                     resp = await client.chat.completions.create(
-                        name="explain-lead-score",
-                        metadata=trace_metadata(),
+                        **trace_call("explain-lead-score"),
                         **system_prompt.trace_kwargs,
                         model=self.model,
                         temperature=0,
@@ -883,8 +880,7 @@ class NeedScorerAgent:
                 }
                 system_prompt = get_prompt("jusoor/scorer/batch-narrative", BATCH_NARRATIVE_PROMPT)
                 resp = await client.chat.completions.create(
-                    name="explain-lead-score-batch",
-                    metadata=trace_metadata(),
+                    **trace_call("explain-lead-score-batch"),
                     **system_prompt.trace_kwargs,
                     model=self.model,
                     temperature=0,

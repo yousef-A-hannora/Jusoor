@@ -17,9 +17,10 @@ from agents.enricher.enricher import Found, site_turn
 from agents.enricher.extractor import LLMFieldExtractor
 from agents.enricher.tools.fetcher import FetchedPage, PoliteFetcher
 from agents.enricher.tools.normalize import normalize_domain
-from agents.enricher.tools.search import SearxngSearchTool, SqliteQueryCache
+from agents.enricher.tools.search import SearchResponse, SearxngSearchTool, SqliteQueryCache
 from agents.enricher.tools.social import FacebookLookupTool
 from agents.enricher.tools.writer import DryRunWriter
+from shared import search_health
 from shared.schemas.enrichment_schemas import ENRICHABLE_FIELDS, EnrichmentJob
 from shared.service import Later
 
@@ -51,6 +52,9 @@ class SharedSearch(SearxngSearchTool):
 
     def _search(self, query, language, page):
         if self.cache is None or self.cache.get(self._cache_key(query, language, page)) is None:
+            trouble = search_health.problem(self.base_url)
+            if trouble:
+                return SearchResponse(query=query, unavailable=True, error=trouble)
             self.turn()
         return super()._search(query, language, page)
 
@@ -108,8 +112,10 @@ class Engine:
                             dry_run=True)
         result = await self.loop.run_in_executor(self.threads, self.pipeline.enrich, job)
         self.last = result
-        if not result.filled and "search_unavailable" in result.notes:
-            raise Later("the web search is not available", 900)
+        # Without a website only the search can help, so the company waits. With one its pages were read: it is finished
+        # (and tried again after RETRY_DAYS), else it would read the same website again and again while the search is broken.
+        if not result.filled and "search_unavailable" in result.notes and not company.get("website"):
+            raise Later("the web search is not available", 6 * 3600)
         if "llm_rate_limited" in result.notes and result.new_level != "gold":
             raise Later("the LLM's limit is reached", 600)
         # two sources that disagree about an empty field: the pipeline already took the better one or none, never a guess

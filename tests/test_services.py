@@ -246,6 +246,12 @@ def work():
     asyncio.run(drain(ticket_worker.make_service(DSN)))
 
 
+def client():
+    """Another client: nobody gets the same company twice."""
+    client.n += 1
+    return auth.register(conn, "client%d@example.com" % client.n, "correct horse")
+
+client.n, first = 0, user
 ticket = tickets.create(conn, user, CompanyInput(company_description=BRIEF), 50)
 check(tickets.get(conn, ticket, user)["status"] == "queued", "opening a ticket only puts a job in the queue")
 work()
@@ -304,20 +310,8 @@ real_agent_score, agent.score = agent.score, fake_score
 conn.execute("UPDATE app.ticket_leads SET state = 'to_score' WHERE ticket_id = %s", (ticket,))
 mq.put_many(conn, "score", [(x["lead_id"], x["rank"]) for x in shown])
 asyncio.run(drain(one_scorer))
-check(sorted(asked) == [False] * 5 + [True] * 2, "the LLM reads only the first SCORER_LLM_LEADS leads")
+check(asked == [True] * 7, "the LLM reads every lead a client asked for")
 llm.available = real[0]
-
-os.environ["SCORE_LEADS"] = "3"
-short = tickets.create(conn, user, CompanyInput(company_description=BRIEF))
-work()
-asyncio.run(scorers())
-view = tickets.get(conn, short, user)
-check(view["target_leads"] == 100 and view["leads"]["total"] == 7 and view["leads"]["scored"] == 3
-      and view["leads"]["waiting"] == 0 and view["status"] == "done", "only the best SCORE_LEADS matches are scored, then the ticket is done")
-check({x["rank"] for x in tickets.leads(conn, short, user)} == {1, 2, 3} and len(tickets.matches(conn, short, user)) == 7,
-      "the scored ones are the identifier's best; the others stay in the matches")
-del os.environ["SCORE_LEADS"]
-tickets.cancel(conn, short, user)
 
 print("\n-- buying signals persistence and live search integration")
 from agents.scorer.schemas import EvidenceRecord as _EvRec  # noqa: E402
@@ -364,6 +358,7 @@ def _down_searxng(query):
 prev_llm, prev_ask, prev_sig_leads = llm.available, llm.ask_json, scorer_service.SIGNAL_LEADS
 prev_llm_leads = scorer_service.LLM_LEADS
 llm.available, scorer_service.SIGNAL_LEADS, scorer_service.LLM_LEADS = lambda: True, 20, 0
+user = client()
 sig_ticket = tickets.create(conn, user, CompanyInput(company_description=BRIEF), 10)
 work()
 asyncio.run(drain(scorer_service.make_service(DSN, slots=1, search_fetcher=_down_searxng)))
@@ -415,6 +410,7 @@ check(
 llm.available, llm.ask_json, scorer_service.SIGNAL_LEADS, scorer_service.LLM_LEADS = prev_llm, prev_ask, prev_sig_leads, prev_llm_leads
 
 print("\n-- questions, cancel, failures")
+user = client()
 unclear = tickets.create(conn, user, CompanyInput(company_description="hello, we are a nice team"), 10)
 work()
 view = tickets.get(conn, unclear, user)
@@ -430,6 +426,7 @@ check(tickets.answer(conn, unclear, user, replies), "the client answers")
 work()
 check(tickets.get(conn, unclear, user)["status"] in ("scoring", "done"), "the profiler goes on from the saved session")
 
+user = client()
 stopped = tickets.create(conn, user, CompanyInput(company_description=BRIEF), 10)
 tickets.cancel(conn, stopped, user)
 work()
@@ -453,7 +450,8 @@ check(view["status"] == "done" and view["leads"]["failed"] == view["leads"]["tot
       "leads that cannot be scored do not keep the ticket open")
 
 # ---------------------------------------------------------------------- background -> client
-print("\n-- enricher, embedder and follow-up")
+user = first
+print("\n-- enricher and embedder")
 embedder.model.embed_companies = lambda texts, **options: [[0.1] * 768 for _ in texts]
 asyncio.run(drain(embedder.make_service(DSN)))
 work()
@@ -503,10 +501,15 @@ check(row("Sahara Hotel")[0]["data_level"] == "gold", "the pipeline makes it gol
 asyncio.run(drain(embedder.make_service(DSN)))
 work()
 asyncio.run(scorers())
-new = tickets.leads(conn, ticket, user, only_new=True)
-check([x["company_name"] for x in new] == ["Sahara Hotel"] and new[0]["added_later"],
-      "the finished ticket gets it as a new lead, scored")
-check(tickets.get(conn, ticket, user)["status"] == "done", "the ticket stays done")
+check(len(tickets.leads(conn, ticket, user)) == 7 and not conn.execute("SELECT 1 FROM work.jobs WHERE kind = 'score' AND state = 'queued'").fetchall(),
+      "nothing is scored before the client asks")
+with conn.transaction():
+    tickets.more(conn, ticket, user)
+work()
+asyncio.run(scorers())
+new = [x["company_name"] for x in tickets.leads(conn, ticket, user) if x["batch"] == 2]
+check(new == ["Sahara Hotel"], "the next ones the client asks for: the new company, none of the first again")
+check(tickets.get(conn, ticket, user)["status"] == "done", "the ticket is done again")
 
 print("\n-- planner")
 conn.execute("DELETE FROM work.jobs")
@@ -526,10 +529,24 @@ names = [x["company_name"] for x in conn.execute(
 check(sum(x.startswith("Steel") for x in names) == 20 and not any(x.startswith("Burger") for x in names),
       "B2B companies with a website are picked, restaurants are not")
 
-removed = pipeline.reprocess_discovery(conn, "2000-01-01")
-check(tickets.leads(conn, ticket, user, only_new=True) != [], "rebuilding discovery keeps companies that are in a ticket")
+# 2027-01-01: 126 companies waited for the broken web search, and the enricher took no other company
+backlog.BATCH, batch = 10, backlog.BATCH
+for name in range(20):
+    add(company_name="Later Steel %d" % name, country="SA", industry="Metals & Steel", phone="+9661144400%02d" % name,
+        website="https://latersteel%d.com" % name)
+pipeline.process(conn)
+conn.execute("DELETE FROM work.jobs WHERE kind = 'enrich'")
+mq.put_many(conn, "enrich", [(row("Steel Works %d" % i)[0]["company_id"], 0) for i in range(4)], priority=3)
+conn.execute("UPDATE work.jobs SET run_after = now() + interval '1 hour' WHERE kind = 'enrich'")
+check(backlog.top_up(conn) == 10, "jobs put off until later do not stop the others")
+conn.execute("UPDATE work.jobs SET run_after = now() + interval '1 hour' WHERE kind = 'enrich'")
+check(backlog.top_up(conn) == 0, "with a whole batch put off (the day's LLM money is used up) nothing is added")
+backlog.BATCH = batch
 
-print("\n-- Silver+ backfill, ordering, micro_sme gate, and Silver->Gold promotion XAI")
+removed = pipeline.reprocess_discovery(conn, "2000-01-01")
+check("Sahara Hotel" in [x["company_name"] for x in tickets.leads(conn, ticket, user)], "rebuilding discovery keeps companies that are in a ticket")
+
+print("\n-- Silver+ backfill, ordering and the micro_sme gate")
 from agents.scorer import silver as silver_mod  # noqa: E402
 
 # Add a Silver+ SME/enterprise candidate with website + a phone-only micro_sme factory (matching real Overture rows)
@@ -546,6 +563,7 @@ check(sil_ent_row["data_level"] == "silver" and sil_micro_row["data_level"] == "
       "added Silver+ test companies (corporate + phone-only factory)")
 
 # 1) Backfill runs automatically when Gold < 100 and mixes Silver+ BELOW Gold capped <= 69
+user = client()
 silver_ticket = tickets.create(conn, user, CompanyInput(company_description=BRIEF), 50)
 work()
 asyncio.run(scorers())
@@ -588,36 +606,13 @@ check(
 # 3) No backfill when Gold >= SILVER_BACKFILL_THRESHOLD
 prev_thr = silver_mod.SILVER_BACKFILL_THRESHOLD
 silver_mod.SILVER_BACKFILL_THRESHOLD = 5
+user = client()
 no_bf_ticket = tickets.create(conn, user, CompanyInput(company_description=BRIEF), 50)
 work()
 asyncio.run(scorers())
 no_bf_tiers = {x["lead_tier"] for x in tickets.leads(conn, no_bf_ticket, user)}
 silver_mod.SILVER_BACKFILL_THRESHOLD = prev_thr
 check(no_bf_tiers == {"gold"}, "no Silver+ backfill runs when Gold count >= threshold")
-
-# 4) Promoting Silver+ -> Gold via enrich + follow_up updates existing row with promoted_gold XAI
-CHEM_HTML = """<html><head><title>Gulf Packaging Group</title><meta name="description" content="Gulf Packaging Group in Kuwait operates hotels, catering kitchens and laundries needing bulk detergents and cleaning chemicals."></head><body><h1>Gulf Packaging Group</h1></body></html>"""
-
-async def fake_chem_fetch(client, url, **kwargs):
-    return {"status": 200, "url": url, "html": CHEM_HTML, "error": "", "blocked": False}
-
-enricher_service.fetcher.fetch = fake_chem_fetch
-mq.put(conn, "enrich", sil_ent_row["company_id"])
-asyncio.run(drain(enricher_service.make_service(None, DSN, slots=2)))
-pipeline.process(conn)
-check(row("Gulf Packaging Group")[0]["data_level"] == "gold", "Gulf Packaging Group promoted to gold in core.companies")
-asyncio.run(drain(embedder.make_service(DSN)))
-work()
-asyncio.run(scorers())
-promoted_rows = [x for x in tickets.leads(conn, silver_ticket, user) if x["company_name"] == "Gulf Packaging Group"]
-check(
-    len(promoted_rows) == 1
-    and promoted_rows[0]["lead_tier"] == "gold"
-    and promoted_rows[0]["promoted_from_silver"] is True
-    and promoted_rows[0]["reasons"]["xai_track"] == "promoted_gold"
-    and promoted_rows[0]["reasons"]["promotion"]["previous_score"] == sil_gc["need_score"],
-    f"follow_up upgrades existing Silver+ row to promoted_gold XAI ({sil_gc['need_score']} -> {promoted_rows[0]['need_score']})",
-)
 
 conn.close()
 print("\n" + ("all service checks passed" if not FAIL else str(len(FAIL)) + " FAILED:\n  " + "\n  ".join(FAIL)))

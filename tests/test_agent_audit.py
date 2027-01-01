@@ -155,25 +155,6 @@ class TestEmbedderAndWorker(unittest.TestCase):
         fake_service = SimpleNamespace(db=AsyncMock(return_value=None), dsn=None)
         self.assertIsNone(asyncio.run(ticket_worker.match({"key": "missing-id"}, fake_service)))
 
-        # follow_up skips newly-Gold company outside search_plan["countries"]
-        company = {
-            "company_id": 1, "company_key": "ck1", "company_name": "Saudi Co", "industry": "Food",
-            "country": "SA", "city": "Riyadh", "address": "", "description": "Food manufacturer",
-            "email": "info@saudico.sa", "phone": "+96611111111", "website": "https://saudico.sa", "domain": "saudico.sa",
-        }
-        open_ticket = {
-            "ticket_id": "t1",
-            "search_plan": {"countries": ["AE"], "categories": ["Food"], "priority_keywords": ["food"]},
-            "profile": {"company_name": "Acme", "primary_domain": "packaging", "business_model": "manufacturer", "confidence": 0.9},
-            "last_rank": 0,
-            "already_silver": False,
-        }
-        fu_service = SimpleNamespace(db=AsyncMock(return_value=(company, [open_ticket])))
-        save_fn = asyncio.run(ticket_worker.follow_up({"key": "1"}, fu_service))
-        conn = _FakeConn()
-        save_fn(conn)
-        self.assertEqual(conn.calls, [])
-
         # by_words filters out countries outside plan["countries"]
         fake_leads = [
             SimpleNamespace(id="1", country="SA", category="Food", fit_score=0.8, explanation="SA lead"),
@@ -362,7 +343,7 @@ class TestWave3BAudit(unittest.TestCase):
         # load() includes OPT_OUT_FILTER and returns 4 Nones when company missing
         def load_handler(sql, params):
             if "FROM app.ticket_leads" in sql:
-                return _FakeResult([{"lead_id": 1, "company_id": 9, "state": "to_score", "status": "scoring", "input": {}, "profile": {}}])
+                return _FakeResult([{"lead_id": 1, "company_id": 9, "state": "to_score", "first_batch": True, "status": "scoring", "input": {}, "profile": {}}])
             return _FakeResult([])
         sc_conn = _FakeConn(load_handler)
         self.assertEqual(sc_svc.load(sc_conn, 1), (None, None, None, None))
@@ -399,7 +380,7 @@ class TestAutoWorkersLifespan(unittest.TestCase):
             self.assertFalse(api_main._should_auto_start_workers())
         with patch.dict("os.environ", {"JUSOOR_AUTO_WORKERS": "1", "JUSOOR_PG_DSN": ""}, clear=False):
             self.assertFalse(api_main._should_auto_start_workers())
-        with patch.dict("os.environ", {"JUSOOR_AUTO_WORKERS": "1", "JUSOOR_PG_DSN": "postgresql://x/y"}, clear=False):
+        with patch.dict("os.environ", {"JUSOOR_AUTO_WORKERS": "1", "JUSOOR_PG_DSN": "postgresql://x/y", "JUSOOR_AGENT_SPAWNER": "0"}, clear=False):
             self.assertTrue(api_main._should_auto_start_workers())
 
     def test_lifespan_starts_and_terminates_all_default_workers(self):
@@ -416,16 +397,16 @@ class TestAutoWorkersLifespan(unittest.TestCase):
             return proc
 
         async def run_lifecycle():
-            with patch.dict("os.environ", {"JUSOOR_AUTO_WORKERS": "1", "JUSOOR_PG_DSN": "postgresql://x/y"}, clear=False):
+            with patch.dict("os.environ", {"JUSOOR_AUTO_WORKERS": "1", "JUSOOR_PG_DSN": "postgresql://x/y", "JUSOOR_AGENT_SPAWNER": "0"}, clear=False):
                 with patch.object(api_main.subprocess, "Popen", side_effect=fake_popen):
                     async with api_main.lifespan(api_main.app):
-                        self.assertEqual(len(started), 3)
+                        self.assertEqual(len(started), 2)
 
         asyncio.run(run_lifecycle())
         mods = [cmd[2] for cmd, _ in started]
         self.assertEqual(
             mods,
-            ["workflow.ticket_worker", "agents.scorer.service", "agents.signal_collector.service"],
+            ["workflow.ticket_worker", "agents.scorer.service"],      # the 24/7 agents: shared/agent_manager.py
         )
         for _, proc in started:
             proc.terminate.assert_called_once()

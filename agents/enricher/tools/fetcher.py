@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from urllib.parse import urljoin, urlparse
 from urllib.robotparser import RobotFileParser
 
-from shared.url_safety import fetch as safe_fetch
+import requests
 
 from shared import safe_http
 from agents.enricher.tools.normalize import normalize_domain, normalize_email, normalize_phone
@@ -179,23 +179,29 @@ class PoliteFetcher:
         self._robots: dict[str, RobotFileParser | None] = {}
 
     @property
+    def http(self) -> requests.Session:
+        if not hasattr(self._local, "http"):
+            self._local.http = safe_http.session()
+        return self._local.http
+
     def _allowed_by_robots(self, url: str) -> bool:
         parsed = urlparse(url)
         origin = f"{parsed.scheme}://{parsed.netloc}"
         if origin not in self._robots:
             rp = RobotFileParser()
             try:
-                resp = safe_fetch(
-                    f"{origin}/robots.txt", headers={"User-Agent": self.user_agent},
-                    timeout=min(5, self.timeout), max_bytes=256_000,
-                    expected_content_types=("text/plain", "text/html", "application/octet-stream"),
+                self.http.cookies.clear()
+                resp = self.http.get(
+                    f"{origin}/robots.txt",
+                    headers={"User-Agent": self.user_agent},
+                    timeout=min(5, self.timeout),
                 )
-                if resp.status == 200:
+                if resp.status_code == 200:
                     rp.parse(resp.text.splitlines())
                     self._robots[origin] = rp
                 else:
                     self._robots[origin] = None
-            except Exception:
+            except requests.RequestException:
                 self._robots[origin] = None
         rp = self._robots[origin]
         return True if rp is None else rp.can_fetch(self.user_agent, url)
@@ -218,30 +224,33 @@ class PoliteFetcher:
 
         try:
             self._last_hit[domain] = time.monotonic()
-            resp = safe_fetch(
+            self.http.cookies.clear()
+            resp = self.http.get(
                 url,
                 headers={"User-Agent": self.user_agent, "Accept-Language": "en,ar;q=0.8"},
                 timeout=self.timeout,
-                max_bytes=self.max_bytes,
-                expected_content_types=("text/html", "application/xhtml+xml"),
+                allow_redirects=True,
             )
-        except Exception as exc:
+        except requests.RequestException as exc:
             return FetchedPage(url=url, final_url=url, status=0, error=f"{type(exc).__name__}: {exc}")
 
-        if resp.status in (401, 403, 429) or any(m in resp.url.lower() for m in LOGIN_MARKERS):
-            return FetchedPage(url=url, final_url=resp.url, status=resp.status, blocked=True, error="blocked_or_login")
-        if resp.status != 200:
-            return FetchedPage(url=url, final_url=resp.url, status=resp.status, error=f"http_{resp.status}")
+        if resp.status_code in (401, 403, 429) or any(m in resp.url.lower() for m in LOGIN_MARKERS):
+            return FetchedPage(url=url, final_url=resp.url, status=resp.status_code, blocked=True, error="blocked_or_login")
+        if resp.status_code != 200:
+            return FetchedPage(url=url, final_url=resp.url, status=resp.status_code, error=f"http_{resp.status_code}")
 
         # Fix mojibake when servers serve UTF-8 without a charset header (e.g. Arabic sites)
-        content_type = (resp.headers.get("content-type") or "").lower()
+        content_type = (resp.headers.get("Content-Type") or "").lower()
+        if "charset=" not in content_type:
+            resp.encoding = "utf-8"
+
         raw_html = resp.text[: self.max_bytes]
         meta, structured, links = extract_structured(raw_html, resp.url, country=country)
         text = _extract_text(raw_html)
         return FetchedPage(
             url=url,
             final_url=resp.url,
-            status=resp.status,
+            status=resp.status_code,
             html=raw_html,
             text=text,
             meta=meta,

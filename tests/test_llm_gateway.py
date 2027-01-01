@@ -71,6 +71,29 @@ assert client.post("/v1/chat/completions", json=ask).status_code == 429
 gateway.agent_name = lambda address: "ticket-worker"
 assert client.post("/v1/chat/completions", json=ask).status_code == 200
 
+# the free credit: nothing goes to Oracle above LLM_TOTAL_USD of all days, or after LLM_LAST_DAY, also not for a client
+gateway.CLIENT_USD, gateway.DAILY_USD, before = 0, 1000, len(sent)
+conn.execute("INSERT INTO work.llm_spend (day, agent, model, calls, tokens_in, tokens_out, usd) VALUES ('2026-12-01', 'enricher', 'm', 1, 1, 1, 199.9999)")
+stopped = client.post("/v1/chat/completions", json=ask)
+assert stopped.status_code == 429 and stopped.json()["error"]["code"] == "credit_used", stopped.text
+assert client.get("/health").json()["stopped"], "the health page says why"
+conn.execute("UPDATE work.llm_spend SET usd = 150 WHERE day = '2026-12-01'")
+assert client.post("/v1/chat/completions", json=ask).status_code == 200, "150 of 200 USD"
+today = gateway.datetime.datetime.now(gateway.datetime.UTC).date()
+gateway.LAST_DAY = today
+assert client.post("/v1/chat/completions", json=ask).status_code == 200, "the last day still counts"
+gateway.LAST_DAY = today - gateway.datetime.timedelta(days=1)
+over = client.post("/v1/chat/completions", json=ask)
+assert over.status_code == 429 and over.json()["error"]["code"] == "credit_ended" and len(sent) == before + 2
+gateway.LAST_DAY = None
+for wrong in ("31/01/2027", "soon"):
+    try:
+        gateway.last_day(wrong)
+        raise AssertionError("a date that cannot be read must stop the service, not open it")
+    except ValueError:
+        pass
+assert gateway.last_day("") is None and str(gateway.last_day("2027-01-20")) == "2027-01-20"
+
 # ---------- what the agents do then ----------
 calls = []
 
@@ -134,13 +157,4 @@ conn.execute("UPDATE work.jobs SET run_after = now()")
 asyncio.run(service.drain())
 assert checks == [company] and conn.execute("SELECT count(*) AS n FROM core.company_embeddings").fetchone()["n"] == 1, "not checked again"
 
-# ---------- watched tickets: five new scores a day ----------
-user = conn.execute("INSERT INTO app.users (email, password_hash) VALUES ('a@b.co', 'x') RETURNING user_id").fetchone()["user_id"]
-ticket = conn.execute("INSERT INTO app.tickets (user_id, status, input) VALUES (%s, 'done', '{}') RETURNING ticket_id", (user,)).fetchone()["ticket_id"]
-ids = [conn.execute("""INSERT INTO core.companies (company_key, normalized_name, company_name, country, data_level, outreach_readiness)
-                       VALUES (%s, %s, %s, 'EG', 'gold', 'high') RETURNING company_id""", (f"n:{i}", f"c {i}", f"C {i}")).fetchone()["company_id"] for i in range(12)]
-for number, company_id in enumerate(ids, 1):         # one at a time, as the follow-up adds them
-    assert tickets.add_leads(conn, ticket, [(company_id, number, 0.8, "fits")], first_batch=False) == 1
-days = [r["d"] for r in conn.execute("""SELECT (run_after::date - current_date) AS d FROM work.jobs WHERE kind = 'score' ORDER BY job_id""")]
-assert days == [0] * 5 + [1] * 5 + [2] * 2, days
 print("test_llm_gateway: ok")

@@ -974,7 +974,7 @@ async def run_eval(*, live: bool = False) -> int:
         async def fb_turn(limit_name: str) -> None:
             fb_turns.append(limit_name)
 
-        async def flake_ask(_system: str, _data: dict[str, Any], model: str | None = None, max_tokens: int = 900) -> dict[str, Any]:
+        async def flake_ask(_system: str, _data: dict[str, Any], model: str | None = None, max_tokens: int = 900, **_kw: Any) -> dict[str, Any]:
             models_called.append(model)
             if model == DEFAULT_SIGNAL_CHECK_MODEL:
                 raise ValueError("the LLM gave no JSON")

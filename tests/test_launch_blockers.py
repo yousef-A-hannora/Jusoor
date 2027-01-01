@@ -55,29 +55,31 @@ def search(headers):
 print("\n-- 1. every account has a plan")
 user, headers = account("new@a.co")
 plan = conn.execute("SELECT * FROM app.user_plans WHERE user_id = %s", (user,)).fetchone()
-check(plan is not None and plan["plan_tier"] == "free" and plan["monthly_run_limit"] == 3, "a new account gets the free plan")
-check([search(headers).status_code for _ in range(4)] == [202, 202, 202, 402], "its fourth search in a month is refused")
+check(plan is not None and plan["plan_tier"] == "free" and plan["lead_limit"] is None, "a new account gets the free plan")
+check(plans.get_plan_status(conn, user)["leads_remaining"] == 200, "200 leads")
+conn.execute("UPDATE app.user_plans SET lead_limit = 0 WHERE user_id = %s", (user,))
+check(search(headers).status_code == 402, "no leads left: the search is refused")
 old = conn.execute("INSERT INTO app.users (email, password_hash) VALUES ('old@a.co', 'x') RETURNING user_id").fetchone()["user_id"]
 check(plans.get_plan_status(conn, old)["plan_tier"] == "free", "an account from before the plans counts as free")
 check(plans.check_quota_and_countries(conn, old)["plan_tier"] == "free", "and is limited like one")
 plans.set_plan(conn, "old@a.co", "agency")
-check(plans.get_plan_status(conn, old)["monthly_run_limit"] == 400, "a person can give an account another plan")
+check(plans.get_plan_status(conn, old)["lead_limit"] == 20000, "a person can give an account another plan")
 
 print("\n-- 2. no way around the plan")
 check(client.post("/leads/match", json={}, headers=headers).status_code in (404, 405), "/leads/match is gone")
 
-print("\n-- 3. a cancelled search still counts")
+print("\n-- 3. leads the client got still count after a cancel")
 user, headers = account("cancel@a.co")
-profile = conn.execute("INSERT INTO app.profiles (user_id, version, profile) VALUES (%s, 1, '{}') RETURNING profile_id", (user,)).fetchone()["profile_id"]
-for _ in range(3):
-    ticket = search(headers).json()["ticket_id"]
-    conn.execute("UPDATE app.tickets SET status = 'done', profile_id = %s WHERE ticket_id = %s", (profile, ticket))
-    assert client.post(f"/tickets/{ticket}/cancel", headers=headers).status_code == 200
-check(search(headers).status_code == 402, "reading the results and cancelling does not give the search back")
-user, headers = account("mistake@a.co")
-for _ in range(3):
-    assert client.post(f"/tickets/{search(headers).json()['ticket_id']}/cancel", headers=headers).status_code == 200
-check(search(headers).status_code == 202, "a search cancelled before anything was done is not counted")
+ticket = search(headers).json()["ticket_id"]
+ids = [conn.execute("""INSERT INTO core.companies (company_key, normalized_name, company_name, country, data_level, outreach_readiness)
+                       VALUES (%s, %s, %s, 'EG', 'gold', 'high') RETURNING company_id""", (f"n:q{i}", f"q {i}", f"Q {i}")).fetchone()["company_id"] for i in range(4)]
+conn.execute("UPDATE app.tickets SET status = 'scoring' WHERE ticket_id = %s", (ticket,))
+with conn.transaction():
+    tickets.add_leads(conn, ticket, [(i, 0.9, "fits", "gold", None) for i in ids])
+check(plans.get_plan_status(conn, user)["leads_used"] == 4, "leads being scored are taken from the quota")
+conn.execute("UPDATE app.ticket_leads SET state = 'scored', need_score = 50, band = 'warm' WHERE ticket_id = %s AND rank = 1", (ticket,))
+assert client.post(f"/tickets/{ticket}/cancel", headers=headers).status_code == 200
+check(plans.get_plan_status(conn, user)["leads_used"] == 1, "cancelled: the one the client saw counts, the others do not")
 
 print("\n-- 4. only the compliance key hides a company")
 ask = {"domain": "secret-firm.ae"}

@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import math
 import re
+import socket
 import ssl
+import urllib.error
+import urllib.request
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from functools import lru_cache
@@ -14,7 +18,6 @@ from typing import Literal
 from urllib.parse import urljoin, urlparse, urlunparse
 
 from agents.scorer.schemas import ContactInfo, EvidenceRecord, SignalType
-from shared.url_safety import UnsafeURL, fetch as safe_fetch, validate_url
 
 # Arabic diacritics & letter normalization (consistent with collector discovery.py & profiler offline.py)
 _ARABIC_FOLD = str.maketrans({
@@ -251,28 +254,89 @@ class _UnsafeUrl(Exception):
 
 
 def _is_public_ip(addr: str) -> bool:
-    from shared.url_safety import _public_ip
-    return _public_ip(addr)
+    try:
+        ip = ipaddress.ip_address(addr.split("%", 1)[0])
+    except ValueError:
+        return False
+    if getattr(ip, "ipv4_mapped", None) is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_global and not (
+        ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast
+        or ip.is_reserved or ip.is_unspecified
+    )
 
 
 def _assert_public_url(url: str) -> None:
+    """SSRF guard: http(s) only and every resolved address must be public."""
     try:
-        validate_url(url)
-    except UnsafeURL as exc:
-        raise _UnsafeUrl(str(exc)) from exc
+        parsed = urlparse(url)
+        host = parsed.hostname
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    except ValueError as exc:
+        raise _UnsafeUrl("bad_url") from exc
+    if parsed.scheme not in ("http", "https") or not host:
+        raise _UnsafeUrl("bad_scheme_or_host")
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise _UnsafeUrl(f"dns_error: {exc}"[:120]) from exc
+    addrs = {info[4][0] for info in infos}
+    if not addrs or not all(_is_public_ip(a) for a in addrs):
+        raise _UnsafeUrl("non_public_address")
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):  # noqa: D401
+        return None
+
+
+def _send_once(method: str, url: str, timeout: float, ssl_ctx, headers: dict) -> tuple[int, str, str]:
+    """One request, no redirect following: (status, location, body_snippet)."""
+    try:
+        import httpx2  # type: ignore[import-not-found]
+    except ImportError:
+        httpx2 = None
+    if httpx2 is not None:
+        with httpx2.Client(follow_redirects=False, timeout=timeout, verify=ssl_ctx, headers=headers) as client:
+            with client.stream(method, url) as resp:
+                code = int(resp.status_code or 0)
+                snippet = ""
+                if code == 503 and method != "HEAD":
+                    buf = bytearray()
+                    for chunk in resp.iter_bytes():
+                        if not chunk:
+                            continue
+                        buf.extend(chunk[: 4096 - len(buf)])
+                        if len(buf) >= 4096:
+                            break
+                    snippet = bytes(buf).decode("utf-8", "ignore")
+                return code, str(resp.headers.get("location") or ""), snippet
+    opener = urllib.request.build_opener(_NoRedirect(), urllib.request.HTTPSHandler(context=ssl_ctx))
+    req = urllib.request.Request(url, headers=headers, method=method)
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            return int(getattr(resp, "status", 200) or 200), "", ""
+    except urllib.error.HTTPError as exc:
+        snippet = ""
+        if int(exc.code or 0) == 503 and method != "HEAD":
+            try:
+                snippet = exc.read(4096).decode("utf-8", "ignore")
+            except Exception:
+                snippet = ""
+        return int(exc.code or 0), str(exc.headers.get("Location") or "") if exc.headers else "", snippet
 
 
 def _fetch_following(method: str, url: str, timeout: float, ssl_ctx, headers: dict) -> tuple[int, str, str]:
-    """Fetch with per-hop DNS pinning and bounded response bytes."""
-    try:
-        response = safe_fetch(
-            url, method=method, timeout=timeout, headers=headers,
-            max_bytes=4096, max_redirects=_MAX_REDIRECTS,
-        )
-    except UnsafeURL as exc:
-        raise _UnsafeUrl(str(exc)) from exc
-    snippet = response.body.decode("utf-8", "ignore") if method != "HEAD" and response.status == 503 else ""
-    return response.status, response.url, snippet
+    """Follow up to 5 redirects manually, validating scheme + resolved IP on every hop."""
+    current = url
+    for _ in range(_MAX_REDIRECTS + 1):
+        _assert_public_url(current)
+        code, location, snippet = _send_once(method, current, timeout, ssl_ctx, headers)
+        if code in (301, 302, 303, 307, 308) and location:
+            current = urljoin(current, location)
+            continue
+        return code, current, snippet
+    return 0, current, "too_many_redirects"
 
 
 def _is_waf_challenge(code: int, snippet: str) -> bool:
@@ -287,10 +351,11 @@ def _default_http_check(url: str, timeout: float = 8.0) -> tuple[int, str, str]:
     retry GET after a DNS/TLS/connect-timeout failure (would only double the wait).
     """
     headers = {"User-Agent": _VALIDATOR_USER_AGENT}
+    ssl_ctx = _build_ssl_context()
     head_result: tuple[int, str, str] | None = None
     for method in ("HEAD", "GET"):
         try:
-            code, final, snippet = _fetch_following(method, url, timeout, None, headers)
+            code, final, snippet = _fetch_following(method, url, timeout, ssl_ctx, headers)
         except _UnsafeUrl as exc:
             return 0, "", f"ssrf_blocked: {exc}"
         except Exception as exc:
