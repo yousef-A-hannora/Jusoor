@@ -424,11 +424,13 @@ def run(conn, max_queries=20, cc_limit=200, deadline=None, log=print):
     summary = {"rule_list_pages": seed_rule_sources(conn), "searxng": "not reachable", "searxng_new": 0,
                "commoncrawl_new": 0}
     trouble = search_problem()
+    control.set_problem(conn, trouble)
     if trouble is None:
         summary["searxng"] = "ok"
         summary.update(search_pass(conn, max_queries, deadline, log))
         if summary["searxng"] == UNRELATED_STOPPED:
             search_health.mark_broken(SEARXNG_URL, UNRELATED_STOPPED)
+            control.set_problem(conn, UNRELATED_STOPPED)
     else:
         summary["searxng"] = trouble
         log("discovery: SearXNG at " + SEARXNG_URL + " is not used: " + trouble)

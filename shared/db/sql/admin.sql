@@ -36,3 +36,10 @@ CREATE TABLE IF NOT EXISTS work.agent_instances (
 
 CREATE INDEX IF NOT EXISTS agent_instances_active_idx
     ON work.agent_instances (agent_name, heartbeat_at DESC);
+
+-- What is wrong with an agent that still runs, for the dashboard (shared/agent_report.py). The row goes when it is over.
+CREATE TABLE IF NOT EXISTS work.agent_problems (
+    agent_name  TEXT PRIMARY KEY,
+    problem     TEXT NOT NULL,
+    since       TIMESTAMPTZ NOT NULL DEFAULT now()
+);

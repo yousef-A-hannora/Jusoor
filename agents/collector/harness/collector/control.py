@@ -91,6 +91,20 @@ def remove_heartbeat(conn, worker_id):
         pass
 
 
+def set_problem(conn, problem):
+    """Show on the admin dashboard what is wrong with the collector; None: nothing is."""
+    try:
+        if conn.execute("SELECT to_regclass('work.agent_problems') AS t").fetchone()["t"] is None:
+            return
+        if problem is None:
+            conn.execute("DELETE FROM work.agent_problems WHERE agent_name = 'collector'")
+        else:
+            conn.execute("""INSERT INTO work.agent_problems (agent_name, problem) VALUES ('collector', %s)
+                            ON CONFLICT (agent_name) DO UPDATE SET problem = EXCLUDED.problem""", (str(problem)[:300],))
+    except Exception:
+        pass
+
+
 def should_work(conn, worker_id):
     ctrl = get(conn, use_cache=False)
     if not ctrl["enabled"]:

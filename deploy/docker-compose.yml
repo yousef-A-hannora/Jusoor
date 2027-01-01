@@ -111,6 +111,7 @@ services:
       LEADS_DB_PATH: "postgresql://jusoor:${POSTGRES_PASSWORD}@postgres:5432/jusoor"
       CRM_SECRET_KEY: "${CRM_SECRET_KEY:-}"
       JUSOOR_AUTO_WORKERS: "0"
+      LLM_DAILY_USD: "${LLM_DAILY_USD:-5}"        # only shown on the admin dashboard; oracle-llm enforces it
       # The proxy on this server comes from Docker's own network. The visitor is the last address it added to X-Forwarded-For;
       # with "*" it would be the first one, which the visitor can invent.
       FORWARDED_ALLOW_IPS: "127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"

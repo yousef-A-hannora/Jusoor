@@ -146,3 +146,26 @@ input[dir="ltr"]::placeholder { direction: rtl; unicode-bidi: plaintext; text-al
 .mode-option .mode-title { display: inline; font-weight: 600; color: var(--ink); font-size: 1.02rem; }
 .mode-option p { margin: 8px 0 0; font-size: .9rem; color: var(--text); font-weight: 400; }
 .agent-box { background: #fff; display: flex; flex-direction: column; justify-content: space-between; }
+
+/* admin: report of the 24/7 agents */
+.report-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 16px; }
+.report-card { border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; background: #fff; }
+.report-card header { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.report-card h3 { margin: 0; font-size: 1rem; }
+.report-card .state { flex-shrink: 0; padding: 2px 10px; border-radius: 99px; font-size: .82rem; font-weight: 600; }
+.state.up { background: #d7efe4; color: #14603f; }
+.state.problem { background: #fdecc8; color: #7a4a00; }
+.state.paused { background: #e7edeb; color: #44564f; }
+.state.down { background: #f8dfdc; color: #93261b; }
+.report-main { margin: 12px 0 10px; }
+.report-card dl { margin: 0; font-size: .9rem; }
+.report-card dl div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-top: 1px solid var(--line); }
+.report-card dt { font-weight: 400; }
+.report-card dd { margin: 0; white-space: nowrap; color: var(--ink); font-weight: 600; text-align: end; }
+.report-problems { margin: 12px 0 0; padding: 10px 28px 10px 12px; border-radius: 8px; background: #fdf3df; color: #7a4a00; font-size: .88rem; overflow-wrap: anywhere; }
+.table-scroll { overflow-x: auto; }
+.report-table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+.report-table caption { text-align: start; font-weight: 600; color: var(--ink); padding-bottom: 8px; }
+.report-table th, .report-table td { padding: 8px 10px; border-top: 1px solid var(--line); text-align: start; white-space: nowrap; }
+.report-table tbody td, .report-table tbody tr:last-child th[dir] { text-align: end; font-variant-numeric: tabular-nums; }
+.report-table thead th:not(:first-child) { text-align: end; }

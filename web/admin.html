@@ -50,6 +50,24 @@
     </div>
   </section>
 
+  <!-- Report of the 24/7 agents: what is up, done today, stuck, tokens (GET /admin/agents/report) -->
+  <section class="card" style="margin-bottom:24px" aria-labelledby="report-title">
+    <div class="page-head" style="margin-bottom:14px">
+      <div>
+        <h2 style="font-size:1.4rem;margin:0 0 4px" id="report-title">تقرير الوكلاء اليوم</h2>
+        <p style="font-size:.94rem;margin:0" id="report-day">جارٍ تحميل التقرير…</p>
+      </div>
+    </div>
+    <div class="grid report-grid" id="report-grid"></div>
+    <div class="table-scroll" style="margin-top:20px">
+      <table class="report-table">
+        <caption>استهلاك نماذج اللغة اليوم</caption>
+        <thead><tr><th scope="col">الوكيل</th><th scope="col">الطلبات</th><th scope="col">رموز الإدخال</th><th scope="col">رموز الإخراج</th><th scope="col">التكلفة</th></tr></thead>
+        <tbody id="report-tokens"></tbody>
+      </table>
+    </div>
+  </section>
+
   <!-- 2. Live Database & Resource KPIs -->
   <section class="grid admin-kpis" style="margin-bottom:24px">
     <div class="card" style="padding:18px 20px">
@@ -327,6 +345,97 @@
     });
   }
 
+  const STATUS = {
+    up: ["يعمل", "up"],
+    problem: ["يعمل وبه مشكلة", "problem"],
+    paused: ["موقوف مؤقتًا", "paused"],
+    down: ["متوقف", "down"],
+  };
+  const OTHER_AGENTS = { scorer: "المُقيِّم (Scorer)", ticket_worker: "طلبات العملاء (Ticket worker)", judge: "مراقب الجودة (Judge)" };
+  const TODAY_ROWS = {
+    collector: (t) => [
+      ["شركات جديدة", t.new_companies.total],
+      ["منها ذهبية / فضية / برونزية", [t.new_companies.gold, t.new_companies.silver, t.new_companies.bronze]],
+      ["عمليات بحث / منها مفيدة", [t.searches, t.useful_searches]],
+    ],
+    enricher: (t) => [
+      ["شركات عولجت", t.done],
+      ["أصبحت ذهبية", t.became_gold],
+      ["مكتملة / جزئية / بلا نتيجة", [t.enriched, t.partial, t.not_found + t.other]],
+    ],
+    signal_collector: (t) => [
+      ["إشارات جديدة", t.new_signals],
+      ["شركات فُحصت", t.companies_checked],
+      ["مصادر تعمل / متوقفة", [t.feeds_ok, t.feeds_stopped]],
+    ],
+    embedder: (t) => [
+      ["شركات جُهِّزت", t.done],
+      ["فُحصت جودتها", t.checked],
+      ["صُحِّحت / أُعيدت إلى فضية", [t.cured, t.sent_back]],
+    ],
+  };
+  const PROBLEMS = {
+    web_search: () => "البحث في الويب لا يعطي نتائج صحيحة، فأوقفه النظام.",
+    stuck: (d) => `مهام عالقة: ${fmt(d)}`,
+    failed: (d) => `مهام فشلت اليوم: ${fmt(d)}`,
+    feed_stopped: (d) => `مصدر متوقف: ${d}`,
+  };
+
+  function ago(iso) {
+    if (!iso) return "لا يوجد";
+    const minutes = Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000));
+    const say = new Intl.RelativeTimeFormat("ar-u-nu-latn", { numeric: "auto" });
+    if (minutes < 1) return "الآن";
+    if (minutes < 60) return say.format(-minutes, "minute");
+    if (minutes < 2880) return say.format(-Math.round(minutes / 60), "hour");
+    return say.format(-Math.round(minutes / 1440), "day");
+  }
+
+  // several numbers go right to left, in the order of their names
+  const figure = (v) => [v].flat().map((n) => `<bdi dir="ltr">${fmt(n)}</bdi>`).join(" / ");
+  const row = (name, value) => `<div><dt>${name}</dt><dd>${value}</dd></div>`;
+
+  function renderReport(rep) {
+    document.querySelector("#report-day").textContent = `يوم ${rep.day}، ويبدأ عند منتصف الليل بتوقيت UTC (2 صباحًا بتوقيت القاهرة شتاءً).`;
+    document.querySelector("#report-grid").innerHTML = AGENT_META.map((a) => {
+      const info = rep.agents[a.key];
+      const [label, cls] = STATUS[info.status];
+      const [main, ...rest] = TODAY_ROWS[a.key](info.today);
+      const q = info.queue;
+      return `
+        <article class="report-card ${cls}">
+          <header><h3>${safe(a.title)}</h3><span class="state ${cls}">${label}</span></header>
+          <p class="report-main"><b class="kpi-num">${figure(main[1])}</b> ${main[0]}</p>
+          <dl>
+            ${rest.map(([n, v]) => row(n, figure(v))).join("")}
+            ${row("في الانتظار / قيد العمل", figure([q.waiting, q.running]))}
+            ${row("عالقة", figure(q.stuck))}
+            ${q.put_off ? row("مؤجلة لوقت لاحق", figure(q.put_off)) : ""}
+            ${row("النسخ العاملة", figure(info.instances))}
+            ${row("الرموز المستهلكة (Tokens)", figure(info.tokens.tokens_in + info.tokens.tokens_out))}
+            ${row("آخر نشاط", safe(ago(info.last_activity)))}
+          </dl>
+          ${info.problems.length ? `<ul class="report-problems">${info.problems.map((p) => `<li>${safe(PROBLEMS[p.code](p.detail))}</li>`).join("")}</ul>` : ""}
+        </article>`;
+    }).join("");
+
+    const line = (name, t, tag = "td") => `<tr><th scope="row">${safe(name)}</th>${[fmt(t.calls), fmt(t.tokens_in), fmt(t.tokens_out), "$" + Number(t.usd).toFixed(2)]
+      .map((v) => `<${tag} dir="ltr">${v}</${tag}>`).join("")}</tr>`;
+    const total = rep.tokens.total;
+    document.querySelector("#report-tokens").innerHTML =
+      AGENT_META.map((a) => line(a.title.replace(/^.*· /, ""), rep.agents[a.key].tokens)).join("")
+      + Object.entries(rep.tokens.others).map(([name, t]) => line(OTHER_AGENTS[name] || name, t)).join("")
+      + line(rep.tokens.daily_usd ? `الإجمالي (الحد اليومي $${rep.tokens.daily_usd})` : "الإجمالي", total, "th");
+  }
+
+  async function loadReport() {
+    try {
+      renderReport(await adminApi("/admin/agents/report"));
+    } catch (err) {
+      document.querySelector("#report-day").textContent = "تعذّر تحميل التقرير: " + err.message;
+    }
+  }
+
   async function loadAll(syncForm = false) {
     const [me, snap] = await Promise.all([
       adminApi("/admin/me"),
@@ -409,9 +518,11 @@
     }
   };
 
-  document.querySelector("#refresh-btn").onclick = () => loadAll(false).catch((e) => notify(e.message, true));
+  document.querySelector("#refresh-btn").onclick = () => { loadReport(); loadAll(false).catch((e) => notify(e.message, true)); };
   document.querySelector("#admin-logout").onclick = adminLogout;
 
+  loadReport();
+  setInterval(() => { if (!document.hidden) loadReport(); }, 30000);
   loadAll(true).catch((e) => notify(e.message, true));
   setInterval(() => {
     if (!document.hidden) loadAll(false).catch(() => {});

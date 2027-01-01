@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from api import auth
 from api.tickets import AUTH_SECONDS, WRONG_PASSWORDS, _check_auth_rate_limit, bearer, database, too_many
-from shared import admin, agent_manager, rate_limit
+from shared import admin, agent_manager, agent_report, rate_limit
 
 route = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -92,6 +92,11 @@ def admin_me(user_id=Depends(current_admin), conn=Depends(database)):
 @route.get("/dashboard")
 def get_admin_dashboard(_user_id=Depends(current_admin), conn=Depends(database)):
     return admin.dashboard_snapshot(conn, managed_status=agent_manager.manager.status())
+
+
+@route.get("/agents/report")
+def get_agents_report(_user_id=Depends(current_admin), conn=Depends(database)):
+    return agent_report.report(conn)
 
 
 @route.put("/agents/control")
