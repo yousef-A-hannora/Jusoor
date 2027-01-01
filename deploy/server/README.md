@@ -9,7 +9,7 @@ Every account starts with the free plan (3 searches a month). To give one anothe
 | File | What it does |
 |---|---|
 | [`deploy.sh`](deploy.sh) | puts one commit of `main` live; when the website does not answer, the last version comes back |
-| [`backup.sh`](backup.sh) | every day: database and settings, encrypted, to Oracle Object Storage; the last 14 days are kept |
+| [`backup.sh`](backup.sh) | every day: database and settings, encrypted, to Oracle Object Storage and to Google Drive; the last 14 days are kept |
 | [`restore.sh`](restore.sh) | lists the backups, tests one, or brings one back |
 
 ## Open the website
@@ -62,7 +62,7 @@ It needs these secrets in the GitHub environment `production`:
 
 ## Start again on a new server
 
-You need two things that are **not** on the server: access to the Oracle account, and the two backup passwords. Without the
+You need two things that are **not** on the server: access to the Oracle account or to the Google account, and the two backup passwords. Without the
 passwords nobody can read the backups. Keep them in a password manager.
 
 1. Install Docker, rclone and git. Clone this repository to `/srv/jusoor`.
@@ -70,6 +70,9 @@ passwords nobody can read the backups. Keep them in a password manager.
    - an `s3` remote named `oracle`: provider `Other`, the key, region `me-riyadh-1`, `no_check_bucket = true`,
      endpoint `https://<namespace>.compat.objectstorage.me-riyadh-1.oraclecloud.com`
    - a `crypt` remote named `jusoor-backup` on `oracle:jusoor-backups` with the two passwords
+   Without Oracle: a `drive` remote named `gdrive` with scope `drive.file` and **the same** Google client ID and secret (this scope
+   shows only files of that client), a `crypt` remote named `jusoor-gdrive` on `gdrive:jusoor-backups` with the same two
+   passwords, and `export BACKUP_REMOTE=jusoor-gdrive:` for the next steps.
 3. List the backups with `deploy/server/restore.sh`, then get the settings of the newest one:
    ```bash
    rclone copy jusoor-backup:daily/<backup>/config.tar.gz . && tar -xzf config.tar.gz

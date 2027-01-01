@@ -3,6 +3,7 @@
 #   deploy/server/restore.sh                      lists the backups
 #   deploy/server/restore.sh <backup> --test      loads it into a second database, checks it and removes it
 #   deploy/server/restore.sh <backup> --replace   replaces the live database (a copy of it is made first)
+# From Google Drive, when Oracle is gone: BACKUP_REMOTE=jusoor-gdrive: deploy/server/restore.sh ...
 # The settings of the backup are put in ./restored-config/ for a person to look at.
 set -euo pipefail
 
