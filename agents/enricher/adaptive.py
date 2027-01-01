@@ -1,4 +1,5 @@
 """Progressive enrichment with shared search, extraction and writing tools."""
+import logging
 import time
 
 from agents.enricher.context import CompanyContext, candidate_site, source_group
@@ -12,7 +13,13 @@ from agents.enricher.tools.normalize import (
     compute_data_level, extract_contacts_from_text, normalize_domain, normalize_website,
 )
 from agents.enricher.tools.social import SKIP_FB_PATHS, SocialCandidate
+from shared.config import use_collector
 from shared.schemas.enrichment_schemas import EnrichmentJob, EnrichmentResult, FieldEvidence
+
+use_collector()
+from harness.collector import people, structured  # noqa: E402
+
+logger = logging.getLogger("jusoor.enricher")
 
 
 class AdaptivePipeline(EnrichmentPipeline):
@@ -81,6 +88,27 @@ class AdaptivePipeline(EnrichmentPipeline):
                       for k, v in (("domain", domain), ("website", normalize_website(final))) if v})
         c.pages.append(final)
         c.observe(final, page.text, "structured", page.structured)
+        self._people(c, page)
+
+    def _people(self, c: CompanyContext, page):
+        """The decision makers that a page of the company's own website names (RULES.md rule 1), each with that page."""
+        try:
+            c.people += [{**p, "source_url": page.final_url} for p in people.extract(page.html, page.final_url)]
+            if not c.team_page:
+                c.team_page = next(iter(structured.contact_links(page.html, page.final_url, 1, structured.TEAM_WORDS)), None)
+        except Exception as error:                   # the fields of the company matter more than a page that cannot be read
+            logger.warning("people on %s: %r", page.final_url, error)
+
+    def _team(self, c: CompanyContext):
+        """One more page of an accepted website: the one about its team or its management, when it links to one."""
+        url = c.team_page
+        if not c.accepted_site or not url or url in c.visited or url in c.pages or normalize_domain(url) != c.accepted_site:
+            return
+        c.visited.add(url)
+        page = self.fetcher.fetch(url, country=c.job.country)
+        if not page.blocked and not page.error and page.html and normalize_domain(page.final_url) == c.accepted_site:
+            c.pages.append(page.final_url)
+            self._people(c, page)
 
     def _social(self, c: CompanyContext):
         c.social_done = True
@@ -143,6 +171,7 @@ class AdaptivePipeline(EnrichmentPipeline):
             c.trace.append(dict(action=action.kind, reason=action.reason, target=action.target,
                                 added=sorted(set(c.filled) - before),
                                 hints={k: sorted({e.source_url for e in obs}) for k, obs in c.observations.items()}))
+        self._team(c)
         if usage["rate_limits"] or usage["quota_skips"]:
             c.notes.append("llm_rate_limited")
         if usage["errors"]:
@@ -154,7 +183,7 @@ class AdaptivePipeline(EnrichmentPipeline):
             filled=c.filled, conflicts=c.conflicts, still_missing=c.remaining(),
             pages_read=c.pages, queries_used=c.queries, notes=c.notes, action_trace=c.trace,
             seconds=round(time.monotonic() - start, 3), previous_level=compute_data_level(c.original),
-            new_level=compute_data_level(c.facts()), llm_usage=dict(usage),
+            new_level=compute_data_level(c.facts()), llm_usage=dict(usage), people=c.people,
         )
         if not job.dry_run:
             self.writer.write(job, result)

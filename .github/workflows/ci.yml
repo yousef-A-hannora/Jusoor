@@ -77,7 +77,7 @@ jobs:
         run: |
           python -m shared.db.setup
           python -m tests.test_signal_collector
-      - run: python -m pytest -q tests/test_enricher.py tests/test_enricher_adaptive.py tests/test_enricher_budget.py tests/test_enricher_worker.py
+      - run: python -m pytest -q tests/test_enricher.py tests/test_enricher_adaptive.py tests/test_enricher_budget.py tests/test_enricher_worker.py tests/test_enricher_people.py
 
       - name: Collector
         working-directory: agents/collector

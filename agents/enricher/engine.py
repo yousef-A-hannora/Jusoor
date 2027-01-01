@@ -121,4 +121,4 @@ class Engine:
         # two sources that disagree about an empty field: the pipeline already took the better one or none, never a guess
         values = {name: (item.value, item.source_url, item.snippet or item.value, item.confidence)
                   for name, item in result.filled.items() if name != "domain"}       # the pipeline makes it from the website
-        return Found(STATUS[result.status], values)
+        return Found(STATUS[result.status], values, result.people)

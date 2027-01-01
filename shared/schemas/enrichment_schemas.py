@@ -72,6 +72,7 @@ class EnrichmentResult(BaseModel):
     notes: list[str] = Field(default_factory=list)
     llm_usage: dict[str, int] = Field(default_factory=dict)
     action_trace: list[dict[str, Any]] = Field(default_factory=list)
+    people: list[dict[str, str]] = Field(default_factory=list)      # decision makers the company's own pages name
 
 
 class EvalItemScore(BaseModel):

@@ -43,6 +43,8 @@ class CompanyContext:
     extracted_through: int = 0
     social_site: str | None = None
     search_down: bool = False
+    people: list[dict] = field(default_factory=list)
+    team_page: str | None = None
 
     def __post_init__(self):
         self.original = dict(self.job.known, company_name=self.job.company_name, country=self.job.country)

@@ -199,7 +199,7 @@ The report calls this P0. I put it at P1, because the cost per ticket is small o
 - **Cause:** people were read only from hidden structured data (JSON-LD). Under 3% of saved company pages have it.
 - **Done:** the visible text is read too: a name beside a decision-making title, in English and Arabic (`harness/collector/people_text.py`). Privacy rules are the same (RULES.md rule 1). When it is not clear that the person belongs to this company, nothing is stored: clients' opinions, article authors, titles that name another company.
 - **Measured** on 14,000 saved pages: 277 more pages with people, next to 378 with structured data. In a sample of 100 sites one of the listed answers was wrong, and it is fixed. This was a check by eye that the names and titles make sense, not against the companies themselves.
-- **Limits:** still few pages name anyone, and few people have an email or phone. An invented person on an unfinished site cannot be recognised. The enricher's default engine (`adaptive`) does not collect people yet.
+- **Limits:** still few pages name anyone, and few people have an email or phone. An invented person on an unfinished site cannot be recognised. The enricher's default engine (`adaptive`) reads them too since 2027-01-01, from the pages it opens and one team page: 9 of 130 websites named somebody. Some are sample names that a website template left there.
 - **To do on the server:** read the pages that are already saved, without visiting the sites. First count, then save:
   `docker compose -f deploy/docker-compose.yml exec collector python -m harness.collector people-from-pages` and the same with `--save`.
 - **Done when:** the share of leads with a named person is measured on a new live test.

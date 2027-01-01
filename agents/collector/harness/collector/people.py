@@ -134,7 +134,9 @@ def extract(html, url):
 def clean(person, company):
     """A row for core.decision_makers, or None. company: the cleaned company (domain, country)."""
     name = re.sub(r"\s+", " ", str(person.get("full_name") or "")).strip()
+    name = re.sub(r"^meet (?=\S+ \S)", "", name, flags=re.I)        # the heading "Meet Mona Adel"
     title = re.sub(r"\s+", " ", str(person.get("job_title") or "")).strip()
+    title = re.sub(r"^\[\s*(.*?)\s*\]$", r"\1", title)
     group = role_group(title)
     if not group or not 3 <= len(name) <= 100 or len(title) > 150 or re.search(r"[\d@/<>]", name):
         return None
@@ -150,7 +152,8 @@ def clean(person, company):
 
 
 def save(conn, company, people, source, source_url):
-    """Insert or refresh the company's decision makers. Returns how many were stored."""
+    """Insert or refresh the company's decision makers. Returns how many were stored. A person read on another page than the
+    record (the team page) brings their own source_url."""
     if not source_url:
         return 0                                     # no proof, no row
     stored = 0
@@ -159,6 +162,8 @@ def save(conn, company, people, source, source_url):
         if row is None:
             continue
         key = company["company_key"]
+        page = person.get("source_url")
+        page = page if re.match(r"https?://\S+$", str(page or "")) else source_url
         if conn.execute("SELECT 1 FROM meta.people_optout WHERE company_key = %s AND name_key = %s",
                         (key, row["name_key"])).fetchone():
             continue
@@ -172,7 +177,7 @@ def save(conn, company, people, source, source_url):
                    profile_url = coalesce(EXCLUDED.profile_url, d.profile_url),
                    source = EXCLUDED.source, source_url = EXCLUDED.source_url, last_seen_at = now()""",
             (key, row["name_key"], row["full_name"], row["job_title"], row["role_group"], row["email"], row["phone"],
-             row["profile_url"], source, source_url))
+             row["profile_url"], source, page))
         stored += 1
     return stored
 

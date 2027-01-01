@@ -47,11 +47,13 @@ def fake_search(self, query, language, page):
 def fake_fetch(self, domain, url, country, check_robots):
     opened.append(url)
     text = "Nile Valves, Cairo, Egypt. We make steel valves for water networks and refineries. Call +20223456780."
-    return FetchedPage(url=url, final_url=url, status=200, html="<html></html>", text=text, structured={
+    return FetchedPage(url=url, final_url=url, status=200, html=PAGE, text=text, structured={
         "company_name": "Nile Valves", "phone": "+20223456780", "city": "Cairo",
         "description": "Nile Valves makes steel valves for water networks and refineries in Egypt."})
 
 
+PAGE = """<html><script type="application/ld+json">{"@type":"Organization","name":"Nile Valves","url":"https://nilevalves.com",
+"founder":{"@type":"Person","name":"Mona Adel","jobTitle":"Founder"}}</script></html>"""
 SearxngSearchTool._search = fake_search
 search_health.problem = lambda base: None
 PoliteFetcher._fetch = fake_fetch
@@ -87,6 +89,9 @@ pipeline.process(conn)
 company = conn.execute("SELECT * FROM core.companies WHERE company_id = %s", (nile,)).fetchone()
 assert company["data_level"] == "gold" and company["domain"] == "nilevalves.com" and company["company_key"] == "n:1", dict(company)
 assert conn.execute("SELECT count(*) AS n FROM core.companies").fetchone()["n"] == 2, "no second company"
+owner = conn.execute("SELECT full_name, role_group, source, source_url FROM core.decision_makers WHERE company_key = 'n:1'").fetchall()
+assert [(o["full_name"], o["role_group"], o["source"]) for o in owner] == [("Mona Adel", "owner", "agent4_enrichment")], owner
+assert owner[0]["source_url"].startswith("https://nilevalves.com"), "with the page that names the person"
 assert conn.execute("SELECT 1 FROM work.jobs WHERE kind = 'embed' AND key = %s", (str(nile),)).fetchone(), "next: check and vector"
 
 # the web search is broken: a company whose website was read is finished, one without a website waits for the search
