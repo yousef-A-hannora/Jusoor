@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import time
 from functools import lru_cache
@@ -18,8 +19,10 @@ from shared import plans
 from shared.config import COLLECTOR_DIR, ROOT
 from shared.db.setup import connect, setup
 
+logger = logging.getLogger("jusoor.admin")
 DEFAULT_ADMIN_EMAIL = "admin@jusoor.io"
-DEFAULT_ADMIN_PASSWORD = "JusoorAdmin2026!"
+PUBLISHED = {"JusoorAdmin2026!"}      # was the default in this public repository: never accepted
+MIN_PASSWORD = 12
 
 AGENT_NAMES = ("collector", "enricher", "signal_collector", "embedder")
 VALID_MODES = ("database_enrichment", "country_enrichment", "category_enrichment")
@@ -137,11 +140,12 @@ def category_like_patterns(category_id: str | None) -> list[str]:
     return [f"%{t}%" for t in terms[:24]]
 
 
-def configured_admin_credentials() -> tuple[str, str]:
+def configured_admin_credentials() -> tuple[str, str | None]:
+    """The password is None without a usable ADMIN_PASSWORD: then there is no admin account."""
     env_file = dotenv_values(ROOT / ".env") if (ROOT / ".env").exists() else {}
     email = (os.environ.get("ADMIN_EMAIL") or env_file.get("ADMIN_EMAIL") or DEFAULT_ADMIN_EMAIL).strip().lower()
-    password = (os.environ.get("ADMIN_PASSWORD") or env_file.get("ADMIN_PASSWORD") or DEFAULT_ADMIN_PASSWORD).strip()
-    return email, password
+    password = (os.environ.get("ADMIN_PASSWORD") or env_file.get("ADMIN_PASSWORD") or "").strip()
+    return email, password if len(password) >= MIN_PASSWORD and password not in PUBLISHED else None
 
 
 def ensure_admin_schema(conn) -> None:
@@ -158,13 +162,18 @@ def seed_admin(
     name: str = "Jusoor Admin",
     reset_password: bool = False,
 ) -> dict[str, Any]:
-    """Create or promote the seeded admin account. Safe and idempotent."""
+    """Create the admin account from ADMIN_EMAIL and ADMIN_PASSWORD. Safe and idempotent. Without a usable ADMIN_PASSWORD
+    nobody is made admin. An account that exists already and is not admin gets this password and loses its sessions:
+    anybody can register an email on the website, also this one."""
     ensure_admin_schema(conn)
     cfg_email, cfg_password = configured_admin_credentials()
     target_email = (email or cfg_email).strip().lower()
     target_password = password or cfg_password
-    if len(target_password) < 8:
-        raise ValueError("Admin password must be at least 8 characters")
+    if target_password is None:
+        logger.warning("No admin account: set ADMIN_PASSWORD (at least %d characters, your own)", MIN_PASSWORD)
+        return {"user_id": None, "email": None, "created": False}
+    if len(target_password) < MIN_PASSWORD or target_password in PUBLISHED:
+        raise ValueError(f"The admin password must have at least {MIN_PASSWORD} characters and be your own")
 
     with conn.transaction():
         existing = conn.execute(
@@ -185,14 +194,13 @@ def seed_admin(
             created = True
         else:
             user_id = existing["user_id"]
-            if reset_password or password is not None:
+            if reset_password or password is not None or not existing["is_admin"]:
                 hashed = auth.hash_password(target_password)
                 conn.execute(
                     "UPDATE app.users SET is_admin = TRUE, password_hash = %s, name = coalesce(name, %s) WHERE user_id = %s",
                     (hashed, name, user_id),
                 )
-            elif not existing["is_admin"]:
-                conn.execute("UPDATE app.users SET is_admin = TRUE WHERE user_id = %s", (user_id,))
+                conn.execute("DELETE FROM app.sessions WHERE user_id = %s", (user_id,))
             plans.ensure_plan(conn, user_id)
             created = False
     return {"user_id": str(user_id), "email": target_email, "created": created}

@@ -97,7 +97,7 @@ services:
     <<: *service
     build: {context: .., dockerfile: deploy/Dockerfile, target: crawler}
     restart: "no"
-    environment: *env
+    environment: {<<: *env, ADMIN_EMAIL: "${ADMIN_EMAIL:-}", ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"}
     command: ["shared.db.setup"]
     depends_on:
       postgres: {condition: service_healthy}
@@ -111,6 +111,8 @@ services:
       LEADS_DB_PATH: "postgresql://jusoor:${POSTGRES_PASSWORD}@postgres:5432/jusoor"
       CRM_SECRET_KEY: "${CRM_SECRET_KEY:-}"
       JUSOOR_AUTO_WORKERS: "0"
+      ADMIN_EMAIL: "${ADMIN_EMAIL:-}"            # the admin dashboard, /admin.html
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"      # empty: there is no admin account
       LLM_DAILY_USD: "${LLM_DAILY_USD:-5}"        # only shown on the admin dashboard; oracle-llm enforces it
       # The proxy on this server comes from Docker's own network. The visitor is the last address it added to X-Forwarded-For;
       # with "*" it would be the first one, which the visitor can invent.
@@ -178,6 +180,14 @@ services:
       JUSOOR_SIGNALS_APPROVED: ${JUSOOR_SIGNALS_APPROVED:-0}
       SIGNAL_COLLECTOR_SLOTS: ${SIGNAL_COLLECTOR_SLOTS:-4}
     command: ["agents.signal_collector.service"]
+
+  judge:                                          # another model checks a small sample of the enricher and the signals every day
+    <<: *service
+    environment:
+      <<: *data-env
+      JUDGE_MODEL: ${JUDGE_MODEL:-meta.llama-3.3-70b-instruct}
+      JUDGE_SAMPLE: ${JUDGE_SAMPLE:-20}
+    command: ["agents.judge"]
 
   searxng:                                        # web search of the collector, the enricher and the signal collector
     image: searxng/searxng:latest

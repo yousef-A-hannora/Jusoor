@@ -25,6 +25,7 @@ def setup(conn):
         conn.execute((SQL_DIR / "app.sql").read_text(encoding="utf-8"))
         conn.execute((SQL_DIR / "signals.sql").read_text(encoding="utf-8"))
         conn.execute((SQL_DIR / "quality.sql").read_text(encoding="utf-8"))
+        conn.execute((SQL_DIR / "judge.sql").read_text(encoding="utf-8"))
         conn.execute((SQL_DIR / "odoo.sql").read_text(encoding="utf-8"))
         conn.execute((SQL_DIR / "admin.sql").read_text(encoding="utf-8"))
     if conn.execute("SELECT 1 FROM pg_available_extensions WHERE name = 'vector'").fetchone() is None:
@@ -44,5 +45,5 @@ if __name__ == "__main__":
     print(
         "schema ready; embeddings "
         + ("ready" if ready else "off (no pgvector extension in this Postgres image)")
-        + f"; admin ready ({seeded['email']})"
+        + (f"; admin ready ({seeded['email']})" if seeded["email"] else "; no admin account (set ADMIN_PASSWORD)")
     )

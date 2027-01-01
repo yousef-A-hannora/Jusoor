@@ -399,7 +399,7 @@ class TestAutoWorkersLifespan(unittest.TestCase):
             self.assertFalse(api_main._should_auto_start_workers())
         with patch.dict("os.environ", {"JUSOOR_AUTO_WORKERS": "1", "JUSOOR_PG_DSN": ""}, clear=False):
             self.assertFalse(api_main._should_auto_start_workers())
-        with patch.dict("os.environ", {"JUSOOR_AUTO_WORKERS": "1", "JUSOOR_PG_DSN": "postgresql://x/y"}, clear=False):
+        with patch.dict("os.environ", {"JUSOOR_AUTO_WORKERS": "1", "JUSOOR_PG_DSN": "postgresql://x/y", "JUSOOR_AGENT_SPAWNER": "0"}, clear=False):
             self.assertTrue(api_main._should_auto_start_workers())
 
     def test_lifespan_starts_and_terminates_all_default_workers(self):
@@ -416,16 +416,16 @@ class TestAutoWorkersLifespan(unittest.TestCase):
             return proc
 
         async def run_lifecycle():
-            with patch.dict("os.environ", {"JUSOOR_AUTO_WORKERS": "1", "JUSOOR_PG_DSN": "postgresql://x/y"}, clear=False):
+            with patch.dict("os.environ", {"JUSOOR_AUTO_WORKERS": "1", "JUSOOR_PG_DSN": "postgresql://x/y", "JUSOOR_AGENT_SPAWNER": "0"}, clear=False):
                 with patch.object(api_main.subprocess, "Popen", side_effect=fake_popen):
                     async with api_main.lifespan(api_main.app):
-                        self.assertEqual(len(started), 3)
+                        self.assertEqual(len(started), 2)
 
         asyncio.run(run_lifecycle())
         mods = [cmd[2] for cmd, _ in started]
         self.assertEqual(
             mods,
-            ["workflow.ticket_worker", "agents.scorer.service", "agents.signal_collector.service"],
+            ["workflow.ticket_worker", "agents.scorer.service"],      # the 24/7 agents: shared/agent_manager.py
         )
         for _, proc in started:
             proc.terminate.assert_called_once()

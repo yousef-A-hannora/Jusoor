@@ -332,3 +332,10 @@ Write a failing test before each fix, and run the CI tests after it. Repeat the 
 ### 32. The enricher stopped behind companies that waited for the web search
 - **On the server:** after its approval on 2027-01-01 it did 374 companies in six minutes and stopped. 126 waited for the broken search, and the planner adds work only when fewer than 100 wait. *Live*
 - **Done:** a company whose website was read is finished without the search. Jobs put off until later no longer count as waiting, up to one batch.
+
+### 33. Nobody measured if the results are right
+- **Done:** `agents/judge` is a service that reads a random sample every day: 20 new results of the enricher and 20 signals. The model is Oracle's `llama-3.3-70b`, not the one that made them. It only reports: `python -m agents.judge report`.
+- Three results that are known to be wrong are mixed into each sample. When the judge misses two of them, its numbers of that day are `untrusted`. Less than 90% right is `low`.
+- **Measured** on 70 real results ([`judge-check-2027-01-01.csv`](judge-check-2027-01-01.csv)): it agreed with Claude's labels in all clear cases but one. One sentence of the prompt was changed after the first run on the same results. A person still has to fill `your_label`.
+- **Cost:** about 0.02 USD a day.
+- **Still open:** the collector and the scorer, and alerts.

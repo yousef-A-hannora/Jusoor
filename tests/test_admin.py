@@ -116,6 +116,31 @@ check(seeded["email"] == "boss@jusoor.test" and seeded["created"], "seeded admin
 
 client = TestClient(app)
 
+# No admin without the owner's own secret: this repository is public, so a password written in it is known to everybody
+def admins():
+    return {r["email"] for r in conn.execute("SELECT email FROM app.users WHERE is_admin")}
+
+
+own = os.environ.pop("ADMIN_PASSWORD")
+conn.execute("DELETE FROM app.users")
+for given in (None, "JusoorAdmin2026!", "short-one"):
+    os.environ.pop("ADMIN_PASSWORD", None)
+    if given:
+        os.environ["ADMIN_PASSWORD"] = given
+    check(admin.seed_admin(conn)["email"] is None and admins() == set(), f"no admin account with ADMIN_PASSWORD={given!r}")
+for taken in ("admin@jusoor.io", "boss@jusoor.test"):
+    assert client.post("/auth/register", json={"email": taken, "password": "attacker123"}).status_code == 201
+os.environ.pop("ADMIN_PASSWORD", None)
+admin.seed_admin(conn)
+check(admins() == set(), "an account that somebody registered with the admin's email does not become admin")
+stolen = client.post("/auth/login", json={"email": "boss@jusoor.test", "password": "attacker123"}).json()["access_token"]
+os.environ["ADMIN_PASSWORD"] = own
+admin.seed_admin(conn)
+check(admins() == {"boss@jusoor.test"}, "with the owner's secret the account is the admin")
+check(client.post("/admin/login", json={"email": "boss@jusoor.test", "password": "attacker123"}).status_code == 401
+      and client.get("/admin/dashboard", headers={"Authorization": "Bearer " + stolen}).status_code == 401,
+      "whoever registered it before is out: another password, no open session")
+
 # Regular client cannot log into admin panel
 assert client.post("/auth/register", json={"email": "user@client.co", "password": "password123"}).status_code == 201
 user_tok = client.post("/auth/login", json={"email": "user@client.co", "password": "password123"}).json()["access_token"]
