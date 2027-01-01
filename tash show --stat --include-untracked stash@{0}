@@ -1,0 +1,5 @@
+[33m7a9953d[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m)[m HEAD@{Fri Jan 1 21:17:48 2027}: checkout: moving from observability to main
+[33m55a9266[m[33m ([m[1;31morigin/observability[m[33m, [m[1;32mobservability[m[33m)[m HEAD@{Fri Jan 1 21:17:35 2027}: reset: moving to HEAD
+[33m55a9266[m[33m ([m[1;31morigin/observability[m[33m, [m[1;32mobservability[m[33m)[m HEAD@{Fri Jan 1 21:09:34 2027}: reset: moving to HEAD~
+[33mc69a530[m HEAD@{Fri Jan 1 21:09:13 2027}: commit: fix: delete repeated lines from merging step
+[33m55a9266[m[33m ([m[1;31morigin/observability[m[33m, [m[1;32mobservability[m[33m)[m HEAD@{Fri Jan 1 20:50:39 2027}: commit (merge): Merge branch 'observability' of https://github.com/yousef-A-hannora/Jusoor into observability

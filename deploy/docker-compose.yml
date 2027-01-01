@@ -85,15 +85,7 @@ services:
     volumes: ["../agents/collector/data:/srv/data/collector", "../data/enricher:/srv/data/enricher"]
     entrypoint: ["chown", "-R", "app:app", "/srv/data/collector", "/srv/data/enricher"]
 
-  folders:                                        # gives the two writable folders to the services' user, then stops
-    image: jusoor/service:2.0
-    user: "0"
-    network_mode: none
-    cap_drop: [ALL]
-    cap_add: [CHOWN, DAC_READ_SEARCH]
-    volumes: ["../agents/collector/data:/srv/data/collector", "../data/enricher:/srv/data/enricher"]
-    entrypoint: ["chown", "-R", "app:app", "/srv/data/collector", "/srv/data/enricher"]
-
+ 
   setup:                                          # creates or updates the schema, then stops
     <<: *service
     build: {context: .., dockerfile: deploy/Dockerfile, target: crawler}
@@ -102,7 +94,6 @@ services:
     command: ["shared.db.setup"]
     depends_on:
       postgres: {condition: service_healthy}
-      folders: {condition: service_completed_successfully}
       folders: {condition: service_completed_successfully}
 
   # ---- the client's side: talks through the queue ----
@@ -137,8 +128,6 @@ services:
     environment:
       <<: *env
       JUSOOR_SEARXNG_URL: "http://searxng:8080"
-      SIGNAL_CHECK_MODEL: ${SIGNAL_CHECK_MODEL:-${DATA_LLM_MODEL:-google/gemini-2.5-flash-lite}}
-      SIGNAL_CHECK_FALLBACK_MODEL: ${SIGNAL_CHECK_FALLBACK_MODEL-${DATA_LLM_MODEL:-openai/gpt-4.1-mini}}
       SIGNAL_CHECK_MODEL: ${SIGNAL_CHECK_MODEL:-${DATA_LLM_MODEL:-google/gemini-2.5-flash-lite}}
       SIGNAL_CHECK_FALLBACK_MODEL: ${SIGNAL_CHECK_FALLBACK_MODEL-${DATA_LLM_MODEL:-openai/gpt-4.1-mini}}
       SIGNAL_CHECK_MIN_CONFIDENCE: ${SIGNAL_CHECK_MIN_CONFIDENCE:-0.70}
