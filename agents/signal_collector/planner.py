@@ -9,7 +9,7 @@ from typing import Any
 import yaml
 
 from agents.enricher.backlog import CONSUMER
-from shared import mq
+from shared import admin, mq
 
 BATCH = 200
 TRIAL = int(os.environ.get("SIGNALS_TRIAL", "200"))
@@ -66,7 +66,16 @@ def sync_feeds(conn, feeds_path: str | Path | None = None) -> list[dict[str, Any
 
 def schedule_due_feeds(conn, feeds_path: str | Path | None = None) -> int:
     """Enqueue signal_feed jobs in a single query with exponential failure backoff."""
+    ctrl = admin.get_agent_control(conn, use_cache=True)
+    if not ctrl["enabled"]:
+        return 0
+    focus_country = ctrl["target_country"] if ctrl["mode"] == "country_enrichment" else None
     feeds = sync_feeds(conn, feeds_path)
+    if focus_country:
+        feeds = [
+            f for f in feeds
+            if not f.get("country") or str(f.get("country")).upper() in (focus_country, "MENA")
+        ]
     if not feeds:
         return 0
     names = [str(f["name"]) for f in feeds]
@@ -102,9 +111,10 @@ def _free_clause(recheck_days: int) -> str:
     )
 
 
-def _watched_ticket_leads(conn, limit: int) -> list[int]:
+def _watched_ticket_leads(conn, limit: int, *, focus_where: str = "", focus_params: dict | None = None) -> list[int]:
     if conn.execute("SELECT to_regclass('app.tickets') AS t").fetchone()["t"] is None:
         return []
+    extra = f"AND {focus_where}" if focus_where else ""
     rows = conn.execute(
         f"""SELECT c.company_id
             FROM app.ticket_leads l
@@ -114,20 +124,31 @@ def _watched_ticket_leads(conn, limit: int) -> list[int]:
               AND t.watch_until > now()
               AND l.rank <= 50
               AND {_free_clause(RECHECK_ACTIVE_DAYS)}
+              {extra}
             GROUP BY c.company_id
             ORDER BY MIN(l.rank), c.company_id
-            LIMIT %s""",
-        (limit,),
+            LIMIT %(limit)s""",
+        {"limit": limit, **(focus_params or {})},
     ).fetchall()
     return [row["company_id"] for row in rows]
 
 
-def _b2b_gold(conn, limit: int, recheck_days: int, *, only_never_checked: bool = False) -> list[int]:
+def _b2b_gold(
+    conn,
+    limit: int,
+    recheck_days: int,
+    *,
+    only_never_checked: bool = False,
+    focus_where: str = "",
+    focus_params: dict | None = None,
+) -> list[int]:
     extra = (
         "AND NOT EXISTS (SELECT 1 FROM analytics.signal_checks sc WHERE sc.company_key = c.company_key)"
         if only_never_checked
         else ""
     )
+    if focus_where:
+        extra += f" AND {focus_where}"
     rows = conn.execute(
         f"""SELECT c.company_id
             FROM core.companies c
@@ -137,13 +158,19 @@ def _b2b_gold(conn, limit: int, recheck_days: int, *, only_never_checked: bool =
               {extra}
             ORDER BY c.company_id
             LIMIT %(limit)s""",
-        {"consumer": CONSUMER, "limit": limit},
+        {"consumer": CONSUMER, "limit": limit, **(focus_params or {})},
     ).fetchall()
     return [row["company_id"] for row in rows]
 
 
 def top_up(conn) -> int:
     """Enqueue signal_company jobs by priority: watched leads -> new B2B gold -> rotating refresh."""
+    ctrl = admin.get_agent_control(conn, use_cache=True)
+    if not ctrl["enabled"]:
+        return 0
+    focus_where, focus_params = admin.scope_sql_filter(
+        ctrl["mode"], ctrl["target_country"], ctrl["target_category"], alias="c"
+    )
     waiting = conn.execute(
         "SELECT count(*) AS n FROM work.jobs WHERE kind = 'signal_company' AND state IN ('queued', 'running')"
     ).fetchone()["n"]
@@ -160,9 +187,9 @@ def top_up(conn) -> int:
     added = 0
     chosen: set[int] = set()
     for priority, fetch_fn in (
-        (1, lambda n: _watched_ticket_leads(conn, n)),
-        (2, lambda n: _b2b_gold(conn, n, RECHECK_ACTIVE_DAYS, only_never_checked=True)),
-        (3, lambda n: _b2b_gold(conn, n, RECHECK_QUIET_DAYS, only_never_checked=False)),
+        (1, lambda n: _watched_ticket_leads(conn, n, focus_where=focus_where, focus_params=focus_params)),
+        (2, lambda n: _b2b_gold(conn, n, RECHECK_ACTIVE_DAYS, only_never_checked=True, focus_where=focus_where, focus_params=focus_params)),
+        (3, lambda n: _b2b_gold(conn, n, RECHECK_QUIET_DAYS, only_never_checked=False, focus_where=focus_where, focus_params=focus_params)),
     ):
         if added >= room:
             break

@@ -133,7 +133,8 @@ const ERROR_MESSAGES_AR = {
   "email already registered": "هذا البريد الإلكتروني مسجّل بالفعل.",
   "not authenticated": "يُرجى تسجيل الدخول أولًا.",
   "ticket not found": "التذكرة غير موجودة.",
-  "monthly run quota exceeded": "تم استهلاك الحد الشهري لعمليات البحث في باقتك.",
+  "this search is still running": "لا يزال البحث الحالي جاريًا. انتظر حتى ينتهي.",
+  "tell us about your company first": "أخبرنا عن شركتك في المحادثة أولًا.",
   "too many authentication attempts. try again later.": "محاولات تسجيل دخول كثيرة. يُرجى المحاولة لاحقًا.",
   "answers exceed allowed limits": "الإجابات تتجاوز الحد المسموح به.",
   "connect your odoo first": "اربط Odoo أولًا.",
@@ -142,6 +143,7 @@ const ERROR_MESSAGES_AR = {
   "the server is not ready to keep api keys yet": "الخادم غير مهيأ لحفظ مفاتيح Odoo حاليًا.",
   "provide at least 2 alphanumeric characters.": "أدخل حرفين على الأقل للبحث.",
   "demo rate limit exceeded (5 requests per hour).": "تم تجاوز حد التجربة المجانية (5 مرات في الساعة). سجّل حسابًا للمتابعة.",
+  "admin access required": "هذا الحساب غير مخوّل للدخول إلى لوحة المشرف.",
 };
 
 function localizeError(msg) {
@@ -149,6 +151,7 @@ function localizeError(msg) {
   const key = msg.trim().toLowerCase();
   if (ERROR_MESSAGES_AR[key]) return ERROR_MESSAGES_AR[key];
   if (key.includes("country not allowed") || key.includes("countries not allowed")) return "الدولة المطلوبة غير مشمولة في باقتك الحالية.";
+  if (key.startsWith("lead quota")) return "استهلكت كل العملاء المتاحين في باقتك.";
   if (key.includes("quota")) return "تم تجاوز الحد المسموح به في باقتك الحالية.";
   if (key.includes("rate limit")) return "تم تجاوز حد الاستخدام المؤقت. يُرجى المحاولة لاحقًا.";
   if (key.includes("odoo")) return "تعذّر إتمام العملية مع Odoo: " + msg;
@@ -204,6 +207,14 @@ function industryName(raw) {
 
 function badges(items) {
   return `<div class="badges">${items.map((x) => `<span class="badge" dir="auto">${safe(x)}</span>`).join("")}</div>`;
+}
+
+// قائمة اختيار الدولة. counts: { EG: 12, KW: 3 }
+function countryOptions(counts, chosen = "") {
+  const all = Object.values(counts).reduce((sum, n) => sum + n, 0);
+  const option = (code, name, n) => `<option value="${safe(code)}" ${code === chosen ? "selected" : ""}>${safe(name)} (${n})</option>`;
+  return option("", "كل الدول", all) + Object.entries(counts).sort((a, b) => b[1] - a[1])
+    .map(([code, n]) => option(code, COUNTRIES[code] || code, n)).join("");
 }
 
 function showEmpty(title, text) {

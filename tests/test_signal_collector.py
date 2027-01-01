@@ -393,7 +393,7 @@ def test_verifier_and_canonicalize() -> None:
     async def fake_turn(name: str):
         turns_seen.append(name)
 
-    async def fake_ask(_sys: str, _data: dict[str, Any], model: str | None = None, max_tokens: int = 900):
+    async def fake_ask(_sys: str, _data: dict[str, Any], model: str | None = None, max_tokens: int = 900, **_kw):
         models_seen.append(model or "")
         tokens_seen.append(max_tokens)
         if len(models_seen) == 1:
@@ -435,7 +435,7 @@ def test_verifier_and_canonicalize() -> None:
     ]
     scaled_tokens: list[int] = []
 
-    async def fake_ask_scale(_sys: str, _data: dict[str, Any], model: str | None = None, max_tokens: int = 900):
+    async def fake_ask_scale(_sys: str, _data: dict[str, Any], model: str | None = None, max_tokens: int = 900, **_kw):
         scaled_tokens.append(max_tokens)
         return {"results": []}
 
@@ -811,7 +811,7 @@ def test_live_postgres_integration() -> None:
                 )
 
                 # Run 2: LLM succeeds -> signal saved, ETag advances to '"new-etag"', EntityMatcher cached!
-                async def fake_feed_llm(_sys, _data, model=None, max_tokens=900):
+                async def fake_feed_llm(_sys, _data, model=None, max_tokens=900, **_kw):
                     return {
                         "results": [{
                             "id": 1,
@@ -913,7 +913,7 @@ def test_live_postgres_integration() -> None:
 
             llm_urls_batched: list[list[str]] = []
 
-            async def fake_comp_llm(_sys, data, model=None, max_tokens=900):
+            async def fake_comp_llm(_sys, data, model=None, max_tokens=900, **_kw):
                 batch_urls = [r["url"] for r in data["results"]]
                 llm_urls_batched.append(batch_urls)
                 if batch_urls == ["https://www.alphapack-test.eg/news/disclosure"]:
@@ -1148,7 +1148,7 @@ def test_phase0_regressions() -> None:
         {"id": 1, "same_company": True, "is_event": True, "type": "hiring", "date": "2026-12-20", "quote": "new", "confidence": 0.92},  # <8 chars
     ]
     for idx_bc, bad_row in enumerate(bad_confs):
-        async def _mock_bad(_s, _d, model=None, max_tokens=900, _r=bad_row):
+        async def _mock_bad(_s, _d, model=None, max_tokens=900, _r=bad_row, **_kw):
             return {"results": [_r]}
         with patch.object(llm, "available", return_value=True), patch.object(llm, "ask_json", side_effect=_mock_bad):
             got_bc, ok_bc = run(sv.verify_company_batch(sv_comp, [sv_cand]))
@@ -1160,13 +1160,13 @@ def test_phase0_regressions() -> None:
         text="Acme Packaging is hiring new packaging engineers in Cairo.",
         source="news.acme.eg", source_kind="feed_news", published_date="2026-08-20",  # >120d old
     )
-    async def _mock_invented_date(_s, _d, model=None, max_tokens=900):
+    async def _mock_invented_date(_s, _d, model=None, max_tokens=900, **_kw):
         return {"results": [{"id": 1, "same_company": True, "is_event": True, "type": "hiring", "date": "2026-12-27", "quote": "hiring new packaging engineers", "confidence": 0.95}]}
     with patch.object(llm, "available", return_value=True), patch.object(llm, "ask_json", side_effect=_mock_invented_date):
         got_sh, ok_sh = run(sv.verify_company_batch(sv_comp, [stale_hiring_cand]))
     check(ok_sh and got_sh == [], "SignalVerifier rejects 120d-old hiring candidate even if LLM invents yesterday's date")
 
-    async def _raise_later(_s, _d, model=None, max_tokens=900):
+    async def _raise_later(_s, _d, model=None, max_tokens=900, **_kw):
         raise Later("rate limited", seconds=30)
     try:
         with patch.object(llm, "available", return_value=True), patch.object(llm, "ask_json", side_effect=_raise_later):
@@ -1193,7 +1193,7 @@ def test_phase0_regressions() -> None:
         "combined": "Acme Pack new factory Acme Pack opens new plant contact sales@acmepack.eg or +20 100 123 4567 today.",
         "published_date": "2026-12-20",
     }
-    async def _mock_pii(_s, _d, model=None, max_tokens=900):
+    async def _mock_pii(_s, _d, model=None, max_tokens=900, **_kw):
         return {"results": [{"id": 1, "same_company": True, "is_event": True, "type": "expansion", "date": "2026-12-20",
                              "quote": "opens new plant contact sales@acmepack.eg or +20 100 123 4567", "confidence": 0.92}]}
     with patch.object(llm, "available", return_value=True), patch.object(llm, "ask_json", side_effect=_mock_pii):
@@ -1478,7 +1478,7 @@ def test_phase2_connectors() -> None:
     pre_ex = sv_ex.prefilter(nested_cands)
     check(len(pre_ex) == 1, "SignalVerifier.prefilter keeps upcoming trade_show event_date (+29d)")
 
-    async def _mock_ex_llm(_s, _d, model=None, max_tokens=900):
+    async def _mock_ex_llm(_s, _d, model=None, max_tokens=900, **_kw):
         return {"results": [{"id": 1, "same_company": True, "is_event": True, "type": "trade_show",
                              "date": "2027-01-26", "quote": "SADAFCO exhibits at Gulfood 2027", "confidence": 0.92}]}
 
@@ -1528,7 +1528,6 @@ def test_phase3_refresh_decouple_report() -> None:
     from agents.scorer.schemas import LeadOutcome
     from agents.signal_collector import report as sc_report
     from agents.signal_collector.verifier import VerifiedSignal
-    from shared import tickets
 
     ref = date(2026, 12, 28)
 
@@ -1721,7 +1720,6 @@ def test_phase3_refresh_decouple_report() -> None:
             ).fetchone()["lead_id"]
 
             # Low-intent 'news' must NOT trigger refresh
-            hi_count = tickets.refresh_leads_for_company
             news_sig = VerifiedSignal(
                 company_key=ck, country="EG", signal_type="news", evidence="Routine update", quote="Routine update",
                 evidence_url="https://zz-phase3-refresh.eg/news/1", source="test", source_kind="feed_news",
@@ -1746,30 +1744,7 @@ def test_phase3_refresh_decouple_report() -> None:
                 "scorer load_signals filters out expired (expires_at < current_date) signals",
             )
 
-            # refresh_leads_for_company refreshes ONLY active watched scored lead, preserves need_score/band, queues priority-4 job
-            refreshed = hi_count(conn, cid)
-            check(refreshed == 1, f"refresh_leads_for_company refreshed exactly 1 active lead ({refreshed})")
-            row_act = conn.execute("SELECT state, first_batch, need_score, band FROM app.ticket_leads WHERE lead_id = %s", (l_active,)).fetchone()
-            check(
-                row_act["state"] == "to_score" and row_act["first_batch"] is False
-                and row_act["need_score"] == 60 and row_act["band"] == "warm",
-                "active lead flipped to to_score/first_batch=False while preserving need_score=60/band='warm'",
-            )
-            row_canc = conn.execute("SELECT state FROM app.ticket_leads WHERE lead_id = %s", (l_cancelled,)).fetchone()
-            row_exp = conn.execute("SELECT state FROM app.ticket_leads WHERE lead_id = %s", (l_expired,)).fetchone()
-            check(row_canc["state"] == "scored" and row_exp["state"] == "scored",
-                  "cancelled and expired-watch tickets left untouched")
-            queued_job = conn.execute(
-                "SELECT priority FROM work.jobs WHERE kind = 'score' AND key = %s AND state = 'queued'",
-                (str(l_active),),
-            ).fetchone()
-            check(queued_job is not None and queued_job["priority"] == 4, "priority-4 score job enqueued for refreshed lead")
-            # Second call on already-to_score lead is a no-op
-            check(hi_count(conn, cid) == 0, "refresh_leads_for_company ignores already-to_score lead")
-
             # P2-1: End-to-end SignalCollector.handle_company auto-refresh + duplicate suppression
-            conn.execute("DELETE FROM work.jobs WHERE kind = 'score' AND key = %s", (str(l_active),))
-            conn.execute("UPDATE app.ticket_leads SET state = 'scored', first_batch = true WHERE lead_id = %s", (l_active,))
             comp_p3 = CompanyTarget(
                 company_id=cid, company_key=ck, company_name="ZZ Phase3 Refresh Co",
                 country="EG", city="Cairo", domain="zz-phase3-refresh.eg", website="https://zz-phase3-refresh.eg",
@@ -1787,7 +1762,7 @@ def test_phase3_refresh_decouple_report() -> None:
                 async def turn(self, _limit: str) -> None:
                     return None
 
-            async def _mock_p3_llm(_s, _d, model=None, max_tokens=900):
+            async def _mock_p3_llm(_s, _d, model=None, max_tokens=900, **_kw):
                 return {"results": [{
                     "id": 1, "same_company": True, "is_event": True, "type": "expansion",
                     "date": (date.today() - timedelta(days=20)).isoformat(),
@@ -1800,24 +1775,9 @@ def test_phase3_refresh_decouple_report() -> None:
             with patch.object(llm, "available", return_value=True), patch.object(llm, "ask_json", side_effect=_mock_p3_llm):
                 save_fn_1 = run(sc_p3.handle_company({"key": str(cid)}, _FakeP3Svc()))
             save_fn_1(conn)
-            r1 = conn.execute("SELECT state, first_batch, need_score, band FROM app.ticket_leads WHERE lead_id = %s", (l_active,)).fetchone()
-            j1 = conn.execute("SELECT priority FROM work.jobs WHERE kind = 'score' AND key = %s AND state = 'queued'", (str(l_active),)).fetchone()
-            check(
-                r1["state"] == "to_score" and r1["first_batch"] is False
-                and r1["need_score"] == 60 and r1["band"] == "warm"
-                and j1 is not None and j1["priority"] == 4,
-                "handle_company fresh expansion signal auto-refreshes active lead (priority-4)",
-            )
-
-            # Reset lead to 'scored' and replay identical duplicate URL -> MUST NOT trigger re-score
-            conn.execute("DELETE FROM work.jobs WHERE kind = 'score' AND key = %s", (str(l_active),))
-            conn.execute("UPDATE app.ticket_leads SET state = 'scored', first_batch = true WHERE lead_id = %s", (l_active,))
-            with patch.object(llm, "available", return_value=True), patch.object(llm, "ask_json", side_effect=_mock_p3_llm):
-                save_fn_2 = run(sc_p3.handle_company({"key": str(cid)}, _FakeP3Svc()))
-            save_fn_2(conn)
-            r2 = conn.execute("SELECT state FROM app.ticket_leads WHERE lead_id = %s", (l_active,)).fetchone()
-            j2 = conn.execute("SELECT 1 FROM work.jobs WHERE kind = 'score' AND key = %s AND state = 'queued'", (str(l_active),)).fetchone()
-            check(r2["state"] == "scored" and j2 is None, "duplicate expansion signal does NOT trigger redundant re-score")
+            jobs = conn.execute("SELECT count(*) AS n FROM work.jobs WHERE kind = 'score' AND key = %s", (str(l_active),)).fetchone()["n"]
+            check(conn.execute("SELECT state FROM app.ticket_leads WHERE lead_id = %s", (l_active,)).fetchone()["state"] == "scored" and jobs == 0,
+                  "a new signal is saved and nothing is scored again before a client asks")
 
             # P1-1: build_kpi_report counts newly collected row with 20d-old published_date in last_7d (via collected_at)
             kpi_after = sc_report.build_kpi_report(conn, audit_sample=5)

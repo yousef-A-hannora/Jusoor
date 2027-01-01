@@ -1,4 +1,4 @@
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 from pydantic import BaseModel, Field, ConfigDict, StringConstraints, model_validator
 from shared.input_guardrails import clean_text_tree
@@ -18,14 +18,38 @@ LongText = Annotated[str, StringConstraints(max_length=2000)]
 DomainText = Annotated[str, StringConstraints(max_length=253)]
 
 
-class Evidence(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+def _limit(metadata):
+    return next((m.max_length for m in metadata if getattr(m, "max_length", None) is not None), None)
+
+
+class _Fitted(BaseModel):
+    """What an LLM wrote: too long texts and lists are cut and unknown keys ignored. Refusing them would fail the
+    client's whole search, because an LLM keeps no exact length."""
+    model_config = ConfigDict(extra="ignore")
+
+    @model_validator(mode="before")
+    @classmethod
+    def fit(cls, value):
+        if not isinstance(value, dict):
+            return value
+        out = dict(value)
+        for name, field in cls.model_fields.items():
+            given, limit = out.get(name), _limit(field.metadata)
+            if isinstance(given, str) and limit:
+                out[name] = given[:limit]
+            elif isinstance(given, list):
+                items = [m for arg in get_args(field.annotation) for m in getattr(arg, "__metadata__", ())]
+                each = _limit(items)
+                out[name] = [g[:each] if each and isinstance(g, str) else g for g in given[:limit]]
+        return out
+
+
+class Evidence(_Fitted):
     source_url: str = Field(max_length=2000)
     snippet: LongText = Field(max_length=2000)
 
 
-class Offering(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class Offering(_Fitted):
     name: str = Field(max_length=200)
     kind: Literal["product", "service"]
     description: LongText = Field(max_length=2000)
@@ -61,8 +85,7 @@ class CompanyProfileDraft(BaseModel):
 
 
 # Final output schema
-class CompanyProfile(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class CompanyProfile(_Fitted):
     company_name: str = Field(max_length=200)
     country: str | None = Field(default=None, max_length=100)
     languages: list[Annotated[str, StringConstraints(max_length=64)]] = Field(default_factory=list, max_length=20)
@@ -87,5 +110,5 @@ class CompanyProfile(BaseModel):
     @classmethod
     def sanitize_user_profile(cls, value):
         if isinstance(value, dict):
-            return clean_text_tree(value, max_string=4000, max_items=100, max_nodes=1500)
+            return clean_text_tree(value, max_string=4000, max_items=100, max_nodes=6000)
         return value

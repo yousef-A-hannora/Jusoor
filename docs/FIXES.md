@@ -310,3 +310,32 @@ The report calls this P0. I put it at P1, because the cost per ticket is small o
 6. **Depth:** 16, more signal sources (17), then P2
 
 Write a failing test before each fix, and run the CI tests after it. Repeat the two-client live test after step 4 and compare it with 2026-12-28.
+
+---
+
+## Found while monitoring (2026-12-31)
+
+### 29. The web search returned unrelated pages for days
+- **On the server:** from the afternoon of 2026-12-29, 82 to 92 of 100 searches gave nothing useful (before: 7). Brave refuses us; Yahoo sends unrelated pages ("plastic factory Egypt" gave Microsoft help). The collector stored what it found, for example PETA as a plastics company in Kuwait. *Live*
+- **Done:** `shared/search_health.py` asks for 10 companies whose website we know. Fewer than 6 found: no agent searches for an hour, and the log says `WEB SEARCH IS BROKEN`. A pass with 10 useless answers in a row also stops, and those queries run again later.
+- **Still open:** the search itself. It needs a source that accepts us (an official API). About 14,000 searches a day is probably why Brave refuses.
+- **Still open:** [`suspect-companies-2026-12-31.csv`](suspect-companies-2026-12-31.csv) lists what was stored in that time, with a proposed verdict. Nothing was deleted: a person decides.
+
+### 30. What the merge of `observability` broke
+- Its CI failed, so it never went live. It would have stopped sign-in, the enricher, the collector and the web search.
+- **Done:** the requests of the agents use the code from before again (it already refuses internal addresses, item 5). `/leads/match` is gone again (item 2). Long client texts keep their lines. An LLM answer that is too long is cut, not refused.
+
+### 31. No model call worked without Langfuse keys
+- **On the server:** from the deploy of 2026-12-31 22:31 UTC the scorer, profiler, identifier and embedder sent `name` to the standard OpenAI client, which refuses it. At 00:00 UTC 50 leads were scored by the rules only. *Live*
+- **Done:** `shared/tracing.py` `trace_call()` adds these arguments only when tracing is on. `tests/test_llm_calls.py` checks every model call in the code.
+
+### 32. The enricher stopped behind companies that waited for the web search
+- **On the server:** after its approval on 2027-01-01 it did 374 companies in six minutes and stopped. 126 waited for the broken search, and the planner adds work only when fewer than 100 wait. *Live*
+- **Done:** a company whose website was read is finished without the search. Jobs put off until later no longer count as waiting, up to one batch.
+
+### 33. Nobody measured if the results are right
+- **Done:** `agents/judge` is a service that reads a random sample every day: 20 new results of the enricher and 20 signals. The model is Oracle's `llama-3.3-70b`, not the one that made them. It only reports: `python -m agents.judge report`.
+- Three results that are known to be wrong are mixed into each sample. When the judge misses two of them, its numbers of that day are `untrusted`. Less than 90% right is `low`.
+- **Measured** on 70 real results ([`judge-check-2027-01-01.csv`](judge-check-2027-01-01.csv)): it agreed with Claude's labels in all clear cases but one. One sentence of the prompt was changed after the first run on the same results. A person still has to fill `your_label`.
+- **Cost:** about 0.02 USD a day.
+- **Still open:** the collector and the scorer, and alerts.

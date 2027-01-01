@@ -6,9 +6,12 @@ safe default. Keys are never written in the code.
 """
 
 import os
+import sys
 
 # Root of the harness (the folder that contains "harness/")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# `shared` is in the repo root. The collector starts with only its own folder on the path; last, so nothing is hidden.
+sys.path.append(os.path.dirname(os.path.dirname(ROOT)))
 
 DATA_DIR = os.environ.get("JUSOOR_DATA_DIR", os.path.join(ROOT, "data"))
 RAW_DIR = os.path.join(DATA_DIR, "raw")              # records (JSONL / Parquet)

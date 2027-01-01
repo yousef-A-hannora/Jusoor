@@ -1,0 +1,445 @@
+﻿company_id,level,verdict,country,name,domain,industry,found_at_utc,leads,scored_leads,reason
+1529430,gold,wrong,SA,Eau Chauffage,eauchauffage.com,HVAC & Refrigeration,2026-12-29 12:08,0,0,"foreign site, not a company in the four countries"
+1529494,gold,wrong,AE,Instant Gaming,instant-gaming.com,Online Store,2026-12-29 14:39,1,0,"foreign site, not a company in the four countries"
+1529501,gold,wrong,KW,Glostats,glostats.com,IT Services & Software,2026-12-29 15:14,1,0,"foreign site, not a company in the four countries"
+1529519,gold,wrong,EG,SlabCalc,slabcalc.co,Building Materials,2026-12-29 17:31,1,0,"foreign site, not a company in the four countries"
+1529521,gold,wrong,EG,Attock Petroleum Limited,apl.com.pk,Professional Services,2026-12-29 17:41,0,0,"foreign site, not a company in the four countries"
+1529549,gold,wrong,EG,Lennox,lennox.com,HVAC & Refrigeration,2026-12-29 21:41,0,0,"foreign site, not a company in the four countries"
+1529559,gold,wrong,EG,TITANS of CNC,titansofcnc.com,Industrial Machinery,2026-12-29 22:29,0,0,"foreign site, not a company in the four countries"
+1529616,gold,wrong,KW,People for the Ethical Treatment of Animals,peta.org,Plastics & Packaging,2026-12-30 06:17,5,0,"foreign site, not a company in the four countries"
+1529643,gold,wrong,EG,Tom's Hardware,tomshardware.com,Electronics & IT Hardware,2026-12-30 10:45,0,0,"foreign site, not a company in the four countries"
+1529661,gold,wrong,EG,Spavia Day Spa,spaviadayspa.com,Hospitality & Catering,2026-12-30 13:25,0,0,"foreign site, not a company in the four countries"
+1529674,gold,wrong,EG,ClinicNearby,clinicnearby.org,Healthcare Services,2026-12-30 15:18,3,0,"foreign site, not a company in the four countries"
+1529719,gold,wrong,EG,Fabric Depot,fabricdepot.com,Textiles & Garments,2026-12-30 23:00,1,1,"foreign site, not a company in the four countries"
+1529720,gold,wrong,EG,Fabric Mart,fabricmartfabrics.com,Textiles & Garments,2026-12-30 23:00,1,1,"foreign site, not a company in the four countries"
+1529723,gold,wrong,AE,Klipa AI,klipa.ai,Marketing & Advertising,2026-12-31 00:00,0,0,"foreign site, not a company in the four countries"
+1529760,gold,wrong,EG,UPchieve Free Online Tutoring and College Counseling,upchieve.org,Education & Training,2026-12-31 06:50,1,0,"foreign site, not a company in the four countries"
+1529772,gold,wrong,EG,Scrubs & Beyond,scrubsandbeyond.com,Medical Supplies & Equipment,2026-12-31 09:18,0,0,"foreign site, not a company in the four countries"
+1529775,gold,wrong,AE,البراق,alburaq.net,Marketing & Advertising,2026-12-31 09:33,0,0,"foreign site, not a company in the four countries"
+1529837,gold,wrong,EG,Villa Holidays & Luxury Vacation Home Rentals,villagetaways.com,Construction & Contracting,2026-12-31 17:44,1,0,"foreign site, not a company in the four countries"
+1529846,gold,wrong,EG,Mootion,mootion.com,IT Services & Software,2026-12-31 20:35,1,0,"foreign site, not a company in the four countries"
+1529469,silver,wrong,EG,Home,threadsusa.com,Textiles & Garments,2026-12-29 12:22,0,0,"foreign site, not a company in the four countries"
+1529523,silver,wrong,EG,"Commercial Trucks, Buses, Engines & Parts",international.com,Education & Training,2026-12-29 18:04,0,0,"foreign site, not a company in the four countries"
+1529530,silver,wrong,EG,Quality Bearings Online,qualitybearingsonline.com,Industrial Machinery,2026-12-29 19:05,0,0,"foreign site, not a company in the four countries"
+1529594,silver,wrong,EG,LegalZoom,legalzoom.com,Professional Services,2026-12-30 04:41,0,0,"foreign site, not a company in the four countries"
+1529635,silver,wrong,EG,"National Academies of Sciences, Engineering, and Medicine",nationalacademies.org,Professional Services,2026-12-30 08:56,0,0,"foreign site, not a company in the four countries"
+1529639,silver,wrong,EG,Pittsburgh Post-Gazette,post-gazette.com,News Media Organization,2026-12-30 10:04,0,0,"foreign site, not a company in the four countries"
+1529698,silver,wrong,EG,"Discount Shoes, Clothing & Accessories",6pm.com,Textiles & Garments,2026-12-30 19:37,0,0,"foreign site, not a company in the four countries"
+1529717,silver,wrong,EG,Boswell Pipes,boswellpipes.com,Building Materials,2026-12-30 22:54,0,0,"foreign site, not a company in the four countries"
+1529797,silver,wrong,EG,Essential Assessment,essentialassessment.com.au,Chemicals,2026-12-31 12:51,0,0,"foreign site, not a company in the four countries"
+1529414,gold,check,EG,Hifz Quran Online Academy,hifzquranonline.com,Education & Training,2026-12-29 12:02,2,0,UAE academy saved as EG
+1529603,gold,check,EG,Dr. Afaf Alsheikh | د. عفاف آل الشيخ,drafafalsheikh.com,Healthcare Services,2026-12-30 05:52,3,0,Saudi doctor saved as EG
+1529746,gold,check,EG,منصة مقاولة,mqawla.com,Real Estate,2026-12-31 03:00,3,0,Saudi platform saved as EG
+1529399,bronze,probably wrong,AE,Alba Metal,albametals.com,,2026-12-29 12:00,0,0,no local phone and no local web address
+1529409,bronze,probably wrong,AE,Superside,superside.com,,2026-12-29 12:00,0,0,no local phone and no local web address
+1529415,bronze,probably wrong,AE,Amaan Academy,amaanacademy.com,,2026-12-29 12:03,0,0,no local phone and no local web address
+1529422,bronze,probably wrong,SA,SbLaundry,sblaundry.com,,2026-12-29 12:03,0,0,no local phone and no local web address
+1529428,bronze,probably wrong,SA,متجر شبوكي | للشبوك والأسلاك الشائكة والحواجز بالسعودية,shubuki.online,Metals & Steel,2026-12-29 12:05,0,0,no local phone and no local web address
+1529432,bronze,probably wrong,KW,Juhaus,juhausglobal.com,,2026-12-29 12:08,0,0,no local phone and no local web address
+1529435,bronze,probably wrong,SA,cozzme.net,cozzme.net,Pharmaceuticals,2026-12-29 12:09,0,0,no local phone and no local web address
+1529439,bronze,probably wrong,SA,جملة الجود للاتصالات,jumlataljud.net,Gifts & Household Goods,2026-12-29 12:12,0,0,no local phone and no local web address
+1529440,bronze,probably wrong,EG,Gamers Field,gamers-field.com,Online Store,2026-12-29 12:12,0,0,no local phone and no local web address
+1529453,bronze,probably wrong,KW,أكاديميات,alwafaacademy.com,Education & Training,2026-12-29 12:16,0,0,no local phone and no local web address
+1529460,bronze,probably wrong,EG,SukarMazboot,sukarmazboot.org,,2026-12-29 12:17,0,0,no local phone and no local web address
+1529470,bronze,probably wrong,EG,FlightAware,flightaware.com,Hospitality & Catering,2026-12-29 12:27,0,0,no local phone and no local web address
+1529471,bronze,probably wrong,EG,ASQ South Asia,asq.org.in,Professional Services,2026-12-29 12:27,0,0,no local phone and no local web address
+1529474,bronze,probably wrong,EG,Hydraulics Stores,hydraulicsstores.co.za,Industrial Machinery,2026-12-29 12:44,0,0,no local phone and no local web address
+1529473,bronze,probably wrong,EG,Vector Solutions,vectorsolutions.com,,2026-12-29 12:44,0,0,no local phone and no local web address
+1529475,bronze,probably wrong,EG,Kenhub,kenhub.com,Medical Supplies & Equipment,2026-12-29 13:06,0,0,no local phone and no local web address
+1529476,bronze,probably wrong,KW,Apache OpenOffice Templates,templates.openoffice.org,,2026-12-29 13:08,0,0,no local phone and no local web address
+1529477,bronze,probably wrong,EG,CBS Sports,cbssports.com,,2026-12-29 13:10,0,0,no local phone and no local web address
+1529479,bronze,probably wrong,EG,Aspose Pty Ltd,products.aspose.app,,2026-12-29 13:27,0,0,no local phone and no local web address
+1529480,bronze,probably wrong,EG,MoneyPantry,moneypantry.com,,2026-12-29 13:31,0,0,no local phone and no local web address
+1529481,bronze,probably wrong,EG,Bandwidth Place,bandwidthplace.com,,2026-12-29 13:33,0,0,no local phone and no local web address
+1529482,bronze,probably wrong,AE,NAPA Auto Parts,napaonline.com,,2026-12-29 13:33,0,0,no local phone and no local web address
+1529483,bronze,probably wrong,EG,Writing Explained,writingexplained.org,,2026-12-29 13:34,0,0,no local phone and no local web address
+1529484,bronze,probably wrong,EG,Home,scrap-sf.org,Cleaning & Maintenance,2026-12-29 13:35,0,0,no local phone and no local web address
+1529486,bronze,probably wrong,SA,برق نجد | كهرباء وإضاءة سيارات ومستلزمات رحلات بالسعودية,najdlightning.com,Automotive,2026-12-29 13:41,0,0,no local phone and no local web address
+1529487,bronze,probably wrong,AE,SleekFlow,sleekflow.io,,2026-12-29 13:41,0,0,no local phone and no local web address
+1529490,bronze,probably wrong,SA,منصة مدرستي,app.madrasatye.com,,2026-12-29 14:08,0,0,no local phone and no local web address
+1529489,bronze,probably wrong,SA,مدرستي,madrasty.com,,2026-12-29 14:08,0,0,no local phone and no local web address
+1529491,bronze,probably wrong,EG,Walmart,photos3.walmart.com,Printing & Paper,2026-12-29 14:14,0,0,no local phone and no local web address
+1529493,bronze,probably wrong,EG,Network World,networkworld.com,IT Services & Software,2026-12-29 14:19,0,0,no local phone and no local web address
+1529495,bronze,probably wrong,EG,xbox.com,xbox.com,Electronics & IT Hardware,2026-12-29 14:39,0,0,no local phone and no local web address
+1529496,bronze,probably wrong,EG,Instant Gaming,instant-gaming.com,,2026-12-29 14:39,0,0,no local phone and no local web address
+1529497,bronze,probably wrong,EG,منتدى التعليم السعودي,education-ksa.com,Marketing & Advertising,2026-12-29 14:43,0,0,no local phone and no local web address
+1529499,bronze,probably wrong,EG,Ulta Beauty,ulta.com,Pharmaceuticals,2026-12-29 15:00,0,0,no local phone and no local web address
+1529498,bronze,probably wrong,EG,W Magazine,wmagazine.com,,2026-12-29 15:00,0,0,no local phone and no local web address
+1529500,bronze,probably wrong,EG,Hipcamp,hipcamp.com,Hospitality & Catering,2026-12-29 15:04,0,0,no local phone and no local web address
+1529502,bronze,probably wrong,SA,WT Live // Best posts for the past week,live.warthunder.com,,2026-12-29 15:20,0,0,no local phone and no local web address
+1529503,bronze,probably wrong,AE,PowerSource,powersource.danfoss.com,,2026-12-29 15:24,0,0,no local phone and no local web address
+1529505,bronze,probably wrong,EG,The Church of Jesus Christ of Latter-day Saints,churchofjesuschrist.org,,2026-12-29 15:43,0,0,no local phone and no local web address
+1529504,bronze,probably wrong,EG,The Garments,theegarments.com,Textiles & Garments,2026-12-29 15:43,0,0,no local phone and no local web address
+1529506,bronze,probably wrong,KW,The Fitness App and 28Shred Support,help.jillianmichaels.com,,2026-12-29 15:48,0,0,no local phone and no local web address
+1529508,bronze,probably wrong,EG,موقع كتبي,ktbbysa.com,Marketing & Advertising,2026-12-29 15:58,0,0,no local phone and no local web address
+1529510,bronze,probably wrong,EG,Nokian Tyres,na.nokiantyres.com,Automotive,2026-12-29 16:07,0,0,no local phone and no local web address
+1529511,bronze,probably wrong,EG,Blackcircles.com,blackcircles.com,,2026-12-29 16:07,0,0,no local phone and no local web address
+1529513,bronze,probably wrong,EG,LowCostClinics.org,lowcostclinics.org,Healthcare Services,2026-12-29 16:35,0,0,no local phone and no local web address
+1529514,bronze,probably wrong,EG,Woodcraft,woodcraft.com,Wood & Timber,2026-12-29 16:48,0,0,no local phone and no local web address
+1529516,bronze,probably wrong,EG,Home,cmc.com,Building Materials,2026-12-29 17:31,0,0,no local phone and no local web address
+1529517,bronze,probably wrong,EG,SteelSolver.com,steelsolver.com,Building Materials,2026-12-29 17:31,0,0,no local phone and no local web address
+1529518,bronze,probably wrong,EG,iRebar,irebar.com,,2026-12-29 17:31,0,0,no local phone and no local web address
+1529520,bronze,probably wrong,EG,The Perimeter Site,theperimetersite.com,,2026-12-29 17:41,0,0,no local phone and no local web address
+1529522,bronze,probably wrong,EG,ChemicalSafetyFacts.org,chemicalsafetyfacts.org,,2026-12-29 17:54,0,0,no local phone and no local web address
+1529524,bronze,probably wrong,EG,International,store.international.com,Education & Training,2026-12-29 18:04,0,0,no local phone and no local web address
+1529525,bronze,probably wrong,EG,Repairius,repairius.com,,2026-12-29 18:26,0,0,no local phone and no local web address
+1529527,bronze,probably wrong,EG,Financial Compliance Software,fenergo.com,,2026-12-29 18:48,0,0,no local phone and no local web address
+1529528,bronze,probably wrong,EG,Homepage,resources.fenergo.com,,2026-12-29 18:48,0,0,no local phone and no local web address
+1529529,bronze,probably wrong,EG,Epson Global Portal,epson.com,,2026-12-29 19:05,0,0,no local phone and no local web address
+1529533,bronze,probably wrong,EG,Marketing91,marketing91.com,,2026-12-29 19:30,0,0,no local phone and no local web address
+1529532,bronze,probably wrong,EG,ShipBob,shipbob.com,Logistics & Shipping,2026-12-29 19:30,0,0,no local phone and no local web address
+1529535,bronze,probably wrong,EG,Journey Finder™,journeyfinder.net,,2026-12-29 19:35,0,0,no local phone and no local web address
+1529534,bronze,probably wrong,EG,Horizon Xplorer,horizonxplorer.com,,2026-12-29 19:35,0,0,no local phone and no local web address
+1529537,bronze,probably wrong,EG,PING,ping.com,,2026-12-29 19:35,0,0,no local phone and no local web address
+1529536,bronze,probably wrong,EG,PING,ca.ping.com,,2026-12-29 19:35,0,0,no local phone and no local web address
+1529538,bronze,probably wrong,EG,PING,eu.ping.com,,2026-12-29 19:35,0,0,no local phone and no local web address
+1529539,bronze,probably wrong,EG,PING WebFit,webfit.ping.com,,2026-12-29 19:35,0,0,no local phone and no local web address
+1529540,bronze,probably wrong,EG,PING Education,edu.ping.com,,2026-12-29 19:35,0,0,no local phone and no local web address
+1529541,bronze,probably wrong,SA,Spotify,accounts.spotify.com,,2026-12-29 19:37,0,0,no local phone and no local web address
+1529542,bronze,probably wrong,EG,Caustic 3,singlecellsoftware.com,Chemicals,2026-12-29 19:46,0,0,no local phone and no local web address
+1529544,bronze,probably wrong,EG,Fandango,fandango.com,,2026-12-29 19:53,0,0,no local phone and no local web address
+1529543,bronze,probably wrong,EG,Artificial,artificial.movie,Movie,2026-12-29 19:53,0,0,no local phone and no local web address
+1529545,bronze,probably wrong,KW,تفقيط: تحويل الأرقام إلى كلمات,numbers.un-web.com,,2026-12-29 19:58,0,0,no local phone and no local web address
+1529546,bronze,probably wrong,EG,OilPrice.net,oilprice.net,"Oil, Gas & Energy",2026-12-29 20:35,0,0,no local phone and no local web address
+1529547,bronze,probably wrong,EG,AzComputing Limited,parquet-viewer.com,Wood & Timber,2026-12-29 21:39,0,0,no local phone and no local web address
+1529550,bronze,probably wrong,EG,Moving Data Systems d.o.o.,hvacbase.org,,2026-12-29 21:41,0,0,no local phone and no local web address
+1529548,bronze,probably wrong,EG,Refrigerants.net,refrigerants.net,HVAC & Refrigeration,2026-12-29 21:41,0,0,no local phone and no local web address
+1529551,bronze,probably wrong,EG,The American Orthotic & Prosthetic Association,aopanet.org,,2026-12-29 21:43,0,0,no local phone and no local web address
+1529552,bronze,probably wrong,EG,Disabled World,disabled-world.com,News Media Organization,2026-12-29 21:43,0,0,no local phone and no local web address
+1529553,bronze,probably wrong,EG,Prosthetic Insights,prostheticinsights.com,Medical Supplies & Equipment,2026-12-29 21:43,0,0,no local phone and no local web address
+1529554,bronze,probably wrong,EG,Gameloft Official: We create gaming experiences,gameloft.com,"Oil, Gas & Energy",2026-12-29 21:46,0,0,no local phone and no local web address
+1529555,bronze,probably wrong,EG,Asphalt Legends -- Rule the Asphalt,asphaltlegends.com,"Oil, Gas & Energy",2026-12-29 21:46,0,0,no local phone and no local web address
+1529556,bronze,probably wrong,EG,Family Handyman,familyhandyman.com,,2026-12-29 22:03,0,0,no local phone and no local web address
+1529557,bronze,probably wrong,AE,ExamGenius,examgenius.com,Printing & Paper,2026-12-29 22:06,0,0,no local phone and no local web address
+1529561,bronze,probably wrong,EG,Ticketmaster US,ticketmaster.com,Hospitality & Catering,2026-12-29 22:32,0,0,no local phone and no local web address
+1529562,bronze,probably wrong,EG,PGATOUR.COM,pgatour.com,Hospitality & Catering,2026-12-29 22:32,0,0,no local phone and no local web address
+1529567,bronze,probably wrong,AE,QDownloader,onlinequran.io,Education & Training,2026-12-29 23:17,0,0,no local phone and no local web address
+1529568,bronze,probably wrong,KW,BroXXX,broxxx.com,Professional Services,2026-12-30 00:05,0,0,no local phone and no local web address
+1529569,bronze,probably wrong,EG,SpeedTest by OpenSpeedTest™ HTML5 Internet Speed Test.,openspeedtest.com,Education & Training,2026-12-30 01:32,0,0,no local phone and no local web address
+1529570,bronze,probably wrong,EG,Test your IPv6.,test-ipv6.com,Education & Training,2026-12-30 01:32,0,0,no local phone and no local web address
+1529572,bronze,probably wrong,EG,Ping Identity,pingidentity.com,,2026-12-30 01:36,0,0,no local phone and no local web address
+1529573,bronze,probably wrong,EG,سوق كيميكس,souq.chemixlab.net,Chemicals,2026-12-30 02:04,0,0,no local phone and no local web address
+1529578,bronze,probably wrong,EG,StudyFox,studyfox.org,Educational Organization,2026-12-30 02:21,0,0,no local phone and no local web address
+1529579,bronze,probably wrong,EG,MAC Cosmetics,maccosmetics.com,Chemicals,2026-12-30 02:36,0,0,no local phone and no local web address
+1529580,bronze,probably wrong,EG,Elementor,elementor.com,,2026-12-30 03:05,0,0,no local phone and no local web address
+1529581,bronze,probably wrong,AE,"Walmart Corporate News, Purpose & Leadership",corporate.walmart.com,Education & Training,2026-12-30 03:06,0,0,no local phone and no local web address
+1529582,bronze,probably wrong,AE,Walmart Careers,careers.walmart.com,Education & Training,2026-12-30 03:06,0,0,no local phone and no local web address
+1529584,bronze,probably wrong,EG,transportnsw.info,transportnsw.info,Logistics & Shipping,2026-12-30 03:29,0,0,no local phone and no local web address
+1529585,bronze,probably wrong,EG,HelpGuide.org,helpguide.org,,2026-12-30 03:45,0,0,no local phone and no local web address
+1529586,bronze,probably wrong,EG,Harvard Health,harvardhealth.org,,2026-12-30 03:45,0,0,no local phone and no local web address
+1529588,bronze,probably wrong,AE,AARP,aarp.org,,2026-12-30 03:54,0,0,no local phone and no local web address
+1529591,bronze,probably wrong,AE,CyChicken,cychicken.com,,2026-12-30 04:09,0,0,no local phone and no local web address
+1529596,bronze,probably wrong,SA,صيدلية نوفا بلس | أدوية ومكملات وعناية بالبشرة والشعر,novaplussa.com,Medical Supplies & Equipment,2026-12-30 05:12,0,0,no local phone and no local web address
+1529597,bronze,probably wrong,EG,KC Edventures,kcedventures.com,Textiles & Garments,2026-12-30 05:23,0,0,no local phone and no local web address
+1529598,bronze,probably wrong,EG,ActivityHero,activityhero.com,,2026-12-30 05:23,0,0,no local phone and no local web address
+1529599,bronze,probably wrong,EG,Family Days Out,familydaysout.com,Textiles & Garments,2026-12-30 05:23,0,0,no local phone and no local web address
+1529600,bronze,probably wrong,AE,MedEx,medex.com.bd,,2026-12-30 05:25,0,0,no local phone and no local web address
+1529601,bronze,probably wrong,SA,Copytechnet.com,copytechnet.com,,2026-12-30 05:44,0,0,no local phone and no local web address
+1529602,bronze,probably wrong,EG,DermNet,dermnetnz.org,Healthcare Services,2026-12-30 05:52,0,0,no local phone and no local web address
+1529607,bronze,probably wrong,KW,مكتبة سر الفنان,artistsecret.net,Printing & Paper,2026-12-30 06:02,0,0,no local phone and no local web address
+1529606,bronze,probably wrong,KW,فنان الكويت,fannan-kw.com,Printing & Paper,2026-12-30 06:02,0,0,no local phone and no local web address
+1529609,bronze,probably wrong,AE,iLovePDF,ilovepdf.io,,2026-12-30 06:17,0,0,no local phone and no local web address
+1529612,bronze,probably wrong,AE,iLovePDF: Free PDF Converter & Online Tools,ilovepdf.com.cn,,2026-12-30 06:17,0,0,no local phone and no local web address
+1529610,bronze,probably wrong,AE,ILOVEPDF,ilovepdf.ltd,,2026-12-30 06:17,0,0,no local phone and no local web address
+1529611,bronze,probably wrong,AE,iLovePDF,ilovepdf.es,,2026-12-30 06:17,0,0,no local phone and no local web address
+1529615,bronze,probably wrong,AE,Manus: الذكاء الاصطناعي بيد الخبراء,manus.im,,2026-12-30 06:17,0,0,no local phone and no local web address
+1529613,bronze,probably wrong,AE,MANUS,manus-meta.com,,2026-12-30 06:17,0,0,no local phone and no local web address
+1529614,bronze,probably wrong,AE,Manus Products,manus.net,,2026-12-30 06:17,0,0,no local phone and no local web address
+1529617,bronze,probably wrong,KW,PETA's Ultimate Cruelty-Free List,crueltyfree.peta.org,,2026-12-30 06:17,0,0,no local phone and no local web address
+1529618,bronze,probably wrong,KW,PETA Headlines,headlines.peta.org,,2026-12-30 06:17,0,0,no local phone and no local web address
+1529619,bronze,probably wrong,KW,LoginMyRouter,loginmyrouter.com,,2026-12-30 06:51,0,0,no local phone and no local web address
+1529620,bronze,probably wrong,KW,LoveLovePDF,lovelovepdf.com,Electrical Equipment,2026-12-30 07:05,0,0,no local phone and no local web address
+1529624,bronze,probably wrong,SA,Probe,probe-web.com,,2026-12-30 07:13,0,0,no local phone and no local web address
+1529622,bronze,probably wrong,SA,Probe,probebrowser.com,,2026-12-30 07:13,0,0,no local phone and no local web address
+1529625,bronze,probably wrong,SA,Earth Station antenna/satellite antenna/fixed antenna/flyaway antenna/antenna manufacture,probecom.com,,2026-12-30 07:13,0,0,no local phone and no local web address
+1529621,bronze,probably wrong,SA,"Home-Probe, Inc.",home-probe.com,Electrical Equipment,2026-12-30 07:13,0,0,no local phone and no local web address
+1529623,bronze,probably wrong,SA,Power Probe,powerprobe.com,Electrical Equipment,2026-12-30 07:13,0,0,no local phone and no local web address
+1529626,bronze,probably wrong,KW,موقع منهجي,manhajy.net,Pharmaceuticals,2026-12-30 07:30,0,0,no local phone and no local web address
+1529628,bronze,probably wrong,EG,FamilySearch.org,ancestors.familysearch.org,,2026-12-30 07:46,0,0,no local phone and no local web address
+1529629,bronze,probably wrong,EG,Woodsen,woodsen.co,,2026-12-30 08:00,0,0,no local phone and no local web address
+1529630,bronze,probably wrong,EG,"Home Furniture, Home Decor & Outdoor Furniture",potterybarn.com,Furniture & Interiors,2026-12-30 08:02,0,0,no local phone and no local web address
+1529631,bronze,probably wrong,EG,شركة الرومانسية,a.alromansiah.com,,2026-12-30 08:27,0,0,no local phone and no local web address
+1529633,bronze,probably wrong,EG,International Zinc Association,zinc.org,Metals & Steel,2026-12-30 08:46,0,0,no local phone and no local web address
+1529636,bronze,probably wrong,EG,IEC Webstore homepage,webstore.iec.ch,,2026-12-30 09:37,0,0,no local phone and no local web address
+1529637,bronze,probably wrong,EG,spilma,spilma.com,,2026-12-30 09:37,0,0,no local phone and no local web address
+1529638,bronze,probably wrong,EG,Roofr,roofr.com,,2026-12-30 09:38,0,0,no local phone and no local web address
+1529640,bronze,probably wrong,EG,Post Consumer Brands,postconsumerbrands.com,Cleaning & Maintenance,2026-12-30 10:04,0,0,no local phone and no local web address
+1529642,bronze,probably wrong,KW,SnapSafe,snapsafe.com,Gifts & Household Goods,2026-12-30 10:45,0,0,no local phone and no local web address
+1529644,bronze,probably wrong,EG,SIX - X,six-x.shop,,2026-12-30 10:52,0,0,no local phone and no local web address
+1529645,bronze,probably wrong,AE,Mountain Project,mountainproject.com,,2026-12-30 11:09,0,0,no local phone and no local web address
+1529649,bronze,probably wrong,AE,Pluto TV,pluto.tv,,2026-12-30 11:27,0,0,no local phone and no local web address
+1529650,bronze,probably wrong,EG,Periodic Table,periodic-table.com,,2026-12-30 11:32,0,0,no local phone and no local web address
+1529651,bronze,probably wrong,SA,Spotify Community,community.spotify.com,,2026-12-30 11:33,0,0,no local phone and no local web address
+1529652,bronze,probably wrong,KW,Musely,musely.ai,,2026-12-30 11:37,0,0,no local phone and no local web address
+1529653,bronze,probably wrong,EG,Auto Manifest,automanifest.com.ye,Automotive,2026-12-30 12:14,0,0,no local phone and no local web address
+1529657,bronze,probably wrong,EG,LawnStarter,lawnstarter.com,,2026-12-30 12:40,0,0,no local phone and no local web address
+1529658,bronze,probably wrong,SA,Filo,askfilo.com,,2026-12-30 13:19,0,0,no local phone and no local web address
+1529659,bronze,probably wrong,EG,Stance,stance.com,Textiles & Garments,2026-12-30 13:20,0,0,no local phone and no local web address
+1529660,bronze,probably wrong,EG,Woodhouse Spas,woodhousespas.com,Hospitality & Catering,2026-12-30 13:25,0,0,no local phone and no local web address
+1529662,bronze,probably wrong,EG,Spafinder,spafinder.com,,2026-12-30 13:25,0,0,no local phone and no local web address
+1529663,bronze,probably wrong,AE,About Netflix,about.netflix.com,,2026-12-30 13:39,0,0,no local phone and no local web address
+1529664,bronze,probably wrong,EG,Petroleum Exploration and Production Authority,pepa.com.ye,"Oil, Gas & Energy",2026-12-30 13:44,0,0,no local phone and no local web address
+1529665,bronze,probably wrong,EG,Rockford Chimney Supply,rockfordchimneysupply.com,Cleaning & Maintenance,2026-12-30 13:48,0,0,no local phone and no local web address
+1529666,bronze,probably wrong,EG,Chimney.com,chimney.com,Cleaning & Maintenance,2026-12-30 13:48,0,0,no local phone and no local web address
+1529667,bronze,probably wrong,KW,Malwarebytes,malwarebytes.com,,2026-12-30 14:04,0,0,no local phone and no local web address
+1529668,bronze,probably wrong,EG,كاك بنك,cacbank.com.ye,,2026-12-30 14:04,0,0,no local phone and no local web address
+1529670,bronze,probably wrong,EG,Woot,woot.com,,2026-12-30 14:28,0,0,no local phone and no local web address
+1529671,bronze,probably wrong,EG,"CDW: IT Solutions and Services, Hardware, Software for Business",cdw.com,Electronics & IT Hardware,2026-12-30 14:28,0,0,no local phone and no local web address
+1529672,bronze,probably wrong,KW,St. Luke's Medical Center,stlukes.com.ph,Education & Training,2026-12-30 14:30,0,0,no local phone and no local web address
+1529675,bronze,probably wrong,EG,Go MENA,go-mena.com,,2026-12-30 15:32,0,0,no local phone and no local web address
+1529676,bronze,probably wrong,EG,Cottongen,cottongen.org,,2026-12-30 15:32,0,0,no local phone and no local web address
+1529679,bronze,probably wrong,EG,Scento,scento.com,Gifts & Household Goods,2026-12-30 16:19,0,0,no local phone and no local web address
+1529680,bronze,probably wrong,EG,Harper's BAZAAR,harpersbazaar.com,,2026-12-30 16:19,0,0,no local phone and no local web address
+1529681,bronze,probably wrong,EG,OSHEblog,osheblog.com,,2026-12-30 16:39,0,0,no local phone and no local web address
+1529683,bronze,probably wrong,EG,Open Library,openlibrary.org,,2026-12-30 16:41,0,0,no local phone and no local web address
+1529684,bronze,probably wrong,EG,Housewares + Kitchenware Store,williams-sonoma.com,Gifts & Household Goods,2026-12-30 16:42,0,0,no local phone and no local web address
+1529685,bronze,probably wrong,SA,Pluto TV,app-windows.pluto.tv,,2026-12-30 17:23,0,0,no local phone and no local web address
+1529686,bronze,probably wrong,EG,FNF Mods,fnfgo.com,,2026-12-30 17:52,0,0,no local phone and no local web address
+1529691,bronze,probably wrong,AE,"Local Weather Forecast, News and Conditions",wunderground.com,Automotive,2026-12-30 18:06,0,0,no local phone and no local web address
+1529692,bronze,probably wrong,EG,دخول الاداره,qalam.lawjo.net,,2026-12-30 18:17,0,0,no local phone and no local web address
+1529693,bronze,probably wrong,SA,Pinch of Yum,pinchofyum.com,,2026-12-30 18:17,0,0,no local phone and no local web address
+1529695,bronze,probably wrong,EG,Thisissand,thisissand.com,Building Materials,2026-12-30 18:26,0,0,no local phone and no local web address
+1529694,bronze,probably wrong,EG,sandcopenhagen.com,sandcopenhagen.com,Building Materials,2026-12-30 18:26,0,0,no local phone and no local web address
+1529697,bronze,probably wrong,EG,"Shoes, Sneakers, Boots, & Clothing + FREE SHIPPING",zappos.com,Textiles & Garments,2026-12-30 19:37,0,0,no local phone and no local web address
+1529699,bronze,probably wrong,EG,MachineFinder,machinefinder.com,Automotive,2026-12-30 19:37,0,0,no local phone and no local web address
+1529701,bronze,probably wrong,EG,Tehama Trading Company,tehama.com.ye,,2026-12-30 19:39,0,0,no local phone and no local web address
+1529702,bronze,probably wrong,EG,BenQ,benq.com,Electronics & IT Hardware,2026-12-30 19:41,0,0,no local phone and no local web address
+1529703,bronze,probably wrong,EG,Home,tts.vibrafone.com.ye,,2026-12-30 19:43,0,0,no local phone and no local web address
+1529704,bronze,probably wrong,AE,Classera,classlight.com,Hospitality & Catering,2026-12-30 20:06,0,0,no local phone and no local web address
+1529705,bronze,probably wrong,SA,ميزان العرب,mizanalarab.com,Healthcare Services,2026-12-30 20:20,0,0,no local phone and no local web address
+1529706,bronze,probably wrong,EG,CircuitVerse,circuitverse.org,Electrical Equipment,2026-12-30 20:22,0,0,no local phone and no local web address
+1529707,bronze,probably wrong,EG,Paul Falstad,falstad.com,,2026-12-30 20:22,0,0,no local phone and no local web address
+1529708,bronze,probably wrong,KW,Pert,pert.com,,2026-12-30 20:29,0,0,no local phone and no local web address
+1529710,bronze,probably wrong,KW,EximDataX,eximdatax.com,,2026-12-30 21:27,0,0,no local phone and no local web address
+1529711,bronze,probably wrong,KW,World Integrated Trade Solution (WITS),wits.worldbank.org,,2026-12-30 21:27,0,0,no local phone and no local web address
+1529714,bronze,probably wrong,EG,2ulaundry.com,2ulaundry.com,Cleaning & Maintenance,2026-12-30 21:59,0,0,no local phone and no local web address
+1529713,bronze,probably wrong,EG,Laundry Detergent and Fabric Care Products,tide.com,Cleaning & Maintenance,2026-12-30 21:59,0,0,no local phone and no local web address
+1529715,bronze,probably wrong,SA,hailuoai.video,hailuoai.video,,2026-12-30 22:40,0,0,no local phone and no local web address
+1529716,bronze,probably wrong,EG,Pipes2Smoke,pipes2smoke.com,Building Materials,2026-12-30 22:54,0,0,no local phone and no local web address
+1529721,bronze,probably wrong,EG,Parcel Map,map.parcelmap.app,Logistics & Shipping,2026-12-30 23:27,0,0,no local phone and no local web address
+1529724,bronze,probably wrong,AE,Minecraft Forum,minecraftforum.net,,2026-12-31 00:08,0,0,no local phone and no local web address
+1529725,bronze,probably wrong,EG,Learn to Type,typing.com,Education & Training,2026-12-31 00:12,0,0,no local phone and no local web address
+1529726,bronze,probably wrong,KW,Immersion 3D,immersion-3d.com,,2026-12-31 00:27,0,0,no local phone and no local web address
+1529727,bronze,probably wrong,EG,The Languages,thelanguages.com,,2026-12-31 00:29,0,0,no local phone and no local web address
+1529728,bronze,probably wrong,EG,Learn Korean with HowtoStudyKorean,howtostudykorean.com,Automotive,2026-12-31 00:29,0,0,no local phone and no local web address
+1529732,bronze,probably wrong,KW,آلة حاسبة,a-calc.info,HVAC & Refrigeration,2026-12-31 00:41,0,0,no local phone and no local web address
+1529734,bronze,probably wrong,EG,MyLabcorp,patient.labcorp.com,,2026-12-31 00:53,0,0,no local phone and no local web address
+1529733,bronze,probably wrong,EG,Quest Diagnostics,questdiagnostics.com,,2026-12-31 00:53,0,0,no local phone and no local web address
+1529735,bronze,probably wrong,KW,SWA Nonrev,nonrev.southwest.com,Gifts & Household Goods,2026-12-31 00:54,0,0,no local phone and no local web address
+1529736,bronze,probably wrong,EG,RunSignup,runsignup.com,,2026-12-31 00:55,0,0,no local phone and no local web address
+1529737,bronze,probably wrong,KW,Log in,academy.ping.com,,2026-12-31 01:41,0,0,no local phone and no local web address
+1529738,bronze,probably wrong,EG,QuickBooks®: Official Site,quickbooks.intuit.com,Professional Services,2026-12-31 01:43,0,0,no local phone and no local web address
+1529739,bronze,probably wrong,SA,ZAD ALOMRAN,zadalomrancompany.com,Logistics & Shipping,2026-12-31 01:54,0,0,no local phone and no local web address
+1529741,bronze,probably wrong,EG,"Free Horoscopes, Zodiac Signs, Numerology & More",horoscope.com,,2026-12-31 01:57,0,0,no local phone and no local web address
+1529745,bronze,probably wrong,EG,TurboTax,turbotax.intuit.com,,2026-12-31 02:26,0,0,no local phone and no local web address
+1529744,bronze,probably wrong,EG,Tax Foundation,taxfoundation.org,Professional Services,2026-12-31 02:26,0,0,no local phone and no local web address
+1529747,bronze,probably wrong,KW,♥NNM.PHOTOS,nnm.photos,,2026-12-31 03:04,0,0,no local phone and no local web address
+1529748,bronze,probably wrong,EG,AbeBooks,abebooks.com,Printing & Paper,2026-12-31 03:52,0,0,no local phone and no local web address
+1529749,bronze,probably wrong,KW,Oasis International Human Resources,oasisinternationalkwt.com,Professional Services,2026-12-31 04:19,0,0,no local phone and no local web address
+1529750,bronze,probably wrong,KW,JustWatch,guides.justwatch.com,,2026-12-31 04:35,0,0,no local phone and no local web address
+1529753,bronze,probably wrong,EG,Planning.Wedding,planning.wedding,Hospitality & Catering,2026-12-31 05:02,0,0,no local phone and no local web address
+1529755,bronze,probably wrong,AE,REA,rea.tools,Construction & Contracting,2026-12-31 06:29,0,0,no local phone and no local web address
+1529756,bronze,probably wrong,KW,LiveChart.me,livechart.me,,2026-12-31 06:30,0,0,no local phone and no local web address
+1529758,bronze,probably wrong,EG,Complex Senator Timisoara,complexsenator.ro,,2026-12-31 06:46,0,0,no local phone and no local web address
+1529759,bronze,probably wrong,EG,Airtasker,airtasker.com,,2026-12-31 06:50,0,0,no local phone and no local web address
+1529761,bronze,probably wrong,AE,ARASCA Medical equipment trading LLC,eshop.arascamedical.com,Safety & Security,2026-12-31 07:10,0,0,no local phone and no local web address
+1529763,bronze,probably wrong,EG,Asphalt Institute,asphaltinstitute.org,"Oil, Gas & Energy",2026-12-31 07:30,0,0,no local phone and no local web address
+1529762,bronze,probably wrong,EG,Asphalt magazine,asphaltmagazine.com,"Oil, Gas & Energy",2026-12-31 07:30,0,0,no local phone and no local web address
+1529764,bronze,probably wrong,KW,Poetistic,poetistic.com,,2026-12-31 07:35,0,0,no local phone and no local web address
+1529765,bronze,probably wrong,EG,Login,secure.myalloy.com,Automotive,2026-12-31 08:12,0,0,no local phone and no local web address
+1529766,bronze,probably wrong,EG,Fitness World Nutrition,fitness-world-nutrition.com,,2026-12-31 08:16,0,0,no local phone and no local web address
+1529769,bronze,probably wrong,EG,قرآن فلاش,app.quranflash.com,Education & Training,2026-12-31 09:00,0,0,no local phone and no local web address
+1529773,bronze,probably wrong,EG,Uniform Advantage,uniformadvantage.com,Medical Supplies & Equipment,2026-12-31 09:18,0,0,no local phone and no local web address
+1529774,bronze,probably wrong,EG,Dickies,dickies.com,,2026-12-31 09:18,0,0,no local phone and no local web address
+1529776,bronze,probably wrong,KW,Unauthorized,secure-media.collegeboard.org,,2026-12-31 09:52,0,0,no local phone and no local web address
+1529777,bronze,probably wrong,EG,Randstad USA,randstadusa.com,,2026-12-31 10:04,0,0,no local phone and no local web address
+1529778,bronze,probably wrong,EG,TribLIVE.com,triblive.com,,2026-12-31 10:07,0,0,no local phone and no local web address
+1529779,bronze,probably wrong,EG,FOX Sports,foxsports.com,Education & Training,2026-12-31 10:07,0,0,no local phone and no local web address
+1529781,bronze,probably wrong,EG,Sports Illustrated,si.com,Education & Training,2026-12-31 10:07,0,0,no local phone and no local web address
+1529780,bronze,probably wrong,EG,NBC Sports,nbcsports.com,News Media Organization,2026-12-31 10:07,0,0,no local phone and no local web address
+1529782,bronze,probably wrong,AE,Home,altakhasosipalace.com,,2026-12-31 10:28,0,0,no local phone and no local web address
+1529783,bronze,probably wrong,EG,Medical Krillion · The daily medical game,medicalkrillion.com,Healthcare Services,2026-12-31 10:51,0,0,no local phone and no local web address
+1529785,bronze,probably wrong,EG,FoodGate Audit,foodgateaudit.com,,2026-12-31 11:04,0,0,no local phone and no local web address
+1529788,bronze,probably wrong,EG,nPerf.com,nperf.com,,2026-12-31 11:10,0,0,no local phone and no local web address
+1529789,bronze,probably wrong,EG,Astound,astound.com,Education & Training,2026-12-31 11:10,0,0,no local phone and no local web address
+1529790,bronze,probably wrong,EG,SunRisers Hyderabad,sunrisershyderabad.in,Safety & Security,2026-12-31 11:30,0,0,no local phone and no local web address
+1529791,bronze,probably wrong,EG,| Manual,manual.classlight.com,,2026-12-31 11:39,0,0,no local phone and no local web address
+1529792,bronze,probably wrong,EG,Home,studyclix.ie,Education & Training,2026-12-31 11:55,0,0,no local phone and no local web address
+1529793,bronze,probably wrong,EG,Shop Affordable Homeware and Decor Online Now,sheetstreet.com,Metals & Steel,2026-12-31 12:08,0,0,no local phone and no local web address
+1529794,bronze,probably wrong,AE,Wattpad,wattpad.com,,2026-12-31 12:23,0,0,no local phone and no local web address
+1529795,bronze,probably wrong,EG,AllMovie,allmovie.com,,2026-12-31 12:28,0,0,no local phone and no local web address
+1529796,bronze,probably wrong,EG,EHS Today,ehstoday.com,News Media Organization,2026-12-31 12:35,0,0,no local phone and no local web address
+1529798,bronze,probably wrong,KW,"Gilead Sciences, Inc.",gilead.com,,2026-12-31 12:54,0,0,no local phone and no local web address
+1529799,bronze,probably wrong,KW,European Medicines Agency (EMA),ema.europa.eu,,2026-12-31 12:54,0,0,no local phone and no local web address
+1529800,bronze,probably wrong,EG,Stonefire Grill,stonefiregrill.com,Restaurant,2026-12-31 13:00,0,0,no local phone and no local web address
+1529802,bronze,probably wrong,EG,My World@Mail.Ru: stay in touch with your classmates and friends,my.mail.ru,,2026-12-31 13:58,0,0,no local phone and no local web address
+1529803,bronze,probably wrong,EG,GQ,gq.com,,2026-12-31 14:01,0,0,no local phone and no local web address
+1529804,bronze,probably wrong,EG,Shopee Malaysia,shopee.com.my,,2026-12-31 14:21,0,0,no local phone and no local web address
+1529805,bronze,probably wrong,EG,شبكة مصدر الاخبارية,msdrnews.com,Building Materials,2026-12-31 14:27,0,0,no local phone and no local web address
+1529806,bronze,probably wrong,AE,Knape & Vogt,knapeandvogt.com,,2026-12-31 14:49,0,0,no local phone and no local web address
+1529807,bronze,probably wrong,EG,Art of Tea,artoftea.com,Food Manufacturing,2026-12-31 15:02,0,0,no local phone and no local web address
+1529808,bronze,probably wrong,SA,Quwa,quwa.org,,2026-12-31 15:07,0,0,no local phone and no local web address
+1529809,bronze,probably wrong,EG,Trang chủ | Official website,vinwonders.com,Creative Work Series,2026-12-31 15:28,0,0,no local phone and no local web address
+1529811,bronze,probably wrong,EG,tamilnadurecruitment.com,tamilnadurecruitment.com,Professional Services,2026-12-31 15:33,0,0,no local phone and no local web address
+1529812,bronze,probably wrong,EG,SarkariResult.App,sarkariresult.app,,2026-12-31 15:33,0,0,no local phone and no local web address
+1529813,bronze,probably wrong,EG,| Teachersworld.net |,teachersworld.net,,2026-12-31 15:33,0,0,no local phone and no local web address
+1529814,bronze,probably wrong,AE,Summa Health,summahealth.org,,2026-12-31 16:15,0,0,no local phone and no local web address
+1529815,bronze,probably wrong,AE,Geisinger,geisinger.org,,2026-12-31 16:15,0,0,no local phone and no local web address
+1529816,bronze,probably wrong,SA,Online Calculators & Tools,rapidtables.com,Electrical Equipment,2026-12-31 16:21,0,0,no local phone and no local web address
+1529819,bronze,probably wrong,SA,Omni Calculator sp. z o.o.,omnicalculator.com,,2026-12-31 16:21,0,0,no local phone and no local web address
+1529817,bronze,probably wrong,SA,PowerCalc,powercalc.co,Electrical Equipment,2026-12-31 16:21,0,0,no local phone and no local web address
+1529818,bronze,probably wrong,SA,Infinity Calculator,infinitycalculator.com,,2026-12-31 16:21,0,0,no local phone and no local web address
+1529822,bronze,probably wrong,SA,Speedtest Intelligence,intelligence.speedtest.net,,2026-12-31 16:21,0,0,no local phone and no local web address
+1529820,bronze,probably wrong,SA,Speedtest.net,beta.speedtest.net,Electrical Equipment,2026-12-31 16:21,0,0,no local phone and no local web address
+1529821,bronze,probably wrong,SA,Linksys Bandwidth Speed Test,linksys.speedtest.net,,2026-12-31 16:21,0,0,no local phone and no local web address
+1529823,bronze,probably wrong,KW,Request Rejected,corporate.alinma.com,,2026-12-31 16:22,0,0,no local phone and no local web address
+1529824,bronze,probably wrong,AE,Gemsprings,gemsprings.com,,2026-12-31 16:23,0,0,no local phone and no local web address
+1529825,bronze,probably wrong,AE,BeadsFlex,beadsflex.com,,2026-12-31 16:23,0,0,no local phone and no local web address
+1529827,bronze,probably wrong,AE,Gem Ritual,gemritual.com,,2026-12-31 16:23,0,0,no local phone and no local web address
+1529826,bronze,probably wrong,AE,The Lovenhall Registry,thelovenhallregistry.com,Electrical Equipment,2026-12-31 16:23,0,0,no local phone and no local web address
+1529829,bronze,probably wrong,AE,The Amber Archive,theamberarchive.com,,2026-12-31 16:23,0,0,no local phone and no local web address
+1529828,bronze,probably wrong,AE,JAMBHALA,jambhalajewelry.com,Online Store,2026-12-31 16:23,0,0,no local phone and no local web address
+1529830,bronze,probably wrong,AE,Rock Identifier,rock.id,,2026-12-31 16:23,0,0,no local phone and no local web address
+1529831,bronze,probably wrong,EG,Project Jupyter,jupyter.org,,2026-12-31 16:41,0,0,no local phone and no local web address
+1529832,bronze,probably wrong,EG,Jupiter,jup.ag,,2026-12-31 16:41,0,0,no local phone and no local web address
+1529833,bronze,probably wrong,KW,AgingCare.com,agingcare.com,,2026-12-31 16:41,0,0,no local phone and no local web address
+1529834,bronze,probably wrong,EG,ProSettings.net,prosettings.net,,2026-12-31 16:54,0,0,no local phone and no local web address
+1529836,bronze,probably wrong,EG,شبكة أخبار الشرق,akhbar-sharq.com,News Media Organization,2026-12-31 17:26,0,0,no local phone and no local web address
+1529838,bronze,probably wrong,EG,Luxury Villa Rentals & Vacation Home Rentals | Villas of Distinction,villasofdistinction.com,Construction & Contracting,2026-12-31 17:44,0,0,no local phone and no local web address
+1529839,bronze,probably wrong,KW,Annamaria IEZZI,aiezzi.it,,2026-12-31 18:26,0,0,no local phone and no local web address
+1529840,bronze,probably wrong,EG,Daily Express Urdu Newspaper,express.com.pk,Logistics & Shipping,2026-12-31 18:49,0,0,no local phone and no local web address
+1529841,bronze,probably wrong,EG,Login,login.sales-i.com,Education & Training,2026-12-31 19:34,0,0,no local phone and no local web address
+1529843,bronze,probably wrong,SA,StarVPN,starvpn.com,,2026-12-31 20:31,0,0,no local phone and no local web address
+1529844,bronze,probably wrong,EG,Threads Help Center,help.threads.com,Textiles & Garments,2026-12-31 20:32,0,0,no local phone and no local web address
+1529845,bronze,probably wrong,EG,CNET,cnet.com,,2026-12-31 20:33,0,0,no local phone and no local web address
+1529847,bronze,probably wrong,EG,Motion,motion.co.nz,IT Services & Software,2026-12-31 20:35,0,0,no local phone and no local web address
+1529848,bronze,probably wrong,KW,QTS Website,q.com,,2026-12-31 20:52,0,0,no local phone and no local web address
+1529849,bronze,probably wrong,AE,Good Morning America,goodmorningamerica.com,,2026-12-31 20:54,0,0,no local phone and no local web address
+1529850,bronze,probably wrong,EG,Anker,anker.com,,2026-12-31 20:57,0,0,no local phone and no local web address
+1529852,bronze,probably wrong,EG,Powerball,powerball.com,,2026-12-31 21:57,0,0,no local phone and no local web address
+1529851,bronze,probably wrong,EG,ScreenRant,screenrant.com,,2026-12-31 21:57,0,0,no local phone and no local web address
+1529853,bronze,probably wrong,EG,JapanDict,japandict.com,Automotive,2026-12-31 21:59,0,0,no local phone and no local web address
+1529400,gold,keep,SA,Azam Awan Industrial Company,aaicksa.com,Construction & Contracting,2026-12-29 12:00,1,0,
+1529398,gold,keep,AE,Duskal Alum. Works,duskal.com,Construction & Contracting,2026-12-29 12:00,1,0,
+1529401,gold,keep,SA,شركة المزبورة للخدمات اللوجستية,almazboura.com,Logistics & Shipping,2026-12-29 12:00,1,0,
+1529402,gold,keep,SA,SDT — Spirit of Determination,sdt-sa.com,Logistics & Shipping,2026-12-29 12:00,1,0,
+1529403,gold,keep,AE,Al Nahyan Transport,alnahyantransport.com,Logistics & Shipping,2026-12-29 12:00,0,0,
+1529404,gold,keep,AE,AL-Sindan Transport By Heavy Trucks L.L.C,alsindantransport.com,Logistics & Shipping,2026-12-29 12:00,0,0,
+1529406,gold,keep,AE,Waytrans International Land Transport LLC,way-trans.com,Logistics & Shipping,2026-12-29 12:00,1,0,
+1529405,gold,keep,AE,ASPJ Shipping & Transport,aspjtransport.ae,Logistics Service,2026-12-29 12:00,2,0,
+1529407,gold,keep,AE,MMS Transport LLC,mmstransportllc.com,Logistics & Shipping,2026-12-29 12:00,4,0,
+1529408,gold,keep,SA,A Creative Boutique,acreativeboutique.com,IT Services & Software,2026-12-29 12:00,1,0,
+1529411,gold,keep,EG,جمالون,gamaloon.com,Real Estate,2026-12-29 12:01,3,0,
+1529410,gold,keep,EG,Egy-Factory,egy-factory.com,Real Estate,2026-12-29 12:01,4,0,
+1529412,gold,keep,AE,Elite Property DXB,commercialpropertydxb.ae,Real Estate Agent,2026-12-29 12:01,4,0,
+1529416,gold,keep,EG,هاف مون للسياحة,halfmoonegypt.com,Hospitality & Catering,2026-12-29 12:03,0,0,
+1529418,gold,keep,AE,Active Business International,abionline.net,Professional Services,2026-12-29 12:03,0,0,
+1529417,gold,keep,EG,TUV United,tuvunited.com,Professional Services,2026-12-29 12:03,0,0,
+1529419,gold,keep,SA,Global Management Consultancy,iso-saudigulf.com,Professional Services,2026-12-29 12:03,0,0,
+1529420,gold,keep,AE,RMC Consultancy,rmcconsultancy.ae,Professional Services,2026-12-29 12:03,0,0,
+1529424,gold,keep,EG,المتحدة بريميوم للأدوات الصحية,el-motahda.com,Building Materials,2026-12-29 12:04,1,0,
+1529426,gold,keep,KW,فني صحي - سباك الكويت,fanisahi.com,Building Materials,2026-12-29 12:04,0,0,
+1529429,gold,keep,SA,مؤسسة هزازي للحلويات المستوردة,hazazi-wholesale.com,Food Manufacturing,2026-12-29 12:05,3,0,
+1529431,gold,keep,SA,روعة المجالس للأثاث,rawaa.sa,Furniture & Interiors,2026-12-29 12:08,0,0,
+1529437,gold,keep,EG,شركة ميجا لفت للمعدات الثقيلة,megalift-eg.com,Industrial Machinery,2026-12-29 12:11,0,0,
+1529438,gold,keep,SA,الكامل لتأجير معدات الرفع,alkamilforklift.com,Industrial Machinery,2026-12-29 12:11,0,0,
+1529441,gold,keep,EG,Al Khalil Group,alkhalilgroup.com,Logistics & Shipping,2026-12-29 12:13,2,0,
+1529442,gold,keep,AE,DegreeZero Chiller Vans,degreezerovans.com,Logistics & Shipping,2026-12-29 12:13,1,0,
+1529443,gold,keep,AE,Comex Transport L.L.C,comexae.com,Logistics & Shipping,2026-12-29 12:13,0,0,
+1529444,gold,keep,EG,2rkan Cloud,2rkancloud.com,IT Services & Software,2026-12-29 12:14,2,0,
+1529445,gold,keep,EG,EIG Studio Motions,eigmotions.com,IT Services & Software,2026-12-29 12:14,1,0,
+1529446,gold,keep,SA,Motion Flare,motionflare.com,IT Services & Software,2026-12-29 12:14,1,0,
+1529447,gold,keep,EG,الكيان ميديا,alkyanmedia.com,Marketing & Advertising,2026-12-29 12:15,2,0,
+1529448,gold,keep,EG,جرين للدعايا والاعلان والتسويق الالكترونى - أفضل شركات التسويق الإلكترونى فى مصر,greeniteg.com,Marketing & Advertising,2026-12-29 12:15,1,0,
+1529451,gold,keep,KW,Media Factory,mediafactoryworld.com,Marketing & Advertising,2026-12-29 12:15,1,0,
+1529455,gold,keep,SA,دايركت للسفر والسياحة,flight.directksa.com,Travel Agency,2026-12-29 12:16,0,0,
+1529456,gold,keep,EG,"QST, Quality Standards & Training",qstglobe.com,Professional Services,2026-12-29 12:16,0,0,
+1529459,gold,keep,AE,daralamanlaundry.com,daralamanlaundry.com,Cleaning & Maintenance,2026-12-29 12:17,1,0,
+1529458,gold,keep,AE,Presso,presso.ae,Cleaning & Maintenance,2026-12-29 12:17,1,0,
+1529461,gold,keep,SA,جمعية السكري السعودية الخيرية,alsukkary.org.sa,Healthcare Services,2026-12-29 12:17,8,0,
+1529462,gold,keep,SA,الجمعية السعودية للسكر والغدد الصماء,sdea-sa.org,Healthcare Services,2026-12-29 12:17,8,0,
+1529465,gold,keep,SA,جمعية سُكَّر بالمدينة المنورة,sukar.sa,Healthcare Services,2026-12-29 12:17,8,0,
+1529467,gold,keep,AE,Technomix General Trading LLC,technomix.ae,Home And Construction Business,2026-12-29 12:18,1,0,
+1529468,gold,keep,EG,DeliChef Foods,delicheffoods.com,Food Manufacturing,2026-12-29 12:20,2,0,
+1529485,gold,keep,SA,مصدر البطاريات,masderbatteris.com,Auto Parts Store,2026-12-29 13:41,0,0,
+1529488,gold,keep,EG,وان كلين,oneclean-eg.com,Cleaning & Maintenance,2026-12-29 13:46,1,0,
+1529509,gold,keep,SA,سما العقارية,samabayt.com,Real Estate,2026-12-29 15:59,4,0,
+1529515,gold,keep,EG,نمبروزو,numberozo.com,How To Step,2026-12-29 17:27,0,0,
+1529574,gold,keep,SA,نافذ,api.nafith.sa,IT Services & Software,2026-12-30 02:08,1,0,
+1529590,gold,keep,AE,Fresh Live Stocks Trading,freshlivestocktrading.com,Agriculture,2026-12-30 04:09,4,0,
+1529592,gold,keep,AE,Thelco Poultry Trading LLC,thelco.ae,Agriculture,2026-12-30 04:09,4,0,
+1529593,gold,keep,AE,Airlink International UAE,airlinkuae.com,Logistics & Shipping,2026-12-30 04:29,0,0,
+1529595,gold,keep,SA,COSMED,cosmed.sa,Online Store,2026-12-30 05:12,1,0,
+1529604,gold,keep,KW,لافيش كولكشن,orderlavish.com,Gifts & Household Goods,2026-12-30 05:58,0,0,
+1529627,gold,keep,SA,نمو,nmww.sa,Healthcare Services,2026-12-30 07:35,8,0,
+1529641,gold,keep,AE,خط الحماية لمقاولات العزل,khatalhimaya.ae,Roofing Contractor,2026-12-30 10:13,0,0,
+1529646,gold,keep,EG,Translaita,translaita.site,Marketing & Advertising,2026-12-30 11:23,0,0,
+1529647,gold,keep,EG,مركز الترجمة المحترفة رجب سليمان,ptc-translation.com,Professional Services,2026-12-30 11:23,0,0,
+1529654,gold,keep,SA,Scrap Pro Dammam,scrapprodammam.com,Cleaning & Maintenance,2026-12-30 12:19,0,0,
+1529655,gold,keep,SA,Metal Scrap Dammam,metalscrapdammam.com,Recycling Center,2026-12-30 12:19,0,0,
+1529656,gold,keep,SA,Dammam Scraps Market,dammamscrapsmarket.com,Cleaning & Maintenance,2026-12-30 12:19,0,0,
+1529677,gold,keep,SA,النسر للشحن الدولي,alnesrshippingsaudiarabia.com,Logistics & Shipping,2026-12-30 15:47,1,0,
+1529682,gold,keep,AE,Toles & Co.,tolesglobaltrading.com,Automotive,2026-12-30 16:41,0,0,
+1529712,gold,keep,EG,Mintstint,mintstint.com,Electronics & IT Hardware,2026-12-30 21:55,1,0,
+1529722,gold,keep,SA,قوى الأعمال,qiiwa.com,Construction & Contracting,2026-12-30 23:59,2,0,
+1529731,gold,keep,SA,مؤسسة الرحبة حور للتوزيع,alrahbahhur.com,Agriculture,2026-12-31 00:39,4,0,
+1529740,gold,keep,SA,STLC,sauditlc.com,Logistics & Shipping,2026-12-31 01:54,3,0,
+1529742,gold,keep,EG,EDGE Training & Consultancy,edgeegypt.com,Education & Training,2026-12-31 02:06,2,0,
+1529770,gold,keep,SA,via,via-ai.co,IT Services & Software,2026-12-31 09:10,1,0,
+1529784,gold,keep,EG,Select Greens,selectgreens.eg,Agriculture,2026-12-31 11:04,0,0,
+1529786,gold,keep,EG,Agro Trade,web.agro-trade.co,Agriculture,2026-12-31 11:04,0,0,
+1529787,gold,keep,EG,EgyGrow,egy-grow.com,Agriculture,2026-12-31 11:04,0,0,
+1529810,gold,keep,AE,Fulfill Auto,fulfillauto.com,Automotive,2026-12-31 15:28,0,0,
+1529835,gold,keep,AE,Vella Kitchens & Closets,vellakitchens.ae,Home And Construction Business,2026-12-31 17:12,1,0,
+1529413,silver,keep,EG,معهد عالية القرآن,aliyatulquran.com,Educational Organization,2026-12-29 12:02,0,0,
+1529421,silver,keep,SA,Saqer International Laundry,saqerinternationallaundry.com,Cleaning & Maintenance,2026-12-29 12:03,0,0,
+1529423,silver,keep,AE,EMCO Deluxe Laundry,emcolaundry.com,Cleaning & Maintenance,2026-12-29 12:04,0,0,
+1529452,silver,keep,AE,World Warehouse,worldwarehouse.org,Real Estate,2026-12-29 12:16,0,0,
+1529743,silver,keep,EG,"Consultation, Training and Quality Systems",ctq.com.eg,Education & Training,2026-12-31 02:06,0,0,
+1529425,bronze,keep,SA,البيت الاوربي EuroHome - أفضل محل ادوات صحية بالسعودية,eurohome.sa,Building Materials,2026-12-29 12:04,0,0,
+1529427,bronze,keep,SA,الرئيسية,shera.sa,,2026-12-29 12:05,0,0,
+1529433,bronze,keep,SA,خيوط كروشيه عالية الجودة تسوق الآن بأفضل الأسعار,yarn.sa,Textiles & Garments,2026-12-29 12:08,0,0,
+1529434,bronze,keep,EG,سوق مصر,masrplace.com,,2026-12-29 12:09,0,0,
+1529436,bronze,keep,SA,Cremat Trading Company,cremat.sa,Pharmaceuticals,2026-12-29 12:09,0,0,
+1529450,bronze,keep,AE,Content Writer,contentwriter.ae,Marketing & Advertising,2026-12-29 12:15,0,0,
+1529454,bronze,keep,SA,تأكيد,takeed.sa,Hospitality & Catering,2026-12-29 12:16,0,0,
+1529457,bronze,keep,EG,ETQAAN,etqaan.eg,,2026-12-29 12:16,0,0,
+1529463,bronze,keep,SA,تحالف,sdaf.sa,,2026-12-29 12:17,0,0,
+1529464,bronze,keep,SA,الجمعية السعودية للسكر والغدد الصماء,sdea.org.sa,Healthcare Services,2026-12-29 12:17,0,0,
+1529466,bronze,keep,SA,سُكَّر,sukar.org.sa,,2026-12-29 12:17,0,0,
+1529472,bronze,keep,EG,Home,mcpss.com,,2026-12-29 12:44,0,0,
+1529478,bronze,keep,SA,الصفحة الرئيسية,prod.yamadares.com,,2026-12-29 13:13,0,0,
+1529492,bronze,keep,EG,Bannerbuzz,bannerbuzz.com,,2026-12-29 14:14,0,0,
+1529512,bronze,keep,SA,FullScreen Solutions,fullscreen.com.sa,,2026-12-29 16:14,0,0,
+1529526,bronze,keep,SA,Online Plate Auction Service - Absher,mazad.absher.sa,,2026-12-29 18:26,0,0,
+1529531,bronze,keep,EG,Shops At South Town,shopsatsouthtown.com,,2026-12-29 19:08,0,0,
+1529558,bronze,keep,SA,الرئيسية,developers.najiz.sa,,2026-12-29 22:17,0,0,
+1529563,bronze,keep,EG,Trafalgar,trafalgar.com,,2026-12-29 22:32,0,0,
+1529564,bronze,keep,SA,Red Berry Advertising,rbasaudi.com,,2026-12-29 22:46,0,0,
+1529566,bronze,keep,SA,منصة ناجز,beta.najiz.sa,,2026-12-29 22:59,0,0,
+1529575,bronze,keep,SA,منصة نافذ,nafith.sa,,2026-12-30 02:08,0,0,
+1529576,bronze,keep,SA,منصة نافذ,sandbox.nafith.sa,,2026-12-30 02:08,0,0,
+1529577,bronze,keep,SA,منصة نافذ,alpha.nafith.sa,,2026-12-30 02:08,0,0,
+1529583,bronze,keep,AE,Omran Rubber,omranrubber.com,,2026-12-30 03:20,0,0,
+1529587,bronze,keep,SA,تسوية,taswya.najiz.sa,,2026-12-30 03:50,0,0,
+1529589,bronze,keep,SA,منصة ناجز,najiz.sa,,2026-12-30 04:06,0,0,
+1529605,bronze,keep,KW,ارت لاب,artlabkw.com,,2026-12-30 06:02,0,0,
+1529608,bronze,keep,SA,البريد السعودي,accounts.splonline.com.sa,,2026-12-30 06:08,0,0,
+1529632,bronze,keep,EG,مضياف الحفلات الرومانسية,medhyaf.alromansiah.com,,2026-12-30 08:27,0,0,
+1529669,bronze,keep,SA,نظام التوظيف والتدريب,online.hrdf.org.sa,Education & Training,2026-12-30 14:24,0,0,
+1529673,bronze,keep,SA,نور,noor.com.sa,,2026-12-30 14:40,0,0,
+1529678,bronze,keep,SA,TruckMate Information Technology,truckmate.sa,,2026-12-30 15:47,0,0,
+1529688,bronze,keep,SA,ترجمة Google,translate.google.com.sa,,2026-12-30 17:52,0,0,
+1529689,bronze,keep,SA,Trends,trends.google.com.sa,,2026-12-30 17:52,0,0,
+1529687,bronze,keep,SA,صور Google,images.google.com.sa,,2026-12-30 17:52,0,0,
+1529690,bronze,keep,SA,منصة التركات,merath.najiz.sa,,2026-12-30 17:53,0,0,
+1529696,bronze,keep,SA,أجير,ajeer.qiwa.sa,,2026-12-30 18:58,0,0,
+1529700,bronze,keep,EG,يمن موبايل,yemenmobile.com.ye,,2026-12-30 19:39,0,0,
+1529709,bronze,keep,SA,الصفحة الرئيسية,naama.sa,,2026-12-30 20:56,0,0,
+1529718,bronze,keep,EG,Everything 420,everythingfor420.com,,2026-12-30 22:54,0,0,
+1529730,bronze,keep,SA,متجر طماطم للخضار والفواكه,tmatem.sa,,2026-12-31 00:39,0,0,
+1529729,bronze,keep,SA,مؤسسة جبر عادل القرشي التجارية,jbr.sa,,2026-12-31 00:39,0,0,
+1529757,bronze,keep,SA,Madares,parents.madares.sa,,2026-12-31 06:30,0,0,
+1529767,bronze,keep,SA,بوابة أعمالي,mybusiness.chamber.sa,,2026-12-31 08:27,0,0,
+1529768,bronze,keep,EG,Slumberland,slumberland.com,,2026-12-31 08:55,0,0,
+1529771,bronze,keep,SA,سفرني,safarni.com,,2026-12-31 09:13,0,0,

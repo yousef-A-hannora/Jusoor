@@ -5,7 +5,9 @@
 There is no key: the server itself is allowed (instance principal). The address is only open inside Docker's network.
 LLM_DAILY_USD (default 5) is the most that all agents together spend in one day (UTC). After it every request gets 429 and
 the agents put their jobs off. The last LLM_CLIENT_USD (default 1) of it are only for the client's side, so that the work on
-the data never stops the website. work.llm_spend shows which agent used what."""
+the data never stops the website. work.llm_spend shows which agent used what.
+It is paid from a free credit, so two more limits hold for everybody: LLM_TOTAL_USD (default 200) is the most of all days
+together, and after LLM_LAST_DAY (like 2027-01-20) nothing is sent to Oracle any more."""
 
 import datetime
 import json
@@ -28,8 +30,18 @@ REGION = os.environ.get("ORACLE_REGION", "me-riyadh-1")
 MODEL_REGIONS = os.environ.get("ORACLE_MODEL_REGIONS", "eu-frankfurt-1")      # where the model runs; Riyadh has none on demand
 DAILY_USD = float(os.environ.get("LLM_DAILY_USD", "5"))
 CLIENT_USD = float(os.environ.get("LLM_CLIENT_USD", "1"))
+TOTAL_USD = float(os.environ.get("LLM_TOTAL_USD") or 200)
+
+
+def last_day(text):
+    """None: no last day. A date that cannot be read raises, so the service does not start without its limit."""
+    return datetime.date.fromisoformat(text.strip()) if text.strip() else None
+
+
+LAST_DAY = last_day(os.environ.get("LLM_LAST_DAY", ""))
 CLIENT_SIDE = {"api", "ticket-worker", "scorer"}
-PRICES = {"openai.gpt-oss-120b": (0.15, 0.60), "openai.gpt-oss-20b": (0.07, 0.30)}      # USD for a million tokens in, out
+PRICES = {"openai.gpt-oss-120b": (0.15, 0.60), "openai.gpt-oss-20b": (0.07, 0.30),      # USD for a million tokens in, out
+          "meta.llama-3.3-70b-instruct": (0.72, 0.72)}      # Oracle bills its characters: 0.0018 USD for 10,000, about 4 a token
 THINKING = 3000               # tokens on top of what the agent asked for: these models think first, and that counts too
 FINISH = {"max_tokens": "length", "length": "length"}
 
@@ -60,6 +72,15 @@ def db(sql, args=()):
 
 def spent():
     return float(db("SELECT coalesce(sum(usd), 0) AS usd FROM work.llm_spend WHERE day = (now() AT TIME ZONE 'utc')::date")["usd"])
+
+
+def credit_problem():
+    """(code, why) when the free credit must not be used any more, else None."""
+    if LAST_DAY and datetime.datetime.now(datetime.UTC).date() > LAST_DAY:
+        return "credit_ended", f"the last day for Oracle's models was {LAST_DAY}"
+    if float(db("SELECT coalesce(sum(usd), 0) AS usd FROM work.llm_spend")["usd"]) >= TOTAL_USD:
+        return "credit_used", f"all {TOTAL_USD:g} USD for Oracle's models are used up"
+    return None
 
 
 def record(agent, model, tokens_in, tokens_out):
@@ -133,7 +154,9 @@ def until_tomorrow():
 @app.get("/health")
 def health():
     used = spent()
-    return {"spent_today_usd": round(used, 4), "daily_usd": DAILY_USD}
+    stopped = credit_problem()
+    return {"spent_today_usd": round(used, 4), "daily_usd": DAILY_USD, "total_usd": TOTAL_USD, "last_day": LAST_DAY,
+            "stopped": stopped and stopped[1]}
 
 
 def complete(body, agent):
@@ -142,6 +165,9 @@ def complete(body, agent):
         return refuse(400, f"use one of: {', '.join(PRICES)}", "unknown_model")
     if body.get("stream") or body.get("tools") or not all(isinstance(m.get("content"), str) for m in body.get("messages") or [{}]):
         return refuse(400, "only plain text messages, without streaming or tools", "not_supported")
+    stopped = credit_problem()
+    if stopped:
+        return refuse(429, stopped[1], stopped[0], 3600)
     limit = DAILY_USD if agent in CLIENT_SIDE else DAILY_USD - CLIENT_USD
     if spent() >= limit:
         return refuse(429, f"the {limit:g} USD of today for {agent} are used up", "daily_cap", min(3600, until_tomorrow()))

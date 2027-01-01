@@ -212,9 +212,34 @@ class FacebookLookupTool:
 
     def fetch_page_text(self, url: str) -> tuple[str, str | None]:
         """Fetch public FB page metadata & text; bail out cleanly on /login or blocks."""
-        # StealthyFetcher is a browser process with no pinned-DNS hook for all
-        # subresources. Use the shared pinned transport even when the optional
-        # browser setting is present.
+        if self.use_stealthy:
+            try:
+                import asyncio
+                from scrapling.fetchers import StealthyFetcher
+
+                async def _grab() -> str:
+                    page = await StealthyFetcher.async_fetch(url, headless=True, network_idle=True)
+                    if page.status != 200 or "/login" in page.url:
+                        return ""
+                    meta = [
+                        page.css(f'meta[property="{p}"]::attr(content)').get()
+                        for p in ("og:title", "og:description")
+                    ]
+                    body = page.get_all_text(ignore_tags=("script", "style"))
+                    raw = "\n".join([m for m in meta if m] + [str(body)])
+                    lines = ["".join(ch for ch in ln if ch.isprintable()).strip() for ln in raw.splitlines()]
+                    return "\n".join(ln for ln in lines if len(ln) > 3)[:4000]
+
+                text = asyncio.run(_grab())
+                if not text:
+                    self.breaker.record_failure()
+                    return "", "login_wall_or_blocked"
+                self.breaker.record_success()
+                return text, None
+            except Exception as exc:
+                self.breaker.record_failure()
+                return "", f"stealthy_error: {type(exc).__name__}"
+
         page = self.fetcher.fetch(url, check_robots=False)
         if page.blocked or not page.text:
             self.breaker.record_failure()

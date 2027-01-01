@@ -17,8 +17,13 @@ from typing import Any, Literal
 from urllib.parse import urljoin, urlparse
 from urllib.robotparser import RobotFileParser
 
-from agents.scorer.evidence import extract_domain
-from shared.url_safety import fetch as safe_fetch
+from agents.scorer.evidence import (
+    _MAX_REDIRECTS,
+    _NoRedirect,
+    _UnsafeUrl,
+    _assert_public_url,
+    extract_domain,
+)
 
 logger = logging.getLogger("jusoor.signal_collector.http")
 
@@ -190,31 +195,139 @@ class PoliteFetcher:
     def _raw_http_get(self, url: str, headers: dict[str, str], timeout: float) -> FetchResult:
         if self._transport is not None:
             return self._transport(url, headers, timeout)
-        def reject_blocked_redirect(target: str) -> None:
-            host = extract_domain(target)
-            if host and host in self._blocked_hosts:
-                raise ValueError("redirect_to_blocked_site")
+
         try:
-            response = safe_fetch(
-                url, headers=headers, timeout=timeout, max_bytes=self.max_bytes,
-                max_redirects=5, redirect_validator=reject_blocked_redirect,
-            )
-            final, code = response.url, response.status
-            ctype = response.headers.get("content-type", "")
-            etag, last_mod = response.headers.get("etag"), response.headers.get("last-modified")
-            if code == 304:
-                return FetchResult(url=url, final_url=final, status=304, outcome="not_modified", etag=etag, last_modified=last_mod)
-            media = ctype.split(";", 1)[0].strip().lower()
-            if code < 400 and not (media.startswith("text/") or media.startswith("application/") or media == ""):
-                return FetchResult(url=url, final_url=final, status=code, outcome="dead", error="unexpected_content_type")
-            text = _decode_body(response.body, ctype)
-            if code in (401, 403, 429) or looks_like_challenge(code, text):
-                return FetchResult(url=url, final_url=final, status=code, outcome="bot_blocked", error=f"http_{code}_or_challenge")
-            if 200 <= code < 400:
-                return FetchResult(url=url, final_url=final, status=code, outcome="ok", text=text, content_type=ctype, etag=etag, last_modified=last_mod)
-            return FetchResult(url=url, final_url=final, status=code, outcome="dead", error=f"http_{code}")
-        except Exception as exc:
-            return FetchResult(url=url, final_url=url, status=0, outcome=classify_error(exc), error=f"{type(exc).__name__}: {str(exc)[:140]}")
+            import httpx2  # type: ignore[import-not-found]
+        except ImportError:
+            httpx2 = None
+
+        current = url
+        for hop in range(_MAX_REDIRECTS + 1):
+            try:
+                _assert_public_url(current)
+            except _UnsafeUrl as exc:
+                return FetchResult(url=url, final_url=current, status=0, outcome="dead", error=f"ssrf_blocked: {exc}")
+
+            if hop > 0:
+                hop_dom = extract_domain(current)
+                if hop_dom and hop_dom in self._blocked_hosts:
+                    return FetchResult(
+                        url=url, final_url=current, status=0, outcome="bot_blocked",
+                        error="redirect_to_blocked_site",
+                    )
+
+            if httpx2 is not None:
+                try:
+                    with httpx2.Client(
+                        follow_redirects=False,
+                        timeout=timeout,
+                        verify=self._ssl_ctx,
+                        headers=headers,
+                    ) as client:
+                        with client.stream("GET", current) as resp:
+                            code = int(resp.status_code or 0)
+                            final = str(resp.url)
+                            location = resp.headers.get("location")
+                            if code in (301, 302, 303, 307, 308) and location:
+                                current = urljoin(current, location)
+                                continue
+                            etag = resp.headers.get("etag")
+                            last_mod = resp.headers.get("last-modified")
+                            ctype = resp.headers.get("content-type", "")
+                            if code == 304:
+                                return FetchResult(
+                                    url=url, final_url=final, status=304, outcome="not_modified",
+                                    etag=etag, last_modified=last_mod,
+                                )
+                            chunks: list[bytes] = []
+                            total = 0
+                            for chunk in resp.iter_bytes():
+                                if not chunk:
+                                    continue
+                                remaining = self.max_bytes - total
+                                if remaining <= 0:
+                                    break
+                                piece = chunk[:remaining]
+                                chunks.append(piece)
+                                total += len(piece)
+                                if total >= self.max_bytes:
+                                    break
+                            raw = b"".join(chunks)
+                            text = _decode_body(raw, ctype, getattr(resp, "encoding", None))
+                            if looks_like_challenge(code, text):
+                                return FetchResult(
+                                    url=url, final_url=final, status=code, outcome="bot_blocked",
+                                    error=f"http_{code}_or_challenge",
+                                )
+                            if 200 <= code < 400:
+                                return FetchResult(
+                                    url=url, final_url=final, status=code, outcome="ok",
+                                    text=text, content_type=ctype, etag=etag, last_modified=last_mod,
+                                )
+                            return FetchResult(url=url, final_url=final, status=code, outcome="dead", error=f"http_{code}")
+                except Exception as exc:
+                    return FetchResult(
+                        url=url, final_url=current, status=0, outcome=classify_error(exc),
+                        error=f"{type(exc).__name__}: {str(exc)[:140]}",
+                    )
+            else:
+                opener = urllib.request.build_opener(_NoRedirect(), urllib.request.HTTPSHandler(context=self._ssl_ctx))
+                req = urllib.request.Request(current, headers=headers, method="GET")
+                try:
+                    with opener.open(req, timeout=timeout) as resp:
+                        code = int(getattr(resp, "status", 200) or 200)
+                        final = str(resp.geturl() or current)
+                        etag = resp.headers.get("ETag")
+                        last_mod = resp.headers.get("Last-Modified")
+                        ctype = resp.headers.get("Content-Type", "")
+                        raw = resp.read(self.max_bytes)
+                        text = _decode_body(raw, ctype)
+                        if looks_like_challenge(code, text):
+                            return FetchResult(
+                                url=url, final_url=final, status=code, outcome="bot_blocked",
+                                error=f"http_{code}_or_challenge",
+                            )
+                        return FetchResult(
+                            url=url, final_url=final, status=code, outcome="ok",
+                            text=text, content_type=ctype, etag=etag, last_modified=last_mod,
+                        )
+                except urllib.error.HTTPError as exc:
+                    code = int(getattr(exc, "code", 0) or 0)
+                    final = str(exc.geturl() or current) if hasattr(exc, "geturl") else current
+                    location = exc.headers.get("Location") if exc.headers else None
+                    if code in (301, 302, 303, 307, 308) and location:
+                        current = urljoin(current, location)
+                        continue
+                    if code == 304:
+                        return FetchResult(
+                            url=url, final_url=final, status=304, outcome="not_modified",
+                            etag=exc.headers.get("ETag") if exc.headers else None,
+                            last_modified=exc.headers.get("Last-Modified") if exc.headers else None,
+                        )
+                    if code in (401, 403, 429):
+                        return FetchResult(url=url, final_url=final, status=code, outcome="bot_blocked", error=f"http_{code}")
+                    if code == 503:
+                        body = ""
+                        try:
+                            raw_err = exc.read(20_000)
+                            if raw_err:
+                                ctype_err = exc.headers.get("Content-Type", "") if exc.headers else ""
+                                body = _decode_body(raw_err, ctype_err)
+                        except Exception:
+                            body = ""
+                        if looks_like_challenge(503, body):
+                            return FetchResult(
+                                url=url, final_url=final, status=503, outcome="bot_blocked",
+                                error="http_503_or_challenge",
+                            )
+                    return FetchResult(url=url, final_url=final, status=code, outcome="dead", error=f"http_{code}")
+                except Exception as exc:
+                    return FetchResult(
+                        url=url, final_url=current, status=0, outcome=classify_error(exc),
+                        error=f"{type(exc).__name__}: {str(exc)[:140]}",
+                    )
+
+        return FetchResult(url=url, final_url=current, status=0, outcome="dead", error="too_many_redirects")
 
     async def _robots_check(self, url: str, origin: str) -> tuple[bool, float]:
         now = time.monotonic()

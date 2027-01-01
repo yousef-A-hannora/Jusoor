@@ -20,7 +20,7 @@ def feed_collector(dsn, profile, response, total, log):
     except Exception as error:
         return {"error": "collector not importable: " + repr(error)}
     if not discovery.searxng_up():
-        return {"skipped": "SearXNG not reachable"}
+        return {"skipped": "the web search is not reachable or gives unrelated results"}
     countries = [c for c in ([profile.country] if profile.country else []) + profile.geography_served
                  if c in COUNTRY_WORDS] or ["Egypt"]
     segments = [s for s in profile.target_buyer_segments if s.isascii()][:4]

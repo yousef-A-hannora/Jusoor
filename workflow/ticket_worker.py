@@ -1,8 +1,9 @@
-"""Service `ticket-worker`: the profiler, the identifier and the follow-up, away from the API request.
+"""Service `ticket-worker`: the profiler and the identifier, away from the API request.
 
     profile    ticket  -> CompanyProfile, or questions for the client (needs_input)      then: match
-    match      ticket  -> gold companies that fit, saved as the ticket's leads            then: score, one per lead
-    follow_up  company -> it just became gold: which watched tickets does it fit?         then: score
+    match      ticket  -> the next 20 gold companies that fit and the client never got    then: score, one per lead
+
+Nothing is matched or scored before a client asks for it: a new search, or "more" on a finished one.
 
     python -m workflow.ticket_worker        (JUSOOR_PG_DSN; OPENROUTER_API_KEY for the LLM versions)
 """
@@ -15,7 +16,7 @@ from openai import APITimeoutError, OpenAIError, RateLimitError
 from psycopg.types.json import Jsonb
 
 from agents.identifier import search
-from agents.identifier.matcher import MIN_FIT, LeadMatcherAgent
+from agents.identifier.matcher import LeadMatcherAgent
 from agents.profiler.agent import CompanyProfilerAgent
 from agents.profiler.offline import OfflineProfileExtractor, fold
 from agents.profiler.scraper import ScraplingWebsiteScraper
@@ -26,7 +27,6 @@ from shared.config import get_settings, pg_dsn
 from shared.db.collector_repository import CollectorLeadRepository
 from shared.db.duckdb_repository import normalize_country_codes
 from shared.schemas.input_schemas import CompanyInput, ProfilerSession
-from shared.schemas.lead_schemas import LeadRecord
 from shared.schemas.output_schemas import CompanyProfile
 from shared.service import Service, start
 from shared.tracing import ticket_trace_session
@@ -116,9 +116,11 @@ async def match(job, service):
     if ticket is None or ticket["status"] != "matching":
         return None
     client = CompanyProfile.model_validate(ticket["profile"])
-    plan = await make_matcher().make_plan(client, use_llm=use_llm())
     from shared import plans as user_plans
 
+    seen = await service.db(tickets.shown_companies, ticket["user_id"], ticket_id)
+    plan = ticket["search_plan"] or await make_matcher().make_plan(client, use_llm=use_llm())      # "more": the same search
+    wanted = min(ticket["target_leads"], tickets.BATCH)           # older tickets say 100
     plan_status = await service.db(user_plans.get_plan_status, ticket["user_id"])
     if plan_status.get("configured"):
         allowed = {c.upper() for c in (plan_status.get("allowed_countries") or [])}
@@ -126,17 +128,17 @@ async def match(job, service):
         constrained = sorted(planned & allowed) or sorted(allowed)
         plan["countries"] = constrained
     try:
-        gold_leads = await service.db(by_meaning, client, plan, ticket["target_leads"])
+        gold_leads = await service.db(by_meaning, client, plan, wanted, seen)
     except (OpenAIError, RuntimeError) as problem:
         logger.warning("the embedding API does not answer (%s): matching by words", problem)
-        gold_leads = await by_words(client, plan, ticket["target_leads"], service)
+        gold_leads = await by_words(client, plan, wanted, service, seen)
 
     silver_leads = []
-    threshold = min(silver.SILVER_BACKFILL_THRESHOLD, ticket["target_leads"])
+    threshold = min(silver.SILVER_BACKFILL_THRESHOLD, wanted)
     if len(gold_leads) < threshold:
-        needed = min(ticket["target_leads"], silver.SILVER_BACKFILL_THRESHOLD) - len(gold_leads)
+        needed = threshold - len(gold_leads)
         client_scale_tier = RubricBuilder().build_offline(client).scale_tier
-        exclude_ids = {company_id for company_id, *_ in gold_leads}
+        exclude_ids = {company_id for company_id, *_ in gold_leads} | seen
         silver_leads = await service.db(
             lambda conn: silver.find_silver_backfill(
                 conn,
@@ -148,23 +150,20 @@ async def match(job, service):
             )
         )
 
-    rows = [
-        (company_id, rank, fit, reason, "gold", None)
-        for rank, (company_id, fit, reason) in enumerate(gold_leads, 1)
-    ]
-    start_rank = len(rows) + 1
-    rows.extend(
-        (company_id, rank, fit, reason, "silver_plus", scale)
-        for rank, (company_id, fit, reason, scale) in enumerate(silver_leads, start_rank)
-    )
-    silver_ids = [company_id for company_id, *_ in silver_leads]
+    rows = [(company_id, fit, reason, "gold", None) for company_id, fit, reason in gold_leads]
+    rows += [(company_id, fit, reason, "silver_plus", scale) for company_id, fit, reason, scale in silver_leads]
 
     def save(conn):
         if not tickets.advance(conn, ticket_id, "scoring", "matching"):
             return
         conn.execute("""UPDATE app.tickets SET search_plan = %s, watch_until = now() + make_interval(days => %s)
                         WHERE ticket_id = %s""", (Jsonb(plan), tickets.WATCH_DAYS, ticket_id))
-        tickets.add_leads(conn, ticket_id, rows, first_batch=True)
+        # The plan stays locked until this is saved, and another search of the client may have taken a company or the last leads.
+        left = user_plans.leads_left(conn, ticket["user_id"])
+        taken = tickets.shown_companies(conn, ticket["user_id"], ticket_id)
+        kept = [row for row in rows if row[0] not in taken][:left]
+        tickets.add_leads(conn, ticket_id, kept)
+        silver_ids = [row[0] for row in kept if row[3] == "silver_plus"]
         # Priority-1 enrich flywheel: queue enrich jobs for Silver+ leads that have a non-social website
         if silver_ids:
             enrichable = conn.execute(
@@ -186,40 +185,39 @@ async def match(job, service):
             ]
             if to_enrich:
                 mq.put_many(conn, "enrich", to_enrich, priority=1)
-        tickets.close_if_done(conn, ticket_id)               # no gold company fits yet: done, and watched
+        tickets.close_if_done(conn, ticket_id)               # no other company fits: done
 
     return save
 
 
-def by_meaning(conn, client, plan, wanted):
+def by_meaning(conn, client, plan, wanted, seen=()):
     """[(company_id, fit, reason)]: the companies closest in meaning to the client's buyer types."""
     def is_wrong(company):
         return (company["company_name"].strip().lower() == client.company_name.strip().lower()
                 or (not use_llm() and own_category(client, company["industry"] or "")))
 
     countries = sorted(normalize_country_codes(plan["countries"]))
-    found = search.search(conn, search.buyers(plan), countries, wanted, is_wrong)
+    found = search.search(conn, search.buyers(plan), countries, wanted, is_wrong, seen)
     return [(company_id, similarity, "تطابق وصف العميل المثالي" if buyer == plan.get("ideal_buyer")
              else "تطابق فئة المشتري: " + buyer) for company_id, similarity, buyer in found]
 
 
-async def by_words(client, plan, wanted, service):
+async def by_words(client, plan, wanted, service, seen=()):
     """The same by shared words, for when the embedding API does not answer."""
     repository = await asyncio.to_thread(CollectorLeadRepository, service.dsn or pg_dsn())
     try:
         matcher = make_matcher(repository)
         # The need scorer judges every lead with the LLM; doing it here too would keep the client waiting twice.
         # Without an LLM the client's competitors are dropped below, so ask for more first.
-        response = await matcher.match(client, total_leads=wanted if use_llm() else 2 * wanted, use_llm=False, plan=plan)
+        response = await matcher.match(client, total_leads=min(1000, (wanted if use_llm() else 2 * wanted) + len(seen)), use_llm=False, plan=plan)
     finally:
         repository.close()
     leads = [x for x in response.leads if use_llm() or not own_category(client, x.category)]
     allowed_codes = set(normalize_country_codes(plan.get("countries") or []))
     if allowed_codes:
         leads = [x for x in leads if set(normalize_country_codes([x.country])) & allowed_codes]
-    leads = leads[:wanted]
     ids = await service.db(company_ids, [x.id for x in leads])
-    return [(ids[x.id], x.fit_score, x.explanation) for x in leads if x.id in ids]
+    return [(ids[x.id], x.fit_score, x.explanation) for x in leads if x.id in ids and ids[x.id] not in seen][:wanted]
 
 
 def company_ids(conn, keys):
@@ -236,59 +234,9 @@ def own_category(client, category):
     return fold(category) == fold(client.primary_domain)
 
 
-# ---------- follow_up ----------
-def watching(conn, company_id):
-    """(the company, tickets that searched before it became gold and either do not have it or have it as silver_plus)."""
-    company = conn.execute(
-        "SELECT c.* FROM core.companies c WHERE c.company_id = %s AND c.data_level = 'gold' "
-        + tickets.OPT_OUT_FILTER,
-        (company_id,),
-    ).fetchone()
-    if company is None:
-        return None, []
-    return company, conn.execute(
-        """SELECT t.ticket_id, t.search_plan, p.profile,
-                  (SELECT coalesce(max(rank), 0) FROM app.ticket_leads WHERE ticket_id = t.ticket_id) AS last_rank,
-                  EXISTS (SELECT 1 FROM app.ticket_leads l
-                          WHERE l.ticket_id = t.ticket_id AND l.company_id = %s AND l.lead_tier = 'silver_plus') AS already_silver
-           FROM app.tickets t JOIN app.profiles p USING (profile_id)
-           WHERE t.status IN ('scoring', 'done') AND t.watch_until > now()
-             AND t.created_at < (SELECT max(changed_at) FROM analytics.level_changes
-                                 WHERE company_id = %s AND to_level = 'gold')
-             AND NOT EXISTS (SELECT 1 FROM app.ticket_leads l
-                             WHERE l.ticket_id = t.ticket_id AND l.company_id = %s AND l.lead_tier = 'gold')""",
-        (company_id, company_id, company_id)).fetchall()
-
-
-async def follow_up(job, service):
-    company, open_tickets = await service.db(watching, int(job["key"]))
-    if not open_tickets:
-        return None
-    lead = LeadRecord(id=company["company_key"], tier="golden", company_name=company["company_name"],
-                      category=company["industry"] or "Uncategorized", country=company["country"],
-                      location=company["city"] or company["address"] or company["country"],
-                      description=company["description"], email=company["email"], phone=company["phone"],
-                      website=company["website"], domain=company["domain"], address=company["address"])
-    matcher, found = make_matcher(), []
-    for ticket in open_tickets:
-        plan_codes = set(normalize_country_codes((ticket.get("search_plan") or {}).get("countries") or []))
-        if plan_codes and not (set(normalize_country_codes([company["country"]])) & plan_codes):
-            continue
-        client = CompanyProfile.model_validate(ticket["profile"])
-        fit, explanation = matcher.fit(lead, client, ticket["search_plan"])
-        same = client.company_name.strip().lower() == lead.company_name.strip().lower()
-        if ticket.get("already_silver") or (fit >= MIN_FIT and not same and (use_llm() or not own_category(client, lead.category))):
-            found.append((ticket, max(fit, MIN_FIT) if ticket.get("already_silver") else fit, explanation))
-
-    def save(conn):
-        for ticket, fit, explanation in found:
-            if ticket.get("already_silver"):
-                tickets.promote_lead(conn, ticket["ticket_id"], company["company_id"], fit, explanation)
-            else:
-                tickets.add_leads(conn, ticket["ticket_id"],
-                                  [(company["company_id"], ticket["last_rank"] + 1, fit, explanation)], first_batch=False)
-
-    return save
+async def nothing(job, service):
+    """`follow_up` jobs from before 2027-01-02, when new companies were added to old searches."""
+    return None
 
 
 def ticket_failed(conn, job, error):
@@ -296,7 +244,7 @@ def ticket_failed(conn, job, error):
 
 
 def make_service(dsn=None, slots=4):
-    return Service("ticket-worker", {"profile": profile, "match": match, "follow_up": follow_up},
+    return Service("ticket-worker", {"profile": profile, "match": match, "follow_up": nothing},
                    on_failed={"profile": ticket_failed, "match": ticket_failed}, slots=slots, dsn=dsn)
 
 

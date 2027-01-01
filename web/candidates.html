@@ -13,10 +13,8 @@
 
 <script src="app.js"></script>
 <script>
-  const PAGE = 25;
   const BANDS = { hot: "أولوية عالية", warm: "مناسب جدًا", later: "لاحقًا" };
   let ticket;
-  let shown = 0;
 
   function link(url, text) {
     return /^https?:\/\//.test(url || "") ? `<a href="${safe(url)}" target="_blank" rel="noopener noreferrer">${text}</a>` : "";
@@ -51,7 +49,7 @@
       ? `<span class="badge on">التوافق والإثبات: ${safe(c.need_score)}/70 · ${safe(BANDS[c.band] || c.band)}</span><span class="badge">إشارات التوقيت (+30) قيد الرصد</span>`
       : `<span class="badge on">${safe(c.need_score)}/100 · ${safe(BANDS[c.band] || c.band)}</span>`;
     const reasons = (why.reasons || []).slice(0, 3).map((r) => `<li dir="auto">${safe(r.text)} ${link(r.source_url, "المصدر")}</li>`).join("");
-    return `<article class="company">
+    return `<article class="company" data-country="${safe(c.country)}" ${country && c.country !== country ? "hidden" : ""}>
       <div><h3 dir="auto">${safe(c.company_name)}</h3>
         <div class="badges">${scoreBadge}
           <span class="badge">${safe(industryName(c.industry))}</span>
@@ -134,28 +132,127 @@
     }
   });
 
+  // ---------- leads arrive one by one over a socket ----------
+  const RUNNING = ["queued", "profiling", "matching", "scoring"];
+  const seen = new Set();
+  let plan = null;
+  let country = "";       // only what is on the page; "more" still brings every country
+  const counts = {};
+  let asked = 0;          // batches there were when "more" was pressed; 0: not pressed
+  let retry = 1000;
+
+  // In the order they arrive, so nothing moves while the client reads. After a reload: best first in every 20.
+  function add(leads) {
+    const fresh = leads.filter((c) => !seen.has(c.lead_id));
+    fresh.forEach((c) => { seen.add(c.lead_id); counts[c.country] = (counts[c.country] || 0) + 1; });
+    if (fresh.length) document.querySelector("#list").insertAdjacentHTML("beforeend", fresh.map(candidate).join(""));
+    if (fresh.length) document.querySelector("#country").innerHTML = countryOptions(counts, country);
+  }
+
+  function choose(code) {
+    country = code;
+    document.querySelectorAll("#list article").forEach((a) => { a.hidden = Boolean(country) && a.dataset.country !== country; });
+  }
+
+  async function loadAll() {
+    for (let offset = 0; ; offset += 100) {
+      const { leads } = await api(`/tickets/${ticket.ticket_id}/leads?limit=100&offset=${offset}`);
+      add(leads);
+      if (leads.length < 100) break;
+    }
+    showState();
+  }
+
+  async function loadPlan() {
+    plan = await api("/account/plan").catch(() => plan);
+    showState();
+  }
+
+  function showState() {
+    const running = RUNNING.includes(ticket.status);
+    const { total, batches } = ticket.leads;
+    const waiting = ticket.status === "scoring" ? Math.max(0, total - ticket.leads.failed - seen.size) : 0;
+    let text = "";
+    if (ticket.status === "matching") text = "جارٍ البحث عن شركات جديدة تناسبك…";
+    else if (waiting) text = `جارٍ تقييم ${waiting} شركة. تظهر كل شركة هنا فور انتهاء تقييمها.`;
+    else if (running) text = "جارٍ تجهيز النتائج…";
+    else if (ticket.status === "failed") text = "حدث خطأ من طرفنا وتعذّر إكمال البحث. ابدأ بحثًا جديدًا من المحادثة.";
+    else if (asked && batches === asked) text = "لا توجد حاليًا شركات جديدة تناسب ملفك. نضيف شركات جديدة كل يوم، فجرّب لاحقًا.";
+    else if (!seen.size) text = "لم نجد شركات مناسبة بعد. جرّب وصف نشاط شركتك مجددًا مع ذكر نوع الشركات التي تشتري منك.";
+    const progress = document.querySelector("#progress");
+    progress.textContent = text;
+    progress.hidden = !text;
+    const none = plan && plan.leads_remaining === 0;
+    const button = document.querySelector("#more");
+    button.hidden = ticket.status === "failed";
+    button.disabled = running || none;
+    button.textContent = running ? "جارٍ التجهيز…" : `احصل على ${plan ? Math.min(20, plan.leads_remaining) || 20 : 20} عميلًا جديدًا`;
+    document.querySelector("#quota").textContent = !plan ? "" : none
+      ? "استهلكت كل العملاء المتاحين في باقتك." : `متبقٍ لك ${plan.leads_remaining} من ${plan.lead_limit} عميل.`;
+    document.querySelectorAll("#csv, #all").forEach((b) => { b.hidden = !seen.size; });
+    document.querySelector("#filter").hidden = !seen.size;
+  }
+
   async function more() {
-    const { leads } = await api(`/tickets/${ticket.ticket_id}/leads?limit=${PAGE}&offset=${shown}`);
-    document.querySelector("#list").insertAdjacentHTML("beforeend", leads.map(candidate).join(""));
-    shown += leads.length;
-    document.querySelector("#more").hidden = leads.length < PAGE || shown >= ticket.leads.scored;
+    const button = document.querySelector("#more");
+    button.disabled = true;
+    try {
+      await post(`/tickets/${ticket.ticket_id}/more`);
+      asked = ticket.leads.batches;
+      // the socket may have said more already
+      if (ticket.status === "done") ticket.status = "matching";
+      showState();
+    } catch (problem) {
+      showCandNotice(problem.message, true);
+      loadPlan();
+    }
+  }
+
+  function listen() {
+    const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/tickets/${ticket.ticket_id}/live`);
+    socket.onopen = () => socket.send(JSON.stringify({ token: localStorage.token }));
+    let first = true;
+    socket.onmessage = (event) => {
+      const message = JSON.parse(event.data);
+      retry = 1000;
+      if (message.type === "lead") { add([message.lead]); showState(); }
+      if (message.type === "ticket") {
+        ticket = message.ticket;
+        showState();
+        if (ticket.status === "needs_input") location.href = "chat.html";
+        if (ticket.status === "done" || ticket.status === "scoring") loadPlan();
+      }
+      if (message.type === "sync" || first) loadAll().catch(() => socket.close());      // what came while nobody listened
+      first = false;
+    };
+    socket.onclose = (event) => {
+      if (event.code === 4401) return logOut();
+      if (event.code === 4404 || event.code === 4429) {
+        return showCandNotice("هذه الصفحة مفتوحة في أماكن كثيرة. أغلق بعضها ثم حدّث الصفحة.", true);
+      }
+      setTimeout(listen, retry);
+      retry = Math.min(retry * 2, 30000);
+    };
   }
 
   (async () => {
     ticket = await latestTicket();
     if (!ticket || !ticket.profile) return showEmpty("لا يوجد مرشحون بعد", "ابدأ بوصف نشاط شركتك في المحادثة أولًا، وسنبحث عن أنسب العملاء لك.");
-    if (!ticket.leads.scored) return showEmpty("لم يكتمل التقييم بعد", "نقوم حاليًا بتقييم الشركات واحدة تلو الأخرى. عُد بعد قليل.");
-    const left = ticket.leads.waiting;
     document.querySelector("#content").innerHTML = `
-      <div class="page-head"><h1>المرشحون النهائيون</h1> <div class="actions" style="margin:0"><button class="button quiet small" id="csv">تنزيل CSV</button> <button class="button small" id="all" title="الشركات التي حصلت على 30 نقطة على الأقل">إرسال الأفضل إلى Odoo</button></div></div>
+      <div class="page-head"><h1>المرشحون النهائيون</h1> <div class="actions" style="margin:0"><button class="button quiet small" id="csv" hidden>تنزيل CSV</button> <button class="button small" id="all" title="الشركات التي حصلت على 30 نقطة على الأقل" hidden>إرسال الأفضل إلى Odoo</button></div></div>
       <div id="cand-notice" class="notice" role="status" style="margin-bottom:16px" hidden></div>
-      <p class="lead">أفضل الشركات المطابقة لك مرتّبة حسب الأعلى احتياجًا.${left ? ` لا تزال ${left} شركة قيد التقييم؛ حدّث الصفحة لرؤيتها.` : ""}</p>
+      <p class="lead">الشركات الأنسب لك، مع سبب اختيار كل واحدة. لا نعرض عليك الشركة نفسها مرتين.</p>
+      <label id="filter" style="display:block;max-width:260px;margin-top:20px" hidden>الدولة<select id="country"></select></label>
       <div id="list" style="margin-top:30px"></div>
-      <button class="button quiet" id="more" hidden>عرض المزيد</button>`;
+      <p id="progress" role="status" style="margin:22px 0" hidden></p>
+      <div class="actions" style="align-items:center"><button class="button" id="more" disabled>احصل على 20 عميلًا جديدًا</button> <span id="quota"></span></div>`;
     document.querySelector("#more").onclick = more;
+    document.querySelector("#country").onchange = (event) => choose(event.target.value);
     document.querySelector("#csv").onclick = (event) => download(event.target);
     document.querySelector("#all").onclick = (event) => sendToOdoo(event.target, null);
-    more();
+    showState();
+    loadPlan();
+    listen();
   })();
 </script>
 </body>

@@ -33,7 +33,8 @@ class CompanyInput(BaseModel):
     @classmethod
     def sanitize_scalar_text(cls, value, info):
         limits = {"website_url": 500, "company_description": 4000, "business_domain": 200}
-        return clean_text(value, max_length=limits[info.field_name]) if value is not None else None
+        return (clean_text(value, max_length=limits[info.field_name], lines=info.field_name == "company_description")
+                if value is not None else None)
 
     @field_validator("products_services", "excluded_domains", "excluded_competitors", mode="before")
     @classmethod

@@ -33,12 +33,10 @@ flowchart TB
         API["API"] -- profile --> A2["2 · Profiler"]
         A2 -- match --> A3["3 · Identifier<br/>gold only"]
         A3 -- "score, one per lead" --> A5["5 · Need scorer × N"]
-        F["Follow-up"] -- score --> A5
     end
     P --> DB
     DB -- "incomplete companies" --> A4
     P -- "embed: became gold" --> E
-    E -- follow_up --> F
     DB -- gold --> A3
     A5 --> T
     T --> API
@@ -83,10 +81,13 @@ companies only.
 1. The client opens a ticket (`POST /tickets`) and gets its ID at once. The API only saves it and puts a job in the queue.
 2. The **profiler** builds the client's profile. If something is unclear the ticket becomes `needs_input` with questions,
    and goes on after `POST /tickets/{id}/answers`.
-3. The **identifier** saves a search plan and the gold companies that fit, and puts one `score` job per lead.
-4. Any number of **scorers** take these jobs. Leads show in `GET /tickets/{id}/leads` as they are scored, best first.
-5. When all of them are scored the ticket is `done`. For 90 days after that, a company that becomes gold and fits the
-   saved search plan is scored and added as a new lead (`?only_new=true`).
+3. The **identifier** saves a search plan and the 20 best gold companies that fit, never one this client got before (in any
+   search), and puts one `score` job per lead at once.
+4. Any number of **scorers** take these jobs. Each lead goes to the client's open page the moment it is scored, over the
+   WebSocket `/tickets/{id}/live` ([`api/live.py`](api/live.py)).
+5. When all of them are scored the ticket is `done`. `POST /tickets/{id}/more` gives the next 20.
+
+Nothing is scored before a client asks for it. The quota counts leads ([`shared/plans.py`](shared/plans.py)): a new client has 200, once.
 
 Ticket states: `queued` → `profiling` → (`needs_input`) → `matching` → `scoring` → `done`, or `failed` / `cancelled`.
 
@@ -100,10 +101,9 @@ transaction, so one cannot happen without the other.
 |---|---|---|---|
 | `profile` | API | ticket-worker | profile, then `match`; or questions |
 | `match` | profiler | ticket-worker | leads, then one `score` each |
-| `score` | identifier, follow-up | scorer × N | need score and reasons |
+| `score` | identifier | scorer × N | need score and reasons |
 | `enrich` | enricher's planner | enricher × N | a record for the pipeline |
-| `embed` | pipeline, when a company is gold | embedder | vector, then `follow_up` |
-| `follow_up` | embedder | ticket-worker | new leads for tickets it fits, then `score` |
+| `embed` | pipeline, when a company is gold | embedder | vector |
 
 - **Many instances:** `FOR UPDATE SKIP LOCKED` gives each instance a different job. Start more to go faster.
 - **A worker that dies** loses its job after 10 minutes and another one takes it. After 3 attempts the job is `failed`; one
@@ -257,8 +257,8 @@ First run: 34,764 gold companies, 308 cured, 1,233 made silver.
   known (10), minus up to 40 for a competitor, a closed company or a consumer shop. Bands: hot (75+), warm (50 to 74), later.
 - **Every point is explained:** Python computes the score, never the LLM. Each lead keeps its breakdown, a "why now" line,
   what to lead with, the risks and what would raise its score. A reason without a source link is dropped.
-- A ticket gets 100 matches (`target_leads`) and the best 50 are scored (`SCORE_LEADS`). The rest are listed without a score.
-- The LLM reads the first `SCORER_LLM_LEADS` leads of a ticket (50; 0 = never), two calls per lead. The rules score the rest.
+- Leads come 20 at a time, when a client asks, and every one is scored.
+- The LLM reads every lead, two calls each (`SCORER_LLM_LEADS=0`: rules only).
 - Client feedback (`POST /leads/{id}/feedback`) is kept with the breakdown in `analytics.scorer_outcomes`;
   [`feedback.py`](agents/scorer/feedback.py) can fit new weights from it.
 
@@ -347,7 +347,7 @@ Jusoor/
 │   ├── llm.py                one JSON answer from the LLM
 │   └── config.py             settings from .env
 ├── workflow/
-│   ├── ticket_worker.py      service: profiler, identifier, follow-up
+│   ├── ticket_worker.py      service: profiler, identifier
 │   ├── run_workflow.py       one client from the command line
 │   ├── inputs.py             website / text / CSV
 │   ├── feedback.py           too few leads: new sites for the collector
@@ -509,12 +509,14 @@ leads, best first, with the reasons).
 | Method and path | Purpose |
 |---|---|
 | `POST /auth/register`, `POST /auth/login` | account; login returns a bearer token (14 days) |
-| `POST /tickets` | open a ticket: `{"company": {"website_url": ..., "company_description": ...}, "target_leads": 100}` |
+| `POST /tickets` | open a ticket: `{"company": {"website_url": ..., "company_description": ...}}`; `{}` searches again with the saved profile |
+| `POST /tickets/{id}/more` | the next 20 companies |
+| `WebSocket /tickets/{id}/live` | every lead as soon as it is scored; the first message is `{"token": ...}` |
 | `GET /tickets/{id}` | status, questions, profile, number of leads scored |
 | `POST /tickets/{id}/answers` | answers to the profiler's questions |
 | `GET /tickets/latest` | the newest ticket of this client |
-| `GET /tickets/{id}/matches` | the identifier's companies before scoring, with counts per country and industry |
-| `GET /tickets/{id}/leads` | scored leads, best first (`only_new`, `limit`, `offset`) |
+| `GET /tickets/{id}/matches` | the identifier's companies before scoring, with counts per country and industry (`country`, `limit`, `offset`) |
+| `GET /tickets/{id}/leads` | scored leads, best first (`limit`, `offset`) |
 | `POST /tickets/{id}/cancel` | stop a ticket |
 | `POST /leads/{id}/feedback` | contacted, replied, meeting, quote, deal, not_interested |
 | `GET`, `PUT`, `PATCH`, `DELETE /odoo` | the client's Odoo connection (the API key is never returned) |
@@ -532,7 +534,7 @@ be filled in. Keys live only in `.env`, which git ignores.
 ## Checks
 
 ```bash
-# the queue, tickets, scorer, enricher, embedder and follow-up (an EMPTY test database, wiped; pgvector for the vectors)
+# the queue, tickets, scorer, enricher and embedder (an EMPTY test database, wiped; pgvector for the vectors)
 JUSOOR_TEST_PG_DSN=postgresql://jusoor:<password>@127.0.0.1:5434/jusoor_test python -m tests.test_services
 # agents 1 + 2 + 3 together: profiler, identifier on the collector schema, collector feedback, workflow files
 # (needs an EMPTY test database: it is wiped and rebuilt)

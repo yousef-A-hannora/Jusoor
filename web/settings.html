@@ -13,7 +13,7 @@
   <div class="page-head">
     <div>
       <h1>الإعدادات والباقة</h1>
-      <p style="margin:6px 0 0">تابع باقتك الشهرية، وحالة الربط مع <span dir="ltr">Odoo CRM</span>، وطلبات استبعاد الشركات (<span dir="ltr">PDPL</span>).</p>
+      <p style="margin:6px 0 0">تابع باقتك، وحالة الربط مع <span dir="ltr">Odoo CRM</span>، وطلبات استبعاد الشركات (<span dir="ltr">PDPL</span>).</p>
     </div>
   </div>
 
@@ -21,7 +21,7 @@
 
     <!-- Card 1: SaaS Plan & Quota -->
     <section class="card" id="plan-card">
-      <h2 style="font-size:1.45rem">باقتي واستهلاكي الشهري</h2>
+      <h2 style="font-size:1.45rem">باقتي واستهلاكي</h2>
       <div id="plan-body">جارٍ تحميل بيانات الباقة…</div>
     </section>
 
@@ -88,9 +88,9 @@
           ${p.signals_addon ? '<span class="badge on">إشارات الشراء مفعّلة</span>' : '<span class="badge">إشارات الشراء الأساسية</span>'}
         </div>
         <div class="stats" style="margin-bottom:16px">
-          <div class="card" style="padding:14px"><b>${safe(p.runs_used ?? 0)}</b><div style="font-size:.9rem">عمليات مستخدمة هذا الشهر</div></div>
-          <div class="card" style="padding:14px"><b>${safe((p.monthly_run_limit ?? 0) + (p.overage_runs ?? 0))}</b><div style="font-size:.9rem">الحد المتاح (شامل الإضافي)</div></div>
-          <div class="card" style="padding:14px"><b>${safe(p.runs_remaining ?? 0)}</b><div style="font-size:.9rem">عمليات متبقية</div></div>
+          <div class="card" style="padding:14px"><b>${safe(p.leads_used ?? 0)}</b><div style="font-size:.9rem">${p.every_month ? "عملاء حصلت عليهم هذا الشهر" : "عملاء حصلت عليهم"}</div></div>
+          <div class="card" style="padding:14px"><b>${safe(p.lead_limit ?? 0)}</b><div style="font-size:.9rem">${p.every_month ? "حد باقتك كل شهر" : "حد باقتك"}</div></div>
+          <div class="card" style="padding:14px"><b>${safe(p.leads_remaining ?? 0)}</b><div style="font-size:.9rem">عملاء متبقون</div></div>
         </div>
         <div style="font-size:.94rem;margin-bottom:8px;color:var(--ink);font-weight:500">الدول المسموحة:</div>
         ${badges(countries)}`;
