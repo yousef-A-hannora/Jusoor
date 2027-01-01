@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>الإعدادات والباقة | جسور</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top" data-app></header>
+<main class="wrap page">
+  <div class="page-head">
+    <div>
+      <h1>الإعدادات والباقة</h1>
+      <p style="margin:6px 0 0">تابع باقتك الشهرية، وحالة الربط مع <span dir="ltr">Odoo CRM</span>، وطلبات استبعاد الشركات (<span dir="ltr">PDPL</span>).</p>
+    </div>
+  </div>
+
+  <div class="grid" style="grid-template-columns:1fr;gap:24px">
+
+    <!-- Card 1: SaaS Plan & Quota -->
+    <section class="card" id="plan-card">
+      <h2 style="font-size:1.45rem">باقتي واستهلاكي الشهري</h2>
+      <div id="plan-body">جارٍ تحميل بيانات الباقة…</div>
+    </section>
+
+    <!-- Card 2: Odoo CRM Status -->
+    <section class="card" id="odoo-card">
+      <div class="page-head" style="margin-bottom:16px">
+        <h2 style="font-size:1.45rem;margin:0">الربط مع <span dir="ltr">Odoo CRM</span></h2>
+        <span class="badge" id="odoo-status">جارٍ التحميل…</span>
+      </div>
+      <div id="odoo-body">جارٍ التحقق من حالة الربط…</div>
+      <div class="actions" style="margin-top:18px">
+        <a class="button quiet" href="odoo.html">إدارة ربط <span dir="ltr">Odoo CRM</span></a>
+      </div>
+    </section>
+
+    <!-- Card 3: PDPL / Opt-Out Compliance -->
+    <section class="card" id="optout-card">
+      <h2 style="font-size:1.45rem">الامتثال واستبعاد الشركات (<span dir="ltr">PDPL</span> / قانون 151)</h2>
+      <p style="font-size:.94rem">أدخل دومين أي شركة طلبت عدم ظهورها في النتائج أو التواصل معها ليتم استبعادها فورًا من كل المسارات.</p>
+      <div id="optout-msg" class="notice" role="status" hidden></div>
+      <form id="optout-form" style="margin-top:14px">
+        <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px">
+          <label>الدومين (<span dir="ltr">Domain</span>)
+            <input name="domain" dir="ltr" placeholder="example.com" required>
+          </label>
+          <label>سبب الاستبعاد (اختياري)
+            <input name="reason" placeholder="مثال: طلب عميل وفق قانون حماية البيانات">
+          </label>
+        </div>
+        <div class="actions" style="margin-top:12px">
+          <button type="submit" class="button quiet">تسجيل طلب الاستبعاد</button>
+        </div>
+      </form>
+    </section>
+
+  </div>
+</main>
+
+<script src="app.js"></script>
+<script>
+  const PLAN_NAMES = {
+    free: "مجانية",
+    starter: "أساسية (Starter)",
+    growth: "نمو (Growth)",
+    scale: "توسّع (Scale)",
+    agency: "وكالات (Agency)",
+  };
+
+  function showNotice(el, text, isError = false) {
+    el.textContent = text;
+    el.className = "notice " + (isError ? "err" : "ok");
+    el.hidden = false;
+  }
+
+  async function loadPlan() {
+    const body = document.querySelector("#plan-body");
+    try {
+      const p = await api("/account/plan");
+      const tier = PLAN_NAMES[String(p.plan_tier || "").toLowerCase()] || p.plan_tier || "غير محدد";
+      const countries = (p.allowed_countries || []).map((c) => COUNTRIES[c] || c);
+      body.innerHTML = `
+        <div class="badges" style="margin-bottom:16px">
+          <span class="badge on">الباقة: ${safe(tier)}</span>
+          ${p.signals_addon ? '<span class="badge on">إشارات الشراء مفعّلة</span>' : '<span class="badge">إشارات الشراء الأساسية</span>'}
+        </div>
+        <div class="stats" style="margin-bottom:16px">
+          <div class="card" style="padding:14px"><b>${safe(p.runs_used ?? 0)}</b><div style="font-size:.9rem">عمليات مستخدمة هذا الشهر</div></div>
+          <div class="card" style="padding:14px"><b>${safe((p.monthly_run_limit ?? 0) + (p.overage_runs ?? 0))}</b><div style="font-size:.9rem">الحد المتاح (شامل الإضافي)</div></div>
+          <div class="card" style="padding:14px"><b>${safe(p.runs_remaining ?? 0)}</b><div style="font-size:.9rem">عمليات متبقية</div></div>
+        </div>
+        <div style="font-size:.94rem;margin-bottom:8px;color:var(--ink);font-weight:500">الدول المسموحة:</div>
+        ${badges(countries)}`;
+    } catch (err) {
+      body.innerHTML = `<p class="error">${safe(err.message)}</p>`;
+    }
+  }
+
+  async function loadOdoo() {
+    const status = document.querySelector("#odoo-status");
+    const body = document.querySelector("#odoo-body");
+    try {
+      const res = await api("/odoo");
+      const c = res.connection;
+      const connected = Boolean(c);
+      status.textContent = connected ? "متصل" : "غير متصل";
+      status.classList.toggle("on", connected);
+      if (!connected) {
+        body.innerHTML = `<p style="margin:0">لم يتم ربط حساب <span dir="ltr">Odoo</span> بعد. افتح صفحة إدارة <span dir="ltr">Odoo CRM</span> لربط خادمك وإرسال الشركات المرشحة.</p>`;
+        return;
+      }
+      const n = c.leads || {};
+      body.innerHTML = `
+        <p dir="auto" style="margin-bottom:12px">${safe(c.url)} · Odoo ${safe(c.version)} · ${safe(c.login)}</p>
+        <div class="badges">
+          <span class="badge on">أُرسلت: ${safe(n.sent ?? 0)}</span>
+          <span class="badge">في الانتظار: ${safe(n.queued ?? 0)}</span>
+          <span class="badge">فشلت: ${safe(n.failed ?? 0)}</span>
+          <span class="badge on">صفقات ناجحة: ${safe(n.won ?? 0)}</span>
+          <span class="badge">خاسرة: ${safe(n.lost ?? 0)}</span>
+        </div>
+        ${c.error ? `<p class="error" dir="auto" style="margin-top:12px">${safe(c.error)}</p>` : ""}`;
+    } catch (err) {
+      status.textContent = "غير متاح";
+      body.innerHTML = `<p class="error">${safe(err.message)}</p>`;
+    }
+  }
+
+  const optOutForm = document.querySelector("#optout-form");
+  const optOutMsg = document.querySelector("#optout-msg");
+  optOutForm.onsubmit = async (event) => {
+    event.preventDefault();
+    const btn = optOutForm.querySelector("button");
+    btn.disabled = true;
+    try {
+      await post("/compliance/opt-out", {
+        domain: optOutForm.domain.value.trim(),
+        reason: optOutForm.reason.value.trim() || null,
+      });
+      showNotice(optOutMsg, "تم تسجيل طلب الاستبعاد وحجب الدومين من نتائج النظام فورًا.");
+      optOutForm.reset();
+    } catch (err) {
+      showNotice(optOutMsg, err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  };
+
+  loadPlan();
+  loadOdoo();
+</script>
+</body>
+</html>

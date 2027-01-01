@@ -81,9 +81,9 @@ class ProviderSession:
         except sqlite3.Error:
             self.usage["cache_errors"] += 1
 
-    def request(self, stage: str, prompt: str) -> dict[str, Any]:
+    def request(self, stage: str, prompt: str, *, langfuse_prompt=None) -> dict[str, Any]:
         previous = len(self.calls)
-        result = self._attempt(stage, prompt)
+        result = self._attempt(stage, prompt, langfuse_prompt=langfuse_prompt)
         if not self.fallback or result or len(self.calls) >= self.max_calls:
             return result
         if len(self.calls) > previous and not self.calls[-1]["error"]:
@@ -91,12 +91,14 @@ class ProviderSession:
         other = self.fallback
         other.calls.clear()
         other.usage.clear()
-        result = other._attempt(stage, prompt, limit=self.max_calls - len(self.calls))
+        result = other._attempt(
+            stage, prompt, limit=self.max_calls - len(self.calls), langfuse_prompt=langfuse_prompt
+        )
         self.calls.extend(other.calls)
         self.usage.update(other.usage)
         return result
 
-    def _attempt(self, stage: str, prompt: str, *, limit=None) -> dict[str, Any]:
+    def _attempt(self, stage: str, prompt: str, *, limit=None, langfuse_prompt=None) -> dict[str, Any]:
         # Serialize calls and recheck cooldown after waiting for an in-flight request.
         with self._provider_lock:
             for attempt in range(1 + max(0, min(self.retries, 2))):
@@ -118,7 +120,7 @@ class ProviderSession:
                 )
                 self.calls.append(event)
                 start = time.monotonic()
-                result = self._request(stage, prompt)
+                result = self._request(stage, prompt, langfuse_prompt=langfuse_prompt)
                 event["latency_ms"] = round((time.monotonic() - start) * 1000, 3)
                 if not event["error"]:
                     self.failures = 0
@@ -135,11 +137,12 @@ class ProviderSession:
                 time.sleep(0.4 * 2**attempt + random.uniform(0, 0.25))
             return {}
 
-    def _request(self, stage: str, prompt: str) -> dict[str, Any]:
+    def _request(self, stage: str, prompt: str, *, langfuse_prompt=None) -> dict[str, Any]:
         if time.monotonic() < self.resume_at:
             self.usage["quota_skips"] += 1
             return {}
-        from openai import APIError, OpenAI, RateLimitError
+        from openai import APIConnectionError, APIError, RateLimitError
+        from shared.tracing import OpenAI, langfuse_prompt_kwargs, trace_call
 
         if self.client is None:
             try:
@@ -151,6 +154,8 @@ class ProviderSession:
         self.usage[stage + "_calls"] += 1
         try:
             response = self.client.chat.completions.create(
+                **trace_call(f"enrich-{stage}"),
+                **langfuse_prompt_kwargs(langfuse_prompt),
                 model=self.model,
                 messages=[{"role": "user", "content": prompt}],
                 response_format={"type": "json_object"},
@@ -196,4 +201,7 @@ class ProviderSession:
                 else "invalid_json"
             )
             self.usage["errors"] += 1
+            if isinstance(exc, APIConnectionError) or code in (401, 402, 403, 500, 502, 503):
+                self.resume_at = time.monotonic() + 300
+                self.usage["rate_limits"] += 1
         return {}

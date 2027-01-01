@@ -20,8 +20,9 @@ from itertools import zip_longest
 import yaml
 
 from harness import config, ingest, sources
-from harness.collector import frontier
+from harness.collector import control, frontier
 from harness.runner import expand_urls
+from shared import search_health
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CATEGORIES_FILE = os.path.join(HERE, "categories.yaml")
@@ -34,6 +35,8 @@ DEEP_PAGES = 3          # a productive query also gets result pages 2 and 3
 DEEP_MIN_NEW = 3        # "productive": this many new sites from one result page
 MIN_NEW = 10            # a pass keeps searching past max_queries until it found this many new sites
 ENGINE_FAILS_STOP = 5   # this many answers in a row with every engine unresponsive: end the pass (no hammering)
+UNRELATED_STOP = 10     # this many answers in a row without one useful result: the engine sends unrelated pages (a good one: 7 in 100)
+UNRELATED_STOPPED = "stopped: unrelated results " + str(UNRELATED_STOP) + " times in a row"
 
 # Big sites that are never a company's own site or a directory of companies we want.
 SKIP_HOSTS = {
@@ -137,10 +140,12 @@ def wanted_host(host):
 
 
 def http_json(url, timeout=30):
+    """SearXNG (http://searxng:8080, inside our network) and Common Crawl: addresses from our settings, never from a page."""
+    if urllib.parse.urlparse(url).scheme not in ("http", "https"):
+        raise ValueError("Unsupported URL scheme")
     request = urllib.request.Request(url, headers={"User-Agent": config.USER_AGENT, "Accept": "application/json"})
     with urllib.request.urlopen(request, timeout=timeout) as response:
-        body = response.read().decode("utf-8", errors="replace")
-    return body
+        return response.read(10 * 1024 * 1024).decode("utf-8", errors="replace")
 
 
 ARABIC_FOLD = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ة": "ه", "ى": "ي"})
@@ -190,14 +195,13 @@ def searxng_search(query, page=1, base=None, term=None):
     return urls, None
 
 
-def searxng(query, base=None):
-    """Result URLs, or None when SearXNG is not reachable."""
-    urls, error = searxng_search(query, 1, base)
-    return None if error == "no answer" else urls
+def search_problem(base=None):
+    """None when the search gives real answers, else why it must not be used (shared/search_health.py)."""
+    return search_health.problem(base or SEARXNG_URL)
 
 
 def searxng_up(base=None):
-    return searxng("test", base) is not None
+    return search_problem(base) is None
 
 
 def latest_cc_index():
@@ -239,10 +243,12 @@ def query_done(conn, engine, query):
 
 def add_candidates(conn, urls, origin, country=None, category=None):
     """New domains -> discovery.candidates + crawl.sites + home page queued. Returns how many were new."""
+    from harness.collector.pipeline import _is_opted_out
+
     added = 0
     for url in urls:
         host = host_of(url)
-        if not wanted_host(host):
+        if not wanted_host(host) or _is_opted_out(conn, host):
             continue
         known = conn.execute("SELECT 1 FROM core.companies WHERE domain = %s LIMIT 1", (host,)).fetchone()
         if known:
@@ -281,10 +287,14 @@ def seed_rule_sources(conn, operator_busy=None):
     """Directories with written rules (contract: company, kind: web). Approved: full; not approved: trial pages.
     While the operator (Devin) works, a trial source not yet in crawl.sites waits: Devin may be running its trial
     itself, and one site must not get two crawlers at once."""
+    ctrl = control.get(conn)
+    focus_country = ctrl["target_country"] if ctrl["mode"] == "country_enrichment" else None
     busy = operator_running() if operator_busy is None else operator_busy
     count = 0
     for source_id, spec in sources.load_sources().items():
         if spec.get("kind") != "web" or spec.get("contract") != "company" or not spec.get("extract"):
+            continue
+        if focus_country and spec.get("country") and spec.get("country") != focus_country:
             continue
         targets = expand_urls(spec)
         if not targets:
@@ -323,16 +333,29 @@ def old_queries(conn, limit=500):
 
 
 def query_stream(conn, done):
-    """Base queries, then the keyword dictionary, then old queries again. Skips what already ran."""
+    """Base queries, then the keyword dictionary, then old queries again. Skips what already ran.
+    Honors admin focus mode (country_enrichment / category_enrichment) when set in work.agent_control."""
+    ctrl = control.get(conn)
+    focus_country = ctrl["target_country"] if ctrl["mode"] == "country_enrichment" else None
+    focus_category = ctrl["target_category"] if ctrl["mode"] == "category_enrichment" else None
+
+    def matches(q):
+        if focus_country and q.get("country") != focus_country:
+            return False
+        if focus_category and q.get("category") != focus_category:
+            return False
+        return True
+
     cfg = load_categories()
     for q in build_queries(cfg["categories"], cfg["countries"]):
-        if q["query"] not in done:
+        if q["query"] not in done and matches(q):
             yield dict(q, tier="base")
     for q in keyword_queries(load_keywords()):
-        if q["query"] not in done:
+        if q["query"] not in done and matches(q):
             yield dict(q, tier="keywords")
     for q in old_queries(conn):           # up to 500 per pass; the next pass takes the next oldest
-        yield dict(q, tier="again")
+        if matches(q):
+            yield dict(q, tier="again")
 
 
 def search_pass(conn, max_queries, deadline=None, log=print, search=None, pause=None):
@@ -343,7 +366,7 @@ def search_pass(conn, max_queries, deadline=None, log=print, search=None, pause=
     stream = query_stream(conn, done)
     deep = deque()
     out = {"searxng_new": 0, "searxng_queries": 0, "deep_pages": 0, "by_tier": {}}
-    fails = 0
+    fails, useless = 0, []
     while out["searxng_queries"] < max_queries * 4:
         if out["searxng_queries"] >= max_queries and out["searxng_new"] >= MIN_NEW:
             break
@@ -369,6 +392,16 @@ def search_pass(conn, max_queries, deadline=None, log=print, search=None, pause=
             out["deep_pages"] += 1
         if new >= DEEP_MIN_NEW and page < DEEP_PAGES:
             deep.append((q, page + 1))
+        if urls:
+            useless.clear()
+        elif not error:
+            useless.append((key, q))
+        if len(useless) >= UNRELATED_STOP:
+            for lost, lq in useless:             # not done: they run again when the search works
+                log_query(conn, "searxng", lost, lq["country"], lq["category"], 0, "unrelated results")
+            out["searxng"] = UNRELATED_STOPPED
+            log("discovery: the search engines send unrelated pages, pass ended")
+            break
         fails = fails + 1 if error else 0
         if fails >= ENGINE_FAILS_STOP:
             out["searxng"] = "stopped: " + str(error) + " " + str(fails) + " times in a row"
@@ -382,27 +415,41 @@ def search_pass(conn, max_queries, deadline=None, log=print, search=None, pause=
 
 def run(conn, max_queries=20, cc_limit=200, deadline=None, log=print):
     """One discovery pass. Returns counts. deadline: time.time() value to stop at."""
+    ctrl = control.get(conn, use_cache=False)
+    if not ctrl["enabled"]:
+        return {"paused": True, "rule_list_pages": 0, "searxng_new": 0, "commoncrawl_new": 0}
+    focus_country = ctrl["target_country"] if ctrl["mode"] == "country_enrichment" else None
+    focus_category = ctrl["target_category"] if ctrl["mode"] == "category_enrichment" else None
+
     summary = {"rule_list_pages": seed_rule_sources(conn), "searxng": "not reachable", "searxng_new": 0,
                "commoncrawl_new": 0}
-    if searxng_up():
+    trouble = search_problem()
+    if trouble is None:
         summary["searxng"] = "ok"
         summary.update(search_pass(conn, max_queries, deadline, log))
+        if summary["searxng"] == UNRELATED_STOPPED:
+            search_health.mark_broken(SEARXNG_URL, UNRELATED_STOPPED)
     else:
-        log("discovery: SearXNG not reachable at " + SEARXNG_URL + " (start deploy/docker-compose.yml); skipped")
+        summary["searxng"] = trouble
+        log("discovery: SearXNG at " + SEARXNG_URL + " is not used: " + trouble)
+    if focus_category:
+        return summary                    # Common Crawl domain scan is broad; skip it during targeted category mode
     try:
         api = latest_cc_index()
     except Exception as error:
         api = None
         summary["commoncrawl"] = "index list not reachable: " + str(error)[:120]
     if api:
-        for pattern in ("*.com.eg", "*.com.sa", "*.ae", "*.com.kw"):
+        cc_by_country = {"EG": ("*.com.eg",), "SA": ("*.com.sa",), "AE": ("*.ae",), "KW": ("*.com.kw",)}
+        patterns = cc_by_country.get(focus_country, ("*.com.eg", "*.com.sa", "*.ae", "*.com.kw"))
+        for pattern in patterns:
             if deadline and time.time() > deadline:
                 break
             query = pattern + " contact"
             if query_done(conn, "commoncrawl", query):
                 continue
             urls = commoncrawl(pattern, cc_limit, ".*(contact|about).*", api)
-            log_query(conn, "commoncrawl", query, None, None, len(urls or []), None if urls is not None else "no answer")
-            summary["commoncrawl_new"] += add_candidates(conn, urls or [], "commoncrawl")
+            log_query(conn, "commoncrawl", query, focus_country, None, len(urls or []), None if urls is not None else "no answer")
+            summary["commoncrawl_new"] += add_candidates(conn, urls or [], "commoncrawl", country=focus_country)
             time.sleep(SEARCH_PAUSE)
     return summary

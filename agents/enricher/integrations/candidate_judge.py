@@ -4,6 +4,8 @@ import json
 from typing import Any
 
 from agents.enricher.integrations.llm import ProviderSession
+from agents.enricher.prompts import IDENTITY_JUDGE_PROMPT
+from shared.prompts import get_prompt
 
 
 def llm_judge_candidate(
@@ -28,17 +30,16 @@ def llm_judge_candidate(
             if val:
                 hint_lines.append(f"{key}: {val}")
     hints_block = ("Known record hints: " + "; ".join(hint_lines) + "\n") if hint_lines else ""
-    prompt = (
-        "Which candidate is the official page of this company? "
-        "Spelling/transliteration variants (e.g. Essawy vs Esawy, Arabic vs English) are valid if location/phone/address/industry match. "
-        'Reply as JSON: {"id": integer or null, "confidence": "high"|"medium"|"low"}. '
-        "Use null if unsure or clearly a different city/country.\n"
-        f"Company: {company_name} ({location})\n"
-        f"{hints_block}"
-        f"Candidates: {json.dumps(options, ensure_ascii=False)}"
+    prompt = get_prompt(
+        "jusoor/enricher/judge-official-page",
+        IDENTITY_JUDGE_PROMPT,
+        company_name=company_name,
+        location=location,
+        hints_block=hints_block,
+        candidates=json.dumps(options, ensure_ascii=False),
     )
-    key, cached = session.cached("judge", prompt, candidates)
-    parsed = cached or session.request("judge", prompt)
+    key, cached = session.cached("judge", prompt.text, candidates)
+    parsed = cached or session.request("judge", prompt.text, **prompt.trace_kwargs)
     index = parsed.get("id")
     if type(index) is not int or not 0 <= index < len(candidates):
         return None

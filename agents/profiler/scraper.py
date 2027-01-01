@@ -27,11 +27,11 @@ class ScraplingWebsiteScraper:
         request_delay: float | None = None,
     ):
         settings = get_settings()
-        self.max_pages = max_pages or settings.max_pages
-        self.timeout = timeout or settings.timeout
-        self.max_response_bytes = max_response_bytes or settings.max_response_bytes
-        self.max_text_per_page = max_text_per_page or settings.max_text_per_page
-        self.request_delay = request_delay or settings.request_delay
+        self.max_pages = max_pages if max_pages is not None else settings.max_pages
+        self.timeout = timeout if timeout is not None else settings.timeout
+        self.max_response_bytes = max_response_bytes if max_response_bytes is not None else settings.max_response_bytes
+        self.max_text_per_page = max_text_per_page if max_text_per_page is not None else settings.max_text_per_page
+        self.request_delay = request_delay if request_delay is not None else settings.request_delay
 
         self.user_agent = "CompanyProfilerBot/1.0"
 
@@ -67,46 +67,96 @@ class ScraplingWebsiteScraper:
         ))
 
     @staticmethod
-    def assert_public_host(host: str) -> None:
+    def _is_public_ip(addr: str) -> bool:
+        cleaned = addr.split("%", 1)[0].strip()
+        try:
+            address = ipaddress.ip_address(cleaned)
+        except ValueError:
+            return False
+        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+            address = address.ipv4_mapped
+        return bool(
+            address.is_global
+            and not (
+                address.is_private
+                or address.is_loopback
+                or address.is_link_local
+                or address.is_multicast
+                or address.is_reserved
+                or address.is_unspecified
+            )
+        )
+
+    @classmethod
+    def assert_public_host(cls, host: str) -> None:
         """
         Reject local, private, reserved, and non-public destinations.
         """
-
+        bare_host = host.split("%", 1)[0].strip()
         try:
-            address = ipaddress.ip_address(host)
-
+            ipaddress.ip_address(bare_host)
+            is_literal = True
         except ValueError:
-            try:
-                records = socket.getaddrinfo(
-                    host,
-                    None,
-                    type=socket.SOCK_STREAM,
-                )
+            is_literal = False
 
-                addresses = {
-                    ipaddress.ip_address(record[4][0])
-                    for record in records
-                }
-
-            except OSError as exc:
-                raise ValueError(
-                    f"Could not resolve website hostname: {host}"
-                ) from exc
-
-            if not addresses:
-                raise ValueError("Hostname did not resolve.")
-
-            if any(not address.is_global for address in addresses):
+        if is_literal:
+            if not cls._is_public_ip(host):
                 raise ValueError(
                     "Private or non-public IP destinations are blocked."
                 )
-
             return
 
-        if not address.is_global:
+        try:
+            records = socket.getaddrinfo(
+                host,
+                None,
+                type=socket.SOCK_STREAM,
+            )
+            ip_strings = {record[4][0] for record in records}
+        except OSError as exc:
+            raise ValueError(
+                f"Could not resolve website hostname: {host}"
+            ) from exc
+
+        if not ip_strings:
+            raise ValueError("Hostname did not resolve.")
+
+        if any(not cls._is_public_ip(ip_str) for ip_str in ip_strings):
             raise ValueError(
                 "Private or non-public IP destinations are blocked."
             )
+
+    async def _safe_get(
+        self,
+        url: str,
+        *,
+        max_redirects: int = 5,
+        headers: dict | None = None,
+    ):
+        """Fetch URL following redirects manually so every hop is SSRF-validated."""
+        current = url
+        req_headers = headers or {"User-Agent": self.user_agent}
+        for _ in range(max_redirects + 1):
+            current = self.normalize_url(current)
+            host = urlsplit(current).hostname
+            if not host:
+                raise ValueError("Invalid website hostname.")
+            await asyncio.to_thread(self.assert_public_host, host)
+            response = await AsyncFetcher.get(
+                current,
+                timeout=self.timeout,
+                retries=1,
+                retry_delay=1,
+                follow_redirects=False,
+                headers=req_headers,
+            )
+            if response.status in (301, 302, 303, 307, 308):
+                loc = response.headers.get("location")
+                if loc:
+                    current = urljoin(current, str(loc).strip())
+                    continue
+            return current, response
+        raise ValueError("Too many redirects")
 
     @staticmethod
     def belongs_to_site(host: str, root_host: str) -> bool:
@@ -136,15 +186,10 @@ class ScraplingWebsiteScraper:
         parser.set_url(robots_url)
 
         try:
-            response = await AsyncFetcher.get(
-                robots_url,
-                timeout=self.timeout,
-                retries=1,
-                follow_redirects="safe",
-            )
+            _final_url, response = await self._safe_get(robots_url)
 
             if response.status == 200:
-                robots_text = response.body.decode(
+                robots_text = response.body[:self.max_response_bytes].decode(
                     "utf-8",
                     errors="ignore",
                 )
@@ -298,22 +343,15 @@ class ScraplingWebsiteScraper:
                 if not self.belongs_to_site(current_host, root_host):
                     continue
 
-                await asyncio.to_thread(
-                    self.assert_public_host,
-                    current_host,
-                )
-
-                response = await AsyncFetcher.get(
+                final_url, response = await self._safe_get(
                     current_url,
-                    timeout=self.timeout,
-                    retries=1,
-                    retry_delay=1,
-                    follow_redirects="safe",
                     max_redirects=5,
-                    headers={
-                        "User-Agent": self.user_agent,
-                    },
+                    headers={"User-Agent": self.user_agent},
                 )
+                final_host = urlsplit(final_url).hostname or ""
+                if not self.belongs_to_site(final_host, root_host):
+                    continue
+                current_url = final_url
 
                 if response.status != 200:
                     warnings.append(

@@ -51,6 +51,9 @@ def main() -> None:
     sub.add_parser("stats", help="Show PostgreSQL enrichment queue stats")
 
     args = parser.parse_args()
+    if args.cmd in ("run", "run-once", "seed", "init"):
+        # This older worker writes to core.companies itself: no trial, no approval, no quality check, no vector.
+        raise SystemExit("Use the project's service: python -m agents.enricher.service (same engine, shared queue, a person approves).")
 
     if args.cmd == "smoke":
         from agents.enricher.evaluation.smoke import run_smoke

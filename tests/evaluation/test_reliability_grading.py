@@ -310,7 +310,7 @@ def test_timeout_resume_without_recrawl(tmp_path):
     session = pipe.extractor.session
     session.api_key = "offline"
 
-    def fail(*_):
+    def fail(*_, **_kwargs):
         session.calls[-1]["error"] = "timeout"
         session.usage["errors"] += 1
         return {}
@@ -322,7 +322,7 @@ def test_timeout_resume_without_recrawl(tmp_path):
     )
     assert len(list(tmp_path.glob("*.json"))) == 1
     calls = pipe.fetcher.fetch.call_count
-    session._request = lambda *_: {}
+    session._request = lambda *_, **_kwargs: {}
     second = pipe.enrich(j, resume=True)
     assert second.filled == first.filled and calls == pipe.fetcher.fetch.call_count
     assert not pipe.deferred.path(j).exists()

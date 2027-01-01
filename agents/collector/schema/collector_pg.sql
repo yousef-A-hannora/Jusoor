@@ -1,4 +1,4 @@
--- Collector v2 on PostgreSQL (docs/superpowers/specs/2026-12-19-collector-v2-design.md, section 5.2).
+-- Collector v2 on PostgreSQL.
 -- Idempotent: safe to run on every start (harness/collector/db.py init_schema).
 
 CREATE SCHEMA IF NOT EXISTS crawl;
@@ -118,6 +118,30 @@ CREATE TABLE IF NOT EXISTS analytics.company_sources (
     PRIMARY KEY (company_key, source, source_record_id)
 );
 
+-- Decision makers a company publishes itself (agents/RULES.md rule 1, harness/collector/people.py).
+CREATE TABLE IF NOT EXISTS core.decision_makers (
+    company_key    TEXT NOT NULL,
+    name_key       TEXT NOT NULL,
+    full_name      TEXT NOT NULL,
+    job_title      TEXT NOT NULL,
+    role_group     TEXT NOT NULL CHECK (role_group IN ('owner', 'executive', 'procurement', 'management')),
+    email          TEXT,                          -- on the company's own domain only
+    phone          TEXT CHECK (phone IS NULL OR phone ~ '^\+[0-9]{8,15}$'),
+    profile_url    TEXT,                          -- a link the company published; never fetched
+    source         TEXT NOT NULL,
+    source_url     TEXT NOT NULL,
+    first_seen_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_seen_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (company_key, name_key)
+);
+-- People who asked to be removed: never stored again.
+CREATE TABLE IF NOT EXISTS meta.people_optout (
+    company_key   TEXT NOT NULL,
+    name_key      TEXT NOT NULL,
+    requested_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (company_key, name_key)
+);
+
 CREATE TABLE IF NOT EXISTS analytics.level_changes (
     company_id   INTEGER NOT NULL,
     company_key  TEXT NOT NULL,
@@ -201,3 +225,106 @@ FROM crawl.sites s
 LEFT JOIN discovery.candidates c ON c.domain = s.domain
 WHERE s.status = 'blocked'
 ON CONFLICT (domain) DO NOTHING;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Jusoor v2: the queue between the agents (shared/mq.py) and the enricher's evidence (agents/enricher).
+-- They live here because the pipeline, the only writer of core.companies, also writes to them.
+CREATE SCHEMA IF NOT EXISTS work;
+
+CREATE TABLE IF NOT EXISTS work.jobs (
+    job_id       BIGSERIAL PRIMARY KEY,
+    kind         TEXT NOT NULL CHECK (kind IN (
+        'profile', 'match', 'score', 'enrich', 'embed', 'follow_up', 'odoo_send',
+        'signal_feed', 'signal_company'
+    )),
+    key          TEXT NOT NULL,                  -- ticket_id, lead_id, company_id or feed_name: never the data itself
+    priority     INTEGER NOT NULL DEFAULT 5,     -- lower first
+    rank         INTEGER NOT NULL DEFAULT 0,     -- the best lead of every client before the second of any
+    state        TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'running', 'done', 'failed')),
+    attempts     INTEGER NOT NULL DEFAULT 0,
+    worker       TEXT,
+    lease_until  TIMESTAMPTZ,                    -- a worker that dies loses the job when this passes
+    run_after    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    error        TEXT,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    finished_at  TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS jobs_open ON work.jobs (kind, key) WHERE state IN ('queued', 'running');
+CREATE INDEX IF NOT EXISTS jobs_claim ON work.jobs (kind, priority, rank, job_id) WHERE state IN ('queued', 'running');
+
+CREATE TABLE IF NOT EXISTS work.limits (         -- one shared pace per outside service, for all instances together
+    name       TEXT PRIMARY KEY,
+    every      INTERVAL NOT NULL,                -- time between two calls
+    next_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    daily_max  INTEGER,                          -- NULL: no daily cap
+    used       INTEGER NOT NULL DEFAULT 0,
+    day        DATE NOT NULL DEFAULT current_date
+);
+CREATE TABLE IF NOT EXISTS work.rate_hits (      -- tries that are limited per visitor or account (shared/rate_limit.py)
+    key  TEXT NOT NULL,
+    at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS rate_hits_key ON work.rate_hits (key, at);
+INSERT INTO work.limits (name, every, daily_max) VALUES
+    ('search',       interval '1.5 seconds', NULL),
+    ('llm:scorer',   interval '0.2 seconds', NULL),
+    ('llm:enricher', interval '1 second',    5000)
+ON CONFLICT (name) DO NOTHING;                   -- change a pace with UPDATE; a restart keeps it
+
+CREATE TABLE IF NOT EXISTS work.llm_spend (      -- shared/llm_gateway.py: what each agent used of the day's money
+    day         DATE NOT NULL,                   -- UTC
+    agent       TEXT NOT NULL,
+    model       TEXT NOT NULL,
+    calls       INTEGER NOT NULL,
+    tokens_in   BIGINT NOT NULL,
+    tokens_out  BIGINT NOT NULL,
+    usd         NUMERIC(12, 6) NOT NULL,
+    PRIMARY KEY (day, agent, model)
+);
+
+CREATE TABLE IF NOT EXISTS core.enrichments (    -- every value the enricher found, with its proof
+    enrichment_id  BIGSERIAL PRIMARY KEY,
+    company_id     INTEGER NOT NULL REFERENCES core.companies (company_id),
+    field          TEXT NOT NULL,
+    value          TEXT NOT NULL,
+    source_url     TEXT NOT NULL,
+    snippet        TEXT NOT NULL,
+    confidence     REAL NOT NULL CHECK (confidence BETWEEN 0 AND 1),
+    status         TEXT NOT NULL CHECK (status IN ('accepted', 'conflict')),   -- conflict: a person reviews it
+    found_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (company_id, field, value, source_url)
+);
+
+CREATE TABLE IF NOT EXISTS core.enrichment_state (
+    company_id   INTEGER PRIMARY KEY REFERENCES core.companies (company_id),
+    result       TEXT NOT NULL CHECK (result IN ('enriched', 'partial', 'not_found', 'ambiguous', 'blocked')),
+    last_try_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    next_try_at  TIMESTAMPTZ                     -- NULL: complete, no need to try again
+);
+
+-- Shared control plane for guiding and scaling the 24/7 background agents from the admin dashboard.
+CREATE TABLE IF NOT EXISTS work.agent_control (
+    control_id       INTEGER PRIMARY KEY DEFAULT 1 CHECK (control_id = 1),
+    enabled          BOOLEAN NOT NULL DEFAULT TRUE,
+    mode             TEXT NOT NULL DEFAULT 'database_enrichment'
+                     CHECK (mode IN ('database_enrichment', 'country_enrichment', 'category_enrichment')),
+    target_country   TEXT CHECK (target_country IS NULL OR target_country IN ('EG', 'SA', 'AE', 'KW')),
+    target_category  TEXT,
+    instances        JSONB NOT NULL DEFAULT '{"collector": "auto", "enricher": "auto", "signal_collector": "auto", "embedder": "auto"}'::jsonb,
+    updated_by       UUID,
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+INSERT INTO work.agent_control (control_id) VALUES (1) ON CONFLICT (control_id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS work.agent_instances (
+    worker_id      TEXT PRIMARY KEY,
+    agent_name     TEXT NOT NULL CHECK (agent_name IN ('collector', 'enricher', 'signal_collector', 'embedder')),
+    host           TEXT,
+    pid            INTEGER,
+    managed        BOOLEAN NOT NULL DEFAULT FALSE,
+    state          TEXT NOT NULL DEFAULT 'running' CHECK (state IN ('running', 'paused', 'stopping')),
+    started_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    heartbeat_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS agent_instances_active_idx
+    ON work.agent_instances (agent_name, heartbeat_at DESC);

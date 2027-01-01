@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>المطابقات | جسور</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top" data-app></header>
+<main class="wrap page" id="content"></main>
+
+<script src="app.js"></script>
+<script>
+  const PAGE = 25;
+  let ticket;
+  let shown = 0;
+
+  function bars(rows, names) {
+    const most = Math.max(...rows.map((r) => r.total));
+    return rows.map((r) => `<div class="bar"><span dir="auto">${safe(names ? names[r.name] || r.name : industryName(r.name))}</span>
+      <i style="width:${Math.max(2, 100 * r.total / most)}%"></i><b>${r.total}</b></div>`).join("");
+  }
+
+  function company(c) {
+    const website = /^https?:\/\//.test(c.website || "") ? `<a href="${safe(c.website)}" target="_blank" rel="noopener noreferrer">الموقع الإلكتروني</a>` : "";
+    return `<article class="company">
+      <div><h3 dir="auto">${safe(c.company_name)}</h3>
+        <div class="badges"><span class="badge on">${safe(industryName(c.industry))}</span>
+          <span class="badge" dir="auto">${safe([c.city, COUNTRIES[c.country] || c.country].filter(Boolean).join("، "))}</span></div>
+        <p dir="auto">${safe(c.description)}</p></div>
+      <div class="contact">
+        ${c.phone ? `<a dir="ltr" href="tel:${safe(c.phone)}">${safe(c.phone)}</a>` : ""}
+        ${c.email ? `<a dir="ltr" href="mailto:${safe(c.email)}">${safe(c.email)}</a>` : ""}
+        ${website}</div>
+    </article>`;
+  }
+
+  async function more() {
+    const { matches } = await api(`/tickets/${ticket.ticket_id}/matches?limit=${PAGE}&offset=${shown}`);
+    document.querySelector("#list").insertAdjacentHTML("beforeend", matches.map(company).join(""));
+    shown += matches.length;
+    document.querySelector("#more").hidden = matches.length < PAGE || shown >= ticket.leads.total;
+  }
+
+  (async () => {
+    ticket = await latestTicket();
+    if (!ticket || !ticket.profile) return showEmpty("لا توجد مطابقات بعد", "ابدأ بوصف نشاط شركتك في المحادثة أولًا، وسنبحث عن الشركات المناسبة لك.");
+    if (ticket.status === "matching") return showEmpty("لا يزال البحث جاريًا", "يستغرق الأمر لحظات. يمكنك متابعة التقدم من صفحة المحادثة.");
+    if (!ticket.leads.total) return showEmpty("لم تظهر شركات مطابقة بعد", "جرّب وصف نشاط شركتك مجددًا مع ذكر نوع الشركات التي تشتري منك.");
+    const { summary } = await api(`/tickets/${ticket.ticket_id}/matches?limit=1`);
+    document.querySelector("#content").innerHTML = `
+      <div class="page-head"><h1>شركات قد تشتري منك</h1></div>
+      <div class="grid" style="margin-bottom:36px">
+        <section class="card"><div class="big-number">${ticket.leads.total}</div>
+          <p>مطابقة أولية لشركة <span dir="auto">${safe(ticket.profile.company_name)}</span>، مرتّبة حسب الأعلى توافقًا.</p></section>
+        <section class="card"><h3>حسب الدولة</h3>${bars(summary.country, COUNTRIES)}</section>
+        <section class="card"><h3>حسب القطاع</h3>${bars(summary.industry.slice(0, 6))}</section>
+      </div>
+      <div id="list"></div>
+      <button class="button quiet" id="more" hidden>عرض المزيد</button>`;
+    document.querySelector("#more").onclick = more;
+    more();
+  })();
+</script>
+</body>
+</html>

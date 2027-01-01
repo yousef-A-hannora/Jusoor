@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>لوحة تحكم المشرف | جسور</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="logo" href="/">جسور<span>.</span></a>
+    <span class="badge on">لوحة تحكم المشرف</span>
+    <nav class="links" style="margin-inline-start:auto">
+      <span id="admin-identity" style="font-size:.92rem;color:var(--ink)" dir="ltr"></span>
+      <button type="button" class="button quiet small" id="refresh-btn">تحديث الحالة</button>
+      <button type="button" class="button quiet small" id="admin-logout">تسجيل الخروج</button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap page">
+  <div class="page-head">
+    <div>
+      <h1>إدارة وتوجيه وكلاء الخلفية (<span dir="ltr">24/7 Agents</span>)</h1>
+      <p style="margin:6px 0 0">تحكّم في تشغيل أو إيقاف المنظومة، وحدّد اتجاه الإثراء (قاعدة البيانات بالكامل، دولة محددة، أو قطاع محدد)، واضبط عدد النسخ لكل وكيل يدويًا أو تلقائيًا حسب الموارد.</p>
+    </div>
+  </div>
+
+  <div id="global-notice" class="notice" role="status" style="margin-bottom:20px" hidden></div>
+
+  <!-- 1. Master ON / OFF Switch Banner -->
+  <section class="card admin-power-card" style="margin-bottom:24px">
+    <div class="admin-power-row">
+      <div>
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">
+          <span class="power-dot" id="power-dot"></span>
+          <h2 style="font-size:1.35rem;margin:0" id="power-title">حالة وكلاء الـ 24/7</h2>
+        </div>
+        <p style="margin:0;font-size:.95rem" id="power-desc">جارٍ قراءة حالة المنظومة…</p>
+      </div>
+      <div style="display:flex;align-items:center;gap:14px">
+        <label class="switch-wrap" for="master-toggle" style="margin:0">
+          <input type="checkbox" id="master-toggle">
+          <span class="switch-slider"></span>
+        </label>
+        <button type="button" class="button" id="power-btn">جارٍ التحميل…</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. Live Database & Resource KPIs -->
+  <section class="grid admin-kpis" style="margin-bottom:24px">
+    <div class="card" style="padding:18px 20px">
+      <div style="font-size:.9rem;margin-bottom:4px">إجمالي الشركات والمصانع</div>
+      <b class="kpi-num" id="kpi-total">—</b>
+      <div class="badges" style="margin-top:10px" id="kpi-levels"></div>
+    </div>
+    <div class="card" style="padding:18px 20px">
+      <div style="font-size:.9rem;margin-bottom:4px">الشركات ضمن النطاق المختار</div>
+      <b class="kpi-num" id="kpi-scoped">—</b>
+      <div class="badges" style="margin-top:10px" id="kpi-scoped-levels"></div>
+    </div>
+    <div class="card" style="padding:18px 20px">
+      <div style="font-size:.9rem;margin-bottom:4px">صُنّاع القرار وإشارات الشراء</div>
+      <b class="kpi-num" id="kpi-dm">—</b>
+      <div class="badges" style="margin-top:10px" id="kpi-extra"></div>
+    </div>
+    <div class="card" style="padding:18px 20px">
+      <div style="font-size:.9rem;margin-bottom:4px">موارد الخادم الحية (<span dir="ltr">Resources</span>)</div>
+      <b class="kpi-num" id="kpi-ram" dir="ltr">—</b>
+      <div class="badges" style="margin-top:10px" id="kpi-cpu"></div>
+    </div>
+  </section>
+
+  <form id="control-form">
+    <!-- 3. Guidance Modes (3 Modes) -->
+    <section class="card" style="margin-bottom:24px">
+      <h2 style="font-size:1.4rem;margin-bottom:6px">وضع توجيه الوكلاء الأربعة (<span dir="ltr">Agent Guidance Mode</span>)</h2>
+      <p style="font-size:.94rem;margin-bottom:18px">يُطبَّق الوضع المختار في آنٍ واحد على الجامع (<span dir="ltr">Collector</span>)، والمُثري (<span dir="ltr">Enricher</span>)، وجامع الإشارات (<span dir="ltr">Signal Collector</span>)، والمُضمِّن (<span dir="ltr">Embedder</span>).</p>
+
+      <div class="mode-grid">
+        <label class="mode-option" data-mode-card="database_enrichment">
+          <input type="radio" name="mode" value="database_enrichment" checked>
+          <div class="mode-title">١. إثراء شامل لقاعدة البيانات (<span dir="ltr">Database Enrichment</span>)</div>
+          <p>تعمل الوكلاء الأربعة معًا لزيادة كمية وجودة كافة الشركات والمصانع في جميع الدول وجميع القطاعات بلا استثناء.</p>
+        </label>
+
+        <label class="mode-option" data-mode-card="country_enrichment">
+          <input type="radio" name="mode" value="country_enrichment">
+          <div class="mode-title">٢. إثراء دولة محددة (<span dir="ltr">Country Enrichment</span>)</div>
+          <p>توجيه الوكلاء الأربعة للتركيز الكامل على اكتشاف واستكمال وفحص شركات ومصانع دولة واحدة محددة.</p>
+        </label>
+
+        <label class="mode-option" data-mode-card="category_enrichment">
+          <input type="radio" name="mode" value="category_enrichment">
+          <div class="mode-title">٣. إثراء قطاع / تصنيف محدد (<span dir="ltr">Category Enrichment</span>)</div>
+          <p>توجيه الوكلاء الأربعة للتركيز الكامل على قطاع صناعي أو تجاري بعينه لرفع عمق التغطية والجودة فيه.</p>
+        </label>
+      </div>
+
+      <div id="country-picker-wrap" style="margin-top:18px;max-width:420px" hidden>
+        <label>اختر الدولة المستهدفة
+          <select name="target_country" id="target-country-select"></select>
+        </label>
+      </div>
+
+      <div id="category-picker-wrap" style="margin-top:18px;max-width:520px" hidden>
+        <label>اختر القطاع / التصنيف المستهدف
+          <select name="target_category" id="target-category-select"></select>
+        </label>
+      </div>
+    </section>
+
+    <!-- 4. Per-Agent Instance Count & Auto Resource Scaling -->
+    <section class="card" style="margin-bottom:24px">
+      <div class="page-head" style="margin-bottom:14px">
+        <div>
+          <h2 style="font-size:1.4rem;margin:0 0 4px">عدد النسخ لكل وكيل (<span dir="ltr">Instances &amp; Auto-Scaling</span>)</h2>
+          <p style="font-size:.94rem;margin:0">اختر عدد النسخ يدويًا لكل وكيل، أو اجعلها <b>تلقائية (<span dir="ltr">Automatic</span>)</b> ليختار النظام العدد الأمثل حسب الذاكرة المتاحة وأنوية المعالج.</p>
+        </div>
+        <button type="button" class="button quiet small" id="auto-all-btn">ضبط الكل تلقائيًا حسب الموارد</button>
+      </div>
+
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:16px" id="agents-grid">
+        <!-- Populated dynamically -->
+      </div>
+
+      <div class="actions" style="margin-top:22px;justify-content:flex-end">
+        <button type="submit" class="button" id="save-btn">حفظ وتطبيق الإعدادات فورًا</button>
+      </div>
+    </section>
+  </form>
+</main>
+
+<script src="app.js"></script>
+<script>
+  const AGENT_META = [
+    {
+      key: "collector",
+      title: "١ · الجامع (Collector)",
+      desc: "اكتشاف المواقع والأدلة، الزحف، واستخراج الشركات وصُنّاع القرار.",
+    },
+    {
+      key: "enricher",
+      title: "٢ · المُثري (Enricher)",
+      desc: "البحث في الويب لاستكمال الحقول الناقصة وترقية الشركات إلى Gold.",
+    },
+    {
+      key: "signal_collector",
+      title: "٣ · جامع الإشارات (Signal Collector)",
+      desc: "رصد المناقصات، الوظائف الصناعية، التوسعات، والأخبار الموثّقة.",
+    },
+    {
+      key: "embedder",
+      title: "٤ · المُضمِّن والمدقق (Embedder)",
+      desc: "فحص جودة الشركات الذهبية وبناء متجهات البحث الدلالي.",
+    },
+  ];
+
+  const INSTANCE_CHOICES = ["auto", 0, 1, 2, 3, 4, 5, 6, 8];
+  let catalogLoaded = false;
+  let lastSnapshot = null;
+
+  function adminLogout() {
+    delete localStorage.admin_token;
+    location.href = "admin-login.html";
+  }
+
+  if (!localStorage.admin_token) adminLogout();
+
+  async function adminApi(path, options = {}) {
+    const headers = { "Content-Type": "application/json" };
+    if (localStorage.admin_token) headers.Authorization = "Bearer " + localStorage.admin_token;
+    const res = await fetch(path, { ...options, headers });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401 || res.status === 403) {
+      adminLogout();
+      throw new Error("يلزم تسجيل دخول المشرف.");
+    }
+    if (!res.ok) throw new Error(localizeError(data.detail));
+    return data;
+  }
+
+  function notify(text, isErr = false) {
+    const el = document.querySelector("#global-notice");
+    el.textContent = text;
+    el.className = "notice " + (isErr ? "err" : "ok");
+    el.hidden = false;
+  }
+
+  function fmt(num) {
+    return Number(num ?? 0).toLocaleString("en-US");
+  }
+
+  function updateModeVisibility() {
+    const mode = document.querySelector('input[name="mode"]:checked')?.value || "database_enrichment";
+    document.querySelectorAll("[data-mode-card]").forEach((card) => {
+      card.classList.toggle("selected", card.dataset.modeCard === mode);
+    });
+    document.querySelector("#country-picker-wrap").hidden = mode !== "country_enrichment";
+    document.querySelector("#category-picker-wrap").hidden = mode !== "category_enrichment";
+  }
+
+  function buildAgentCards() {
+    const grid = document.querySelector("#agents-grid");
+    grid.innerHTML = AGENT_META.map((a) => `
+      <div class="card agent-box" style="padding:18px">
+        <h3 style="margin-bottom:4px">${safe(a.title)}</h3>
+        <p style="font-size:.88rem;margin-bottom:14px;min-height:44px">${safe(a.desc)}</p>
+        <label style="font-size:.92rem;margin-bottom:12px">عدد النسخ (<span dir="ltr">Instances</span>)
+          <select data-agent-select="${a.key}"></select>
+        </label>
+        <div class="badges" data-agent-badges="${a.key}"></div>
+      </div>
+    `).join("");
+  }
+
+  function populateCatalog(catalog) {
+    if (catalogLoaded) return;
+    const countrySel = document.querySelector("#target-country-select");
+    countrySel.innerHTML = (catalog.countries || []).map((c) =>
+      `<option value="${safe(c.code)}">${safe(c.ar)} (${safe(c.en)} - ${safe(c.code)})</option>`
+    ).join("");
+
+    const catSel = document.querySelector("#target-category-select");
+    catSel.innerHTML = (catalog.categories || []).map((c) =>
+      `<option value="${safe(c.id)}">${safe(c.ar)} — ${safe(c.en)}</option>`
+    ).join("");
+    catalogLoaded = true;
+  }
+
+  function renderDashboard(snap, syncForm = true) {
+    lastSnapshot = snap;
+    populateCatalog(snap.catalog || {});
+
+    const ctrl = snap.control || {};
+    const enabled = Boolean(ctrl.enabled);
+
+    // Master ON / OFF banner
+    const dot = document.querySelector("#power-dot");
+    const powerTitle = document.querySelector("#power-title");
+    const powerDesc = document.querySelector("#power-desc");
+    const toggle = document.querySelector("#master-toggle");
+    const powerBtn = document.querySelector("#power-btn");
+
+    dot.className = "power-dot " + (enabled ? "on" : "off");
+    toggle.checked = enabled;
+    powerTitle.textContent = enabled ? "وكلاء الـ 24/7 قيد التشغيل (ON)" : "وكلاء الـ 24/7 متوقفة حاليًا (OFF)";
+    const modeNames = {
+      database_enrichment: "الإثراء الشامل لكل قاعدة البيانات",
+      country_enrichment: "التركيز على دولة: " + (COUNTRIES[ctrl.target_country] || ctrl.target_country || ""),
+      category_enrichment: "التركيز على قطاع: " + (
+        (snap.catalog?.categories || []).find((x) => x.id === ctrl.target_category)?.ar || ctrl.target_category || ""
+      ),
+    };
+    powerDesc.textContent = enabled
+      ? `الوضع النشط الآن: ${modeNames[ctrl.mode] || ctrl.mode}.`
+      : "تم إيقاف السحب والزحف المؤقت لكل الوكلاء الأربعة حتى تعيد التشغيل.";
+    powerBtn.textContent = enabled ? "إيقاف الوكلاء (Turn OFF)" : "تشغيل الوكلاء (Turn ON)";
+    powerBtn.className = enabled ? "button quiet" : "button";
+
+    // KPIs
+    const db = snap.database || {};
+    const lv = db.by_level || {};
+    const slv = db.scoped_by_level || {};
+    document.querySelector("#kpi-total").textContent = fmt(db.total_companies);
+    document.querySelector("#kpi-levels").innerHTML = `
+      <span class="badge on">Gold: ${fmt(lv.gold)}</span>
+      <span class="badge">Silver: ${fmt(lv.silver)}</span>
+      <span class="badge">Bronze: ${fmt(lv.bronze)}</span>`;
+
+    document.querySelector("#kpi-scoped").textContent = fmt(db.scoped_total);
+    document.querySelector("#kpi-scoped-levels").innerHTML = `
+      <span class="badge on">Gold: ${fmt(slv.gold)}</span>
+      <span class="badge">Silver: ${fmt(slv.silver)}</span>
+      <span class="badge">Bronze: ${fmt(slv.bronze)}</span>`;
+
+    document.querySelector("#kpi-dm").textContent = fmt(db.decision_makers);
+    document.querySelector("#kpi-extra").innerHTML = `
+      <span class="badge on">إشارات الشراء: ${fmt(db.buying_signals)}</span>
+      <span class="badge">المتجهات: ${fmt(db.embeddings)}</span>`;
+
+    const res = snap.resources || {};
+    document.querySelector("#kpi-ram").textContent = `${fmt(res.available_memory_mb)} MB متاح`;
+    document.querySelector("#kpi-cpu").innerHTML = `
+      <span class="badge">الإجمالي: ${fmt(res.total_memory_mb)} MB</span>
+      <span class="badge on">المعالج: ${safe(res.cpu_cores)} أنوية (${safe(res.cpu_percent)}%)</span>`;
+
+    // Sync form controls only when requested (so auto-refresh doesn't overwrite unsaved user edits)
+    if (syncForm) {
+      const radio = document.querySelector(`input[name="mode"][value="${ctrl.mode}"]`);
+      if (radio) radio.checked = true;
+      if (ctrl.target_country) document.querySelector("#target-country-select").value = ctrl.target_country;
+      if (ctrl.target_category) document.querySelector("#target-category-select").value = ctrl.target_category;
+      updateModeVisibility();
+    }
+
+    // Per-agent boxes
+    AGENT_META.forEach((a) => {
+      const info = (snap.agents || {})[a.key] || {};
+      const rec = info.recommended_auto ?? 1;
+      const sel = document.querySelector(`[data-agent-select="${a.key}"]`);
+      const prevVal = sel.value;
+      sel.innerHTML = INSTANCE_CHOICES.map((choice) => {
+        if (choice === "auto") {
+          return `<option value="auto">تلقائي حسب الموارد (Auto → ${rec})</option>`;
+        }
+        if (choice === 0) {
+          return `<option value="0">0 — متوقف</option>`;
+        }
+        return `<option value="${choice}">${choice} ${choice === 1 ? "نسخة" : "نسخ"}</option>`;
+      }).join("");
+      const wantedVal = syncForm ? String(info.configured ?? "auto") : (prevVal || String(info.configured ?? "auto"));
+      sel.value = wantedVal;
+
+      const q = info.queue || {};
+      const activeCount = info.active_instances ?? 0;
+      const targetCount = info.target_instances ?? 0;
+      const badgesEl = document.querySelector(`[data-agent-badges="${a.key}"]`);
+      badgesEl.innerHTML = `
+        <span class="badge ${activeCount > 0 ? "on" : ""}">نشط الآن: ${fmt(activeCount)} / مستهدف: ${fmt(targetCount)}</span>
+        <span class="badge">في الطابور: ${fmt(q.queued)}</span>
+        ${(info.local_pids && info.local_pids.length) ? `<span class="badge" dir="ltr">PID: ${info.local_pids.join(", ")}</span>` : ""}
+      `;
+    });
+  }
+
+  async function loadAll(syncForm = false) {
+    const [me, snap] = await Promise.all([
+      adminApi("/admin/me"),
+      adminApi("/admin/dashboard"),
+    ]);
+    document.querySelector("#admin-identity").textContent = me.email;
+    renderDashboard(snap, syncForm);
+  }
+
+  async function setPower(nextEnabled) {
+    const powerBtn = document.querySelector("#power-btn");
+    const toggle = document.querySelector("#master-toggle");
+    powerBtn.disabled = true;
+    toggle.disabled = true;
+    try {
+      const snap = await adminApi("/admin/agents/toggle", {
+        method: "POST",
+        body: JSON.stringify({ enabled: Boolean(nextEnabled) }),
+      });
+      renderDashboard(snap, false);
+      notify(nextEnabled ? "تم تشغيل منظومة وكلاء الـ 24/7 بنجاح." : "تم إيقاف منظومة وكلاء الـ 24/7 مؤقتًا.");
+    } catch (err) {
+      notify(err.message, true);
+    } finally {
+      powerBtn.disabled = false;
+      toggle.disabled = false;
+    }
+  }
+
+  buildAgentCards();
+
+  document.querySelectorAll('input[name="mode"]').forEach((r) => {
+    r.addEventListener("change", updateModeVisibility);
+  });
+
+  document.querySelector("#master-toggle").addEventListener("change", (e) => {
+    setPower(e.target.checked);
+  });
+
+  document.querySelector("#power-btn").addEventListener("click", () => {
+    const current = Boolean(lastSnapshot?.control?.enabled);
+    setPower(!current);
+  });
+
+  document.querySelector("#auto-all-btn").addEventListener("click", () => {
+    document.querySelectorAll("[data-agent-select]").forEach((sel) => {
+      sel.value = "auto";
+    });
+    notify("تم ضبط جميع الوكلاء على الوضع التلقائي حسب الموارد. اضغط «حفظ وتطبيق الإعدادات فورًا» للتأكيد.");
+  });
+
+  document.querySelector("#control-form").onsubmit = async (event) => {
+    event.preventDefault();
+    const saveBtn = document.querySelector("#save-btn");
+    saveBtn.disabled = true;
+    try {
+      const mode = document.querySelector('input[name="mode"]:checked')?.value || "database_enrichment";
+      const instances = {};
+      AGENT_META.forEach((a) => {
+        const raw = document.querySelector(`[data-agent-select="${a.key}"]`).value;
+        instances[a.key] = raw === "auto" ? "auto" : Number(raw);
+      });
+      const body = {
+        enabled: document.querySelector("#master-toggle").checked,
+        mode,
+        target_country: mode === "country_enrichment" ? document.querySelector("#target-country-select").value : null,
+        target_category: mode === "category_enrichment" ? document.querySelector("#target-category-select").value : null,
+        instances,
+      };
+      const snap = await adminApi("/admin/agents/control", {
+        method: "PUT",
+        body: JSON.stringify(body),
+      });
+      renderDashboard(snap, true);
+      notify("تم حفظ وتطبيق وضع التوجيه وعدد النسخ على الوكلاء الأربعة بنجاح.");
+    } catch (err) {
+      notify(err.message, true);
+    } finally {
+      saveBtn.disabled = false;
+    }
+  };
+
+  document.querySelector("#refresh-btn").onclick = () => loadAll(false).catch((e) => notify(e.message, true));
+  document.querySelector("#admin-logout").onclick = adminLogout;
+
+  loadAll(true).catch((e) => notify(e.message, true));
+  setInterval(() => {
+    if (!document.hidden) loadAll(false).catch(() => {});
+  }, 8000);
+</script>
+</body>
+</html>

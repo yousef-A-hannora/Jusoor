@@ -14,28 +14,37 @@ from agents.enricher.workflow.deferred import DeferredStore
 from agents.enricher.workflow.extractor import LLMFieldExtractor
 
 
-def build_pipeline(*, dry_run: bool = False) -> AdaptivePipeline:
+def build_pipeline(
+    *,
+    dry_run: bool = False,
+    output_dir: str | Path | None = None,
+    search_tool: SearxngSearchTool | None = None,
+    fetcher: PoliteFetcher | None = None,
+    disable_social: bool = False,
+) -> AdaptivePipeline:
     cfg = get_enricher_settings()
-    cache = SqliteQueryCache(Path(cfg.output_dir) / "query_cache.sqlite")
-    search_tool = SearxngSearchTool(
-        base_url=cfg.jusoor_searxng_url,
-        pause_seconds=cfg.search_pause_seconds,
-        timeout=cfg.request_timeout,
-        cache=cache,
-    )
-    fetcher = PoliteFetcher(
-        user_agent=cfg.user_agent,
-        timeout=cfg.request_timeout,
-        site_delay_seconds=cfg.site_delay_seconds,
-        max_bytes=cfg.max_response_bytes,
-        render_websites=cfg.use_scrapling_websites,
-        max_browser_visits=cfg.enricher_max_browser_visits,
-    )
+    folder = Path(output_dir or cfg.output_dir)
+    if search_tool is None:
+        search_tool = SearxngSearchTool(
+            base_url=cfg.jusoor_searxng_url,
+            pause_seconds=cfg.search_pause_seconds,
+            timeout=cfg.request_timeout,
+            cache=SqliteQueryCache(folder / "query_cache.sqlite"),
+        )
+    if fetcher is None:
+        fetcher = PoliteFetcher(
+            user_agent=cfg.user_agent,
+            timeout=cfg.request_timeout,
+            site_delay_seconds=cfg.site_delay_seconds,
+            max_bytes=cfg.max_response_bytes,
+            render_websites=cfg.use_scrapling_websites,
+            max_browser_visits=cfg.enricher_max_browser_visits,
+        )
     api_key, base_url, model = cfg.llm_credentials()
     extractor = LLMFieldExtractor(api_key=api_key, base_url=base_url, model=model)
     extractor.session.max_calls = cfg.enricher_max_calls
     extractor.session.retries = cfg.enricher_retries
-    extractor.session.cache_path = Path(cfg.output_dir) / "evidence.sqlite"
+    extractor.session.cache_path = folder / "evidence.sqlite"
     extractor.session.cache_ttl = cfg.enricher_cache_ttl_seconds
     if cfg.enricher_fallback_url and cfg.enricher_fallback_model and cfg.enricher_fallback_key.get_secret_value():
         extractor.session.fallback = ProviderSession(
@@ -58,7 +67,7 @@ def build_pipeline(*, dry_run: bool = False) -> AdaptivePipeline:
     social_tool = FacebookLookupTool(
         search_tool=search_tool,
         fetcher=fetcher,
-        enabled=cfg.social_enabled,
+        enabled=cfg.social_enabled and not disable_social,
         circuit_threshold=cfg.social_circuit_threshold,
         cooldown_seconds=cfg.social_cooldown_seconds,
         use_stealthy=cfg.use_stealthy_social,
@@ -89,5 +98,5 @@ def build_pipeline(*, dry_run: bool = False) -> AdaptivePipeline:
         min_site_score=cfg.enricher_min_site_score,
         reliability_v2=cfg.enricher_reliability_v2,
         dns_preflight=cfg.enricher_dns_preflight,
-        deferred=DeferredStore(Path(cfg.output_dir)/"pending") if cfg.enricher_reliability_v2 else None,
+        deferred=DeferredStore(folder / "pending") if cfg.enricher_reliability_v2 else None,
     )

@@ -11,7 +11,7 @@ Model: a strong model (Claude Opus). You do not trust the scraper's report; you 
    and read the value with your own eyes.
 4. Rules: read the source's `extract` rules in sources.yaml. Do the selectors match the HTML you saw?
    Do the field names mean what the values are (e.g. `company_name` really is a company)?
-5. Data rules: no personal names/emails/phones, news has no full text, provenance fields present.
+5. Data rules: no people in company fields or rules (decision makers: only as RULES.md rule 1), news has no full text, provenance fields present.
 6. Blocks: if the scraper says "blocked", re-run `inspect` once to confirm; never try to bypass.
 
 ## Output

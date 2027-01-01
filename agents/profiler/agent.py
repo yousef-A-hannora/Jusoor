@@ -110,7 +110,7 @@ class CompanyProfilerAgent:
             questions.append(
                 ProfileQuestion(
                     field="company_name",
-                    question=("What is the official name of your company?"),
+                    question="ما هو الاسم الرسمي لشركتك؟",
                 )
             )
 
@@ -119,9 +119,8 @@ class CompanyProfilerAgent:
                 ProfileQuestion(
                     field="primary_domain",
                     question=(
-                        "What is your company's main industry "
-                        "or business domain? Please provide "
-                        "a short description."
+                        "ما هو المجال أو النشاط الرئيسي لشركتك؟ "
+                        "يُرجى كتابة وصف مختصر."
                     ),
                 )
             )
@@ -131,10 +130,8 @@ class CompanyProfilerAgent:
                 ProfileQuestion(
                     field="business_model",
                     question=(
-                        "Which business model best describes "
-                        "your company: manufacturer, distributor, "
-                        "service_provider, software, contractor, "
-                        "trader, or other?"
+                        "ما نموذج العمل الأقرب لشركتك: مصنّع، موزّع، "
+                        "مقدّم خدمات، برمجيات، مقاولات، تجارة، أم أخرى؟"
                     ),
                 )
             )
@@ -144,9 +141,8 @@ class CompanyProfilerAgent:
                 ProfileQuestion(
                     field="offerings",
                     question=(
-                        "What are your main products and/or "
-                        "services? Please provide their names "
-                        "and short descriptions."
+                        "ما هي منتجاتك أو خدماتك الرئيسية؟ "
+                        "يُرجى ذكر الأسماء مع وصف مختصر لكل منها."
                     ),
                 )
             )
@@ -156,9 +152,8 @@ class CompanyProfilerAgent:
                 ProfileQuestion(
                     field="geography_served",
                     question=(
-                        "Which countries or geographical regions "
-                        "does your company sell products to or "
-                        "provide services in?"
+                        "ما الدول أو المناطق الجغرافية التي تبيع فيها "
+                        "منتجاتك أو تقدّم خدماتك؟"
                     ),
                 )
             )

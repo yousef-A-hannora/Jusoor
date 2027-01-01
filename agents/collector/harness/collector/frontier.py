@@ -1,18 +1,39 @@
 """Per-site queue in PostgreSQL. Politeness is enforced here: a claim moves the site's next_allowed_at forward
 by its delay in the same transaction, so any number of workers never hit one site faster than its delay."""
 
+import math
 import re
 import json
 from urllib.parse import urlparse
 
 from harness import config
+from harness.collector import control
 
 CRAWLABLE = ("active", "trial", "approved")
 
 
+def _focus_clause(conn):
+    """Extra SQL WHERE filter and ORDER BY boost from work.agent_control."""
+    ctrl = control.get(conn)
+    if not ctrl["enabled"]:
+        return "AND false", "", []
+    if ctrl["mode"] == "country_enrichment" and ctrl["target_country"]:
+        cc = ctrl["target_country"]
+        return "AND (s.country = %s OR s.country IS NULL)", "(s.country = %s) DESC, ", [cc]
+    if ctrl["mode"] == "category_enrichment" and ctrl["target_category"]:
+        cat = ctrl["target_category"]
+        return "AND (s.category = %s OR s.kind = 'directory')", "(s.category = %s) DESC, ", [cat]
+    return "", "", []
+
+
 def domain_of(url):
-    host = urlparse(url).netloc.lower().split("@")[-1].split(":")[0]
-    return host[4:] if host.startswith("www.") else host
+    raw = str(url or "").strip()
+    if not raw:
+        return ""
+    if "://" not in raw:
+        raw = "https://" + raw
+    host = (urlparse(raw).hostname or "").lower().rstrip(".")
+    return host.removeprefix("www.")
 
 
 def add_site(conn, domain, kind, status, origin, country=None, category=None, source_id=None):
@@ -36,13 +57,19 @@ def enqueue(conn, site_id, url, kind, depth=0, meta=None):
 
 def claim(conn, browser):
     """The next URL from a site whose delay has passed, or None. browser: take only sites that need a browser."""
+    where_focus, order_focus, focus_params = _focus_clause(conn)
+    if where_focus == "AND false":
+        return None
     with conn.transaction():
-        site = conn.execute(
-            """SELECT s.* FROM crawl.sites s
-               WHERE s.status = ANY(%s) AND s.needs_browser = %s AND s.next_allowed_at <= now()
-                 AND EXISTS (SELECT 1 FROM crawl.frontier f WHERE f.site_id = s.site_id AND f.state = 'queued')
-               ORDER BY s.next_allowed_at LIMIT 1 FOR UPDATE SKIP LOCKED""",
-            (list(CRAWLABLE), browser)).fetchone()
+        sql = (
+            "SELECT s.* FROM crawl.sites s "
+            "WHERE s.status = ANY(%s) AND s.needs_browser = %s AND s.next_allowed_at <= now() "
+            f"{where_focus} "
+            "AND EXISTS (SELECT 1 FROM crawl.frontier f WHERE f.site_id = s.site_id AND f.state = 'queued') "
+            f"ORDER BY {order_focus}s.next_allowed_at LIMIT 1 FOR UPDATE SKIP LOCKED"
+        )
+        params = [list(CRAWLABLE), browser, *focus_params, *focus_params]
+        site = conn.execute(sql, params).fetchone()
         if site is None:
             return None
         item = conn.execute(
@@ -106,18 +133,34 @@ def set_needs_browser(conn, site_id):
 
 
 def set_delay(conn, site_id, seconds):
+    try:
+        val = float(seconds)
+    except (TypeError, ValueError):
+        return
+    if not math.isfinite(val) or val < 0:
+        return
+    val = min(val, 60.0)
     conn.execute("UPDATE crawl.sites SET delay_seconds = greatest(%s, %s) WHERE site_id = %s",
-                 (config.DELAY_SECONDS, float(seconds), site_id))
+                 (config.DELAY_SECONDS, val, site_id))
 
 
 def ready_count(conn, browser):
     """Sites with queued work (whatever their wait): more workers than this cannot help."""
+    where_focus, _, focus_params = _focus_clause(conn)
+    if where_focus == "AND false":
+        return 0
     return conn.execute(
-        """SELECT count(*) AS n FROM crawl.sites s WHERE s.status = ANY(%s) AND s.needs_browser = %s
+        f"""SELECT count(*) AS n FROM crawl.sites s WHERE s.status = ANY(%s) AND s.needs_browser = %s
+           {where_focus}
            AND EXISTS (SELECT 1 FROM crawl.frontier f WHERE f.site_id = s.site_id AND f.state = 'queued')""",
-        (list(CRAWLABLE), browser)).fetchone()["n"]
+        [list(CRAWLABLE), browser, *focus_params]).fetchone()["n"]
 
 
-def reset_running(conn):
-    """Items left 'running' by a stopped process go back to the queue."""
-    return conn.execute("UPDATE crawl.frontier SET state = 'queued' WHERE state = 'running'").rowcount
+def reset_running(conn, stale_minutes=15):
+    """Items left 'running' by a crashed worker beyond `stale_minutes` go back to the queue (safe for multi-instance)."""
+    return conn.execute(
+        """UPDATE crawl.frontier SET state = 'queued'
+           WHERE state = 'running'
+             AND (claimed_at IS NULL OR claimed_at < now() - make_interval(mins => %s))""",
+        (int(stale_minutes),),
+    ).rowcount

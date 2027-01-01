@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ملف الشركة | جسور</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top" data-app></header>
+<main class="wrap page" id="content"></main>
+
+<script src="app.js"></script>
+<script>
+  const card = (title, items) => items.length ? `<section class="card"><h3>${title}</h3>${badges(items)}</section>` : "";
+
+  (async () => {
+    const ticket = await latestTicket();
+    const p = ticket && ticket.profile;
+    if (!p) return showEmpty("ملف شركتك غير جاهز بعد", "أخبرنا عن شركتك في المحادثة وسنقوم ببنائه لك فورًا.");
+    const model = businessModelName(p.business_model);
+    document.querySelector("#content").innerHTML = `
+      <div class="page-head">
+        <div><h1 dir="auto">${safe(p.company_name)}</h1>
+          <div dir="auto">${safe([industryName(p.primary_domain), model, COUNTRIES[p.country] || p.country].filter(Boolean).join("، "))}</div></div>
+        <a class="button" href="leads.html">عرض المطابقات</a>
+      </div>
+      <div class="grid">
+        ${card("ما الذي تبيعه", p.offerings.map((o) => o.name))}
+        ${card("من قد يشتري منك", p.target_buyer_segments)}
+        ${card("العملاء الذين ذكرتهم", p.stated_customers)}
+        ${card("الأسواق المستهدفة", p.geography_served)}
+        ${card("قطاعات ذات صلة", p.secondary_domains)}
+        ${card("حجم الشركة", p.size_signals)}
+      </div>
+      <p style="margin-top:26px">هناك تفصيل غير دقيق؟ <a href="chat.html">صف نشاط شركتك مرة أخرى</a> وسنعيد البحث لك.</p>`;
+  })();
+</script>
+</body>
+</html>

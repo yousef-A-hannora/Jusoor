@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>المرشحون النهائيون | جسور</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top" data-app></header>
+<main class="wrap page" id="content"></main>
+
+<script src="app.js"></script>
+<script>
+  const PAGE = 25;
+  const BANDS = { hot: "أولوية عالية", warm: "مناسب جدًا", later: "لاحقًا" };
+  let ticket;
+  let shown = 0;
+
+  function link(url, text) {
+    return /^https?:\/\//.test(url || "") ? `<a href="${safe(url)}" target="_blank" rel="noopener noreferrer">${text}</a>` : "";
+  }
+
+  function whatsappLink(c, pitch) {
+    const digits = String(c.phone || "").replace(/\D+/g, "").replace(/^00/, "");
+    if (digits.length < 7 || digits.length > 15) return "";
+    const msg = pitch ? `مرحبًا ${c.company_name || ""}، ${pitch}` : `مرحبًا ${c.company_name || ""}`;
+    return `<a class="button quiet small" href="https://wa.me/${safe(digits)}?text=${safe(encodeURIComponent(msg))}" target="_blank" rel="noopener noreferrer">واتساب</a>`;
+  }
+
+  function feedbackBar(leadId) {
+    const actions = [
+      ["contacted", "تم التواصل"],
+      ["meeting", "اجتماع"],
+      ["deal", "صفقة"],
+      ["bounced", "رقم خاطئ"],
+      ["not_interested", "غير مهتم"],
+    ];
+    return `<div class="badges" data-feedback-for="${safe(leadId)}" style="margin-top:10px">
+      ${actions.map(([outcome, label]) =>
+        `<button type="button" class="button quiet small" data-lead-id="${safe(leadId)}" data-outcome="${outcome}">${label}</button>`
+      ).join("")}
+    </div>`;
+  }
+
+  function candidate(c) {
+    const why = c.reasons || {};
+    const timing = Number(why.breakdown?.timing || 0);
+    const scoreBadge = timing === 0
+      ? `<span class="badge on">التوافق والإثبات: ${safe(c.need_score)}/70 · ${safe(BANDS[c.band] || c.band)}</span><span class="badge">إشارات التوقيت (+30) قيد الرصد</span>`
+      : `<span class="badge on">${safe(c.need_score)}/100 · ${safe(BANDS[c.band] || c.band)}</span>`;
+    const reasons = (why.reasons || []).slice(0, 3).map((r) => `<li dir="auto">${safe(r.text)} ${link(r.source_url, "المصدر")}</li>`).join("");
+    return `<article class="company">
+      <div><h3 dir="auto">${safe(c.company_name)}</h3>
+        <div class="badges">${scoreBadge}
+          <span class="badge">${safe(industryName(c.industry))}</span>
+          <span class="badge" dir="auto">${safe([c.city, COUNTRIES[c.country] || c.country].filter(Boolean).join("، "))}</span></div>
+        ${why.why_now && timing > 0 ? `<p dir="auto"><b>لماذا الآن:</b> ${safe(why.why_now)}</p>` : ""}
+        ${why.pitch_angle ? `<p dir="auto"><b>مدخل الحديث المقترح:</b> ${safe(why.pitch_angle)}</p>` : ""}
+        ${reasons ? `<ul>${reasons}</ul>` : ""}
+        ${feedbackBar(c.lead_id)}</div>
+      <div class="contact">
+        ${c.phone ? `<a dir="ltr" href="tel:${safe(c.phone)}">${safe(c.phone)}</a>` : ""}
+        ${whatsappLink(c, why.pitch_angle)}
+        ${c.email ? `<a dir="ltr" href="mailto:${safe(c.email)}">${safe(c.email)}</a>` : ""}
+        ${link(c.website, "الموقع الإلكتروني")}
+        ${odooState(c)}</div>
+    </article>`;
+  }
+
+  function showCandNotice(msg, isError = false) {
+    const el = document.querySelector("#cand-notice");
+    if (!el) return;
+    el.textContent = msg;
+    el.className = "notice " + (isError ? "err" : "ok");
+    el.hidden = false;
+  }
+
+  const ODOO = { queued: "في انتظار Odoo", sent: "موجودة في Odoo", failed: "رفضها Odoo" };
+
+  function odooState(c) {
+    if (c.odoo && c.odoo.state !== "failed") return `<span class="badge on" style="display:inline-block; margin-top:6px">${ODOO[c.odoo.state]}</span>`;
+    return `${c.odoo ? `<span class="badge" title="${safe(c.odoo.error)}">${ODOO.failed}</span>` : ""}
+      <button class="button quiet small" data-lead="${safe(c.lead_id)}">إرسال إلى Odoo</button>`;
+  }
+
+  // The file needs the token in a header, so it cannot be a plain link.
+  async function download(button) {
+    button.disabled = true;
+    try {
+      const response = await fetch(`/tickets/${ticket.ticket_id}/leads.csv`, { headers: { Authorization: "Bearer " + localStorage.token } });
+      if (!response.ok) throw new Error("تعذّر إنشاء الملف. حاول مرة أخرى.");
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(await response.blob());
+      link.download = "jusoor-leads.csv";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    } catch (problem) {
+      button.textContent = problem.message;
+    }
+    button.disabled = false;
+  }
+
+  async function sendToOdoo(button, leadIds) {
+    button.disabled = true;
+    try {
+      const { queued } = await post("/odoo/leads", { ticket_id: ticket.ticket_id, lead_ids: leadIds });
+      button.textContent = leadIds ? (queued ? "في انتظار الإرسال" : "موجودة في Odoo بالفعل") : `في انتظار الإرسال: ${queued}`;
+    } catch (problem) {
+      if (problem.message === ERROR_MESSAGES_AR["connect your odoo first"]) location.href = "odoo.html";
+      button.textContent = problem.message;
+    }
+  }
+
+  document.addEventListener("click", async (event) => {
+    const odooButton = event.target.closest("button[data-lead]");
+    if (odooButton) return sendToOdoo(odooButton, [Number(odooButton.dataset.lead)]);
+    const btn = event.target.closest("button[data-outcome][data-lead-id]");
+    if (!btn) return;
+    const leadId = btn.dataset.leadId;
+    const outcome = btn.dataset.outcome;
+    btn.disabled = true;
+    try {
+      await post(`/leads/${encodeURIComponent(leadId)}/feedback`, { outcome });
+      const group = btn.closest("[data-feedback-for]");
+      if (group) group.querySelectorAll("button[data-outcome]").forEach((b) => b.classList.remove("on"));
+      btn.classList.add("on");
+      showCandNotice("تم حفظ تقييمك بنجاح.");
+    } catch (err) {
+      showCandNotice(err.message || "تعذّر حفظ التقييم.", true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  async function more() {
+    const { leads } = await api(`/tickets/${ticket.ticket_id}/leads?limit=${PAGE}&offset=${shown}`);
+    document.querySelector("#list").insertAdjacentHTML("beforeend", leads.map(candidate).join(""));
+    shown += leads.length;
+    document.querySelector("#more").hidden = leads.length < PAGE || shown >= ticket.leads.scored;
+  }
+
+  (async () => {
+    ticket = await latestTicket();
+    if (!ticket || !ticket.profile) return showEmpty("لا يوجد مرشحون بعد", "ابدأ بوصف نشاط شركتك في المحادثة أولًا، وسنبحث عن أنسب العملاء لك.");
+    if (!ticket.leads.scored) return showEmpty("لم يكتمل التقييم بعد", "نقوم حاليًا بتقييم الشركات واحدة تلو الأخرى. عُد بعد قليل.");
+    const left = ticket.leads.waiting;
+    document.querySelector("#content").innerHTML = `
+      <div class="page-head"><h1>المرشحون النهائيون</h1> <div class="actions" style="margin:0"><button class="button quiet small" id="csv">تنزيل CSV</button> <button class="button small" id="all" title="الشركات التي حصلت على 30 نقطة على الأقل">إرسال الأفضل إلى Odoo</button></div></div>
+      <div id="cand-notice" class="notice" role="status" style="margin-bottom:16px" hidden></div>
+      <p class="lead">أفضل الشركات المطابقة لك مرتّبة حسب الأعلى احتياجًا.${left ? ` لا تزال ${left} شركة قيد التقييم؛ حدّث الصفحة لرؤيتها.` : ""}</p>
+      <div id="list" style="margin-top:30px"></div>
+      <button class="button quiet" id="more" hidden>عرض المزيد</button>`;
+    document.querySelector("#more").onclick = more;
+    document.querySelector("#csv").onclick = (event) => download(event.target);
+    document.querySelector("#all").onclick = (event) => sendToOdoo(event.target, null);
+    more();
+  })();
+</script>
+</body>
+</html>

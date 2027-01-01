@@ -1,8 +1,10 @@
 import json
 import os
+import re
 
 from dotenv import load_dotenv
-from openai import AsyncOpenAI
+from shared.tracing import AsyncOpenAI, trace_call
+from shared.prompts import get_prompt
 
 from shared.schemas.input_schemas import (
     CompanyInput,
@@ -32,6 +34,8 @@ class ProfileExtractor:
                 os.getenv("OPENROUTER_BASE_URL")
                 or "https://openrouter.ai/api/v1"
             ),
+            timeout=25.0,
+            max_retries=1,
         )
 
         self.model = model or os.getenv(
@@ -47,7 +51,13 @@ class ProfileExtractor:
         clarifications: dict[str, str] | None = None,
     ) -> CompanyProfileDraft:
 
+        output_language = (os.getenv("DEFAULT_OUTPUT_LANGUAGE") or "ar").strip().lower()
+        if output_language not in ("ar", "en"):
+            output_language = "ar"
+
         payload = {
+            "output_language": output_language,
+
             "company_input": company_input.model_dump(
                 mode="json"
             ),
@@ -69,8 +79,11 @@ class ProfileExtractor:
                 CompanyProfileDraft.model_json_schema()
             ),
         }
+        system_prompt = get_prompt("jusoor/profiler/company-profile", SYSTEM_PROMPT)
 
         response = await self.client.chat.completions.create(
+            **trace_call("extract-company-profile"),
+            **system_prompt.trace_kwargs,
             model=self.model,
 
             temperature=0,
@@ -82,7 +95,7 @@ class ProfileExtractor:
             messages=[
                 {
                     "role": "system",
-                    "content": SYSTEM_PROMPT,
+                    "content": system_prompt.text,
                 },
                 {
                     "role": "user",
@@ -99,6 +112,9 @@ class ProfileExtractor:
             ],
         )
 
+        if not response.choices:
+            raise ValueError("The LLM returned no choices.")
+
         content = response.choices[0].message.content
 
         if not content:
@@ -106,9 +122,14 @@ class ProfileExtractor:
                 "The LLM returned an empty response."
             )
 
+        cleaned = content.strip()
+        if cleaned.startswith("```"):
+            cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+            cleaned = re.sub(r"\s*```$", "", cleaned)
+
         # Validate the LLM's output against the Pydantic schema.
         draft = CompanyProfileDraft.model_validate_json(
-            content
+            cleaned
         )
 
         return draft

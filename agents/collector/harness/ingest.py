@@ -110,6 +110,7 @@ def load_host_lists():
 
 
 NOT_COMPANY_HOSTS, FREEMAIL = load_host_lists()
+NOT_COMPANY_HOSTS |= {"lnk.bio", "qr.page"}          # link pages shared by many businesses, not a company site
 
 
 def header_key(name):

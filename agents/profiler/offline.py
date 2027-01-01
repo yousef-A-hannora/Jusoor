@@ -115,6 +115,15 @@ def fold(text):
     return (text or "").lower().translate(FOLD)
 
 
+def _url_host(url):
+    candidate = (url or "").strip()
+    if not candidate:
+        return ""
+    if "://" not in candidate:
+        candidate = "https://" + candidate
+    return (urllib.parse.urlparse(candidate).hostname or "").lower()
+
+
 def load_dictionary():
     with open(KEYWORDS_FILE, encoding="utf-8") as handle:
         return yaml.safe_load(handle)
@@ -165,7 +174,7 @@ class OfflineProfileExtractor:
         counts = {c: sum(low.count(fold(w)) for w in words) for c, words in COUNTRY_WORDS.items()}
         found = [c for c, n in sorted(counts.items(), key=lambda kv: -kv[1]) if n]
         if company_input.website_url:
-            host = urllib.parse.urlparse(company_input.website_url).netloc.lower()
+            host = _url_host(company_input.website_url)
             for c, words in COUNTRY_WORDS.items():
                 if any(host.endswith(w) for w in words if w.startswith(".")) and c not in found:
                     found.insert(0, c)
@@ -197,7 +206,7 @@ def company_name(company_input, sources):
             if parts:
                 return min(parts, key=len)[:120]
     if company_input.website_url:
-        host = urllib.parse.urlparse(company_input.website_url).netloc.lower().removeprefix("www.")
+        host = _url_host(company_input.website_url).removeprefix("www.")
         return host.split(".")[0].replace("-", " ").title()
     return None
 
@@ -220,5 +229,5 @@ def apply_answers(draft, answers):
             draft.geography_served = [v.strip() for v in value.split(",") if v.strip()]
         elif field == "business_model":
             draft.business_model = value if value in {m for m, _, _ in MODEL_RULES} or value == "other" else "other"
-        else:
-            setattr(draft, field, value)
+        elif field in ("company_name", "primary_domain", "country"):
+            setattr(draft, field, str(value).strip())

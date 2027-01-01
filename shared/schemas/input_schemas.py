@@ -1,7 +1,11 @@
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, Field, model_validator
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from shared.input_guardrails import clean_text
+from shared.url_safety import UnsafeURL, validate_url
 from shared.schemas.output_schemas import CompanyProfile, CompanyProfileDraft
 
 
@@ -11,13 +15,50 @@ class CompanyInput(BaseModel):
     A website is optional if a company description is provided.
     """
 
-    website_url: str | None = None
+    model_config = ConfigDict(extra="forbid")
 
-    company_description: str | None = None
+    website_url: str | None = Field(default=None, max_length=500)
 
-    business_domain: str | None = None
+    company_description: str | None = Field(default=None, max_length=4000)
 
-    products_services: list[str] = Field(default_factory=list)
+    business_domain: str | None = Field(default=None, max_length=200)
+
+    products_services: list[Annotated[str, StringConstraints(max_length=200)]] = Field(default_factory=list, max_length=40)
+
+    excluded_domains: list[Annotated[str, StringConstraints(max_length=253)]] = Field(default_factory=list, max_length=40)
+
+    excluded_competitors: list[Annotated[str, StringConstraints(max_length=200)]] = Field(default_factory=list, max_length=40)
+
+    @field_validator("website_url", "company_description", "business_domain", mode="before")
+    @classmethod
+    def sanitize_scalar_text(cls, value, info):
+        limits = {"website_url": 500, "company_description": 4000, "business_domain": 200}
+        return (clean_text(value, max_length=limits[info.field_name], lines=info.field_name == "company_description")
+                if value is not None else None)
+
+    @field_validator("products_services", "excluded_domains", "excluded_competitors", mode="before")
+    @classmethod
+    def sanitize_text_items(cls, value, info):
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            raise ValueError("Expected a list of text values.")
+        if len(value) > 40:
+            raise ValueError("Lists may contain at most 40 items.")
+        item_limit = {"products_services": 200, "excluded_domains": 253, "excluded_competitors": 200}[info.field_name]
+        return [clean_text(item, max_length=item_limit) for item in value]
+
+    @field_validator("website_url")
+    @classmethod
+    def validate_website_url(cls, value):
+        if value is None or not value:
+            return None
+        if not value.startswith(("http://", "https://")):
+            value = "https://" + value
+        try:
+            return validate_url(value, resolve=False)[0]
+        except UnsafeURL as exc:
+            raise ValueError("Website URL must use HTTP or HTTPS, a standard port, and a public host without credentials.") from exc
 
     @model_validator(mode="after")
     def validate_input(self):

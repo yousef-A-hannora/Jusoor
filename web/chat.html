@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>المحادثة | جسور</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top" data-app></header>
+<main class="chat">
+  <div class="messages" aria-live="polite"></div>
+  <details class="card" id="search-options" style="padding:12px 16px;margin-bottom:8px">
+    <summary style="cursor:pointer;font-weight:500;color:var(--ink)">خيارات البحث المتقدمة (الدول واستبعاد المنافسين)</summary>
+    <div style="margin-top:12px;display:grid;gap:10px">
+      <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center">
+        <span style="font-weight:500;color:var(--ink)">الدول المستهدفة:</span>
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;font-weight:400"><input type="checkbox" name="opt_country" value="EG" checked style="width:auto;margin:0">مصر</label>
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;font-weight:400"><input type="checkbox" name="opt_country" value="SA" checked style="width:auto;margin:0">السعودية</label>
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;font-weight:400"><input type="checkbox" name="opt_country" value="AE" checked style="width:auto;margin:0">الإمارات</label>
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;font-weight:400"><input type="checkbox" name="opt_country" value="KW" checked style="width:auto;margin:0">الكويت</label>
+      </div>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px">
+        <label style="margin:0;font-size:.9rem">دومينات منافسين للاستبعاد (بفاصلة)
+          <input id="opt-excl-domains" dir="ltr" placeholder="rival1.com, rival2.ae">
+        </label>
+        <label style="margin:0;font-size:.9rem">أسماء منافسين للاستبعاد (بفاصلة)
+          <input id="opt-excl-names" placeholder="شركة منافسة 1، شركة منافسة 2">
+        </label>
+      </div>
+    </div>
+  </details>
+  <form class="composer">
+    <textarea rows="2" dir="auto" aria-label="رسالتك" placeholder="اكتب رسالتك هنا…"></textarea>
+    <button class="button">إرسال</button>
+  </form>
+</main>
+
+<script src="app.js"></script>
+<script>
+  // The profiler asks, the client answers. One ticket is one conversation.
+  const messages = document.querySelector(".messages");
+  const form = document.querySelector("form");
+  const box = document.querySelector("textarea");
+  let ticket = null;
+  let questions = [];     // still to ask
+  let answers = {};
+
+  function say(text, from = "") {
+    const message = document.createElement("div");
+    message.className = "message " + from;
+    message.dir = "auto";
+    message.textContent = text;
+    messages.append(message);
+    messages.scrollTop = messages.scrollHeight;
+    return message;
+  }
+
+  function canWrite(yes) {
+    box.disabled = form.querySelector("button").disabled = !yes;
+    if (yes) box.focus();
+  }
+
+  function welcome() {
+    ticket = null;
+    say("أهلًا بك في جسور! ماذا تفعل شركتك؟ يمكنك لصق رابط موقعك الإلكتروني، أو إخباري بما تبيعه ولمن وفي أي دول.");
+    canWrite(true);
+  }
+
+  function ask() {
+    say(questions[0].question);
+    canWrite(true);
+  }
+
+  // Waits until the profiler and the identifier are finished with this ticket.
+  async function follow() {
+    canWrite(false);
+    const wait = say("جارٍ قراءة وتحليل نشاط شركتك…", "wait");
+    let failures = 0;
+    while (true) {
+      try {
+        ticket = await api("/tickets/" + ticket.ticket_id);
+        failures = 0;
+      } catch (problem) {
+        if (++failures === 5) { wait.textContent = "انقطع الاتصال. أعد تحميل الصفحة للمتابعة."; return; }
+      }
+      if (ticket.status === "matching") wait.textContent = "تم فهم نشاط شركتك. جارٍ البحث عن الشركات المناسبة للشراء منك…";
+      if (!["queued", "profiling", "matching"].includes(ticket.status)) break;
+      await new Promise((next) => setTimeout(next, 1500));
+    }
+    wait.remove();
+    showResult();
+  }
+
+  function showResult() {
+    if (ticket.status === "needs_input") {
+      questions = [...ticket.questions];
+      answers = {};
+      say(questions.length === 1 ? "شكرًا لك، أحتاج تفصيلًا واحدًا إضافيًا." : `شكرًا لك، أحتاج ${questions.length} تفاصيل إضافية.`);
+      ask();
+    } else if (ticket.status === "failed") {
+      say("حدث خطأ من طرفنا وتعذر إكمال التحليل. يُرجى إعادة إرسال وصف شركتك.");
+      ticket = null;
+      canWrite(true);
+    } else {
+      const p = ticket.profile;
+      say(`ملف شركتك جاهز: ${p.company_name}.\nالمجال: ${industryName(p.primary_domain)}\nالعملاء المحتملون: ${p.target_buyer_segments.slice(0, 5).join("، ")}`);
+      const last = say(`وجدت لك ${ticket.leads.total} شركة قد تشتري منك.`);
+      last.insertAdjacentHTML("beforeend", '<div class="actions"><a class="button small" href="leads.html">عرض الشركات</a>' +
+        '<a class="button quiet small" href="candidates.html">المرشحون النهائيون</a>' +
+        '<a class="button quiet small" href="profile.html">مراجعة ملفي</a><button class="button quiet small">ابدأ من جديد</button></div>');
+      last.querySelector("button").onclick = () => { messages.innerHTML = ""; welcome(); };
+      messages.scrollTop = messages.scrollHeight;
+      canWrite(false);
+    }
+  }
+
+  async function send(text) {
+    if (questions.length) {
+      answers[questions.shift().field] = text;
+      if (questions.length) return ask();
+      await post(`/tickets/${ticket.ticket_id}/answers`, answers);
+    } else {
+      const website = text.match(/(https?:\/\/)?(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(\/\S*)?/i);
+      const isEmail = website && text[website.index - 1] === "@";
+      const countries = [...document.querySelectorAll('input[name="opt_country"]:checked')].map((el) => el.value);
+      const exclDomains = (document.querySelector("#opt-excl-domains")?.value || "").split(",").map((s) => s.trim()).filter(Boolean);
+      const exclNames = (document.querySelector("#opt-excl-names")?.value || "").split(/[,،]/).map((s) => s.trim()).filter(Boolean);
+      const company = {
+        website_url: website && !isEmail ? website[0] : null,
+        company_description: text,
+      };
+      if (exclDomains.length) company.excluded_domains = exclDomains;
+      if (exclNames.length) company.excluded_competitors = exclNames;
+      const payload = { company };
+      if (countries.length && countries.length < 4) payload.countries = countries;
+      ticket = await post("/tickets", payload);
+    }
+    follow();
+  }
+
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const text = box.value.trim();
+    if (!text) return;
+    say(text, "me");
+    box.value = "";
+    canWrite(false);
+    try {
+      await send(text);
+    } catch (problem) {
+      say(problem.message);
+      canWrite(true);
+    }
+  };
+  box.onkeydown = (event) => {
+    if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); form.requestSubmit(); }
+  };
+
+  (async () => {
+    canWrite(false);
+    ticket = await latestTicket();
+    if (!ticket) return welcome();
+    if (["queued", "profiling", "matching"].includes(ticket.status)) return follow();
+    showResult();
+  })();
+</script>
+</body>
+</html>

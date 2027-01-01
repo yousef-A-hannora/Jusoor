@@ -56,6 +56,7 @@ class EnricherSettings(BaseSettings):
     sovereigneg_api_key: SecretStr = SecretStr("")
     sovereigneg_model: str = "SovereignEG/Qwen4-35B-A3B"
     openrouter_api_key: SecretStr = SecretStr("")
+    openrouter_base_url: str = ""          # the project's key may belong to another provider with the same API
     groq_api_key: SecretStr = SecretStr("")
     enricher_base_url: str = ""
     enricher_cache_ttl_seconds: int = 86400
@@ -74,16 +75,15 @@ class EnricherSettings(BaseSettings):
             return sovereign_key, "https://backend.sovereigneg.com/v1", self.sovereigneg_model.strip()
         or_key = self.openrouter_api_key.get_secret_value().strip()
         if or_key:
-            base = self.enricher_base_url.strip() or "https://openrouter.ai/api/v1"
-            return or_key, base, self.enricher_model
+            base = self.enricher_base_url.strip() or self.openrouter_base_url.strip() or "https://openrouter.ai/api/v1"
+            model = self.enricher_model
+            if "sovereigneg.com" in base and model == "openrouter/free":
+                model = self.sovereigneg_model.strip()
+            return or_key, base, model
         gq_key = self.groq_api_key.get_secret_value().strip()
         if gq_key:
             base = self.enricher_base_url.strip() or "https://api.groq.com/openai/v1"
-            model = (
-                self.enricher_model
-                if self.enricher_model != "openrouter/free"
-                else "ENRICHER_MODEL=qwen/qwen3.8-27b"
-            )
+            model = self.enricher_model if self.enricher_model != "openrouter/free" else "qwen/qwen3.8-27b"
             return gq_key, base, model
         return "", None, self.enricher_model
 
