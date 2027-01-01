@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 
 from api.admin import route as admin_route
 from api.demo import route as demo_route
+from api.live import route as live_route
 from api.odoo import route as odoo_route
 from api.routes import route
 from api.tickets import route as tickets_route
@@ -143,6 +144,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Jusoor", lifespan=lifespan)
 app.include_router(route)
 app.include_router(tickets_route)
+app.include_router(live_route)
 app.include_router(admin_route)
 app.include_router(odoo_route)
 app.include_router(demo_route)

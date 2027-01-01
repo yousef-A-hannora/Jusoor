@@ -2,8 +2,8 @@
 
     python -m agents.scorer.service      (JUSOOR_PG_DSN; OPENROUTER_API_KEY for the LLM)
 
-The rules score every lead. The LLM reads the first SCORER_LLM_LEADS leads of a ticket (the identifier's order) and the
-leads added later: two calls per lead, so the rest of a 1000-lead ticket stays free and fast. 0 = rules only.
+The rules score every lead, and the LLM reads it: two calls. SCORER_LLM_LEADS=0: rules only. Leads come when a client asks
+for them, and each one is announced as soon as it is saved.
 Live buying-signal search runs for the first SIGNAL_LEADS leads (0 = off) and caches checks for 30 days.
 """
 
@@ -18,7 +18,7 @@ from agents.scorer.evidence import normalize_country_code, parse_date
 from agents.scorer.live_search import search_company_signals
 from agents.scorer.schemas import EvidenceRecord, ScorerLeadInput
 from agents.scorer.signals import map_signal_type
-from shared import llm, tickets
+from shared import llm, search_health, tickets
 from shared.schemas.output_schemas import CompanyProfile
 from shared.service import Service, start
 from shared.tracing import trace_session
@@ -26,6 +26,7 @@ from shared.tracing import trace_session
 LLM_LEADS = int(os.environ.get("SCORER_LLM_LEADS", "50"))
 SIGNAL_LEADS = int(os.environ.get("SIGNAL_LEADS", "20"))
 SIGNAL_LIVE_FALLBACK = os.environ.get("SIGNAL_LIVE_FALLBACK", "0").strip() == "1"
+SEARXNG_URL = os.environ.get("JUSOOR_SEARXNG_URL", "http://127.0.0.1:8888")
 SIGNAL_RECHECK_DAYS = int(os.environ.get("SIGNAL_RECHECK_DAYS", "30"))
 DEFAULT_OUTPUT_LANGUAGE = (
     os.environ.get("DEFAULT_OUTPUT_LANGUAGE", "ar").strip().lower()
@@ -88,7 +89,7 @@ def load(conn, lead_id):
     lead = conn.execute(
         """SELECT l.*, t.status, t.input, p.profile FROM app.ticket_leads l JOIN app.tickets t USING (ticket_id)
            JOIN app.profiles p USING (profile_id) WHERE l.lead_id = %s""", (lead_id,)).fetchone()
-    if lead is None or lead["state"] != "to_score" or lead["status"] == "cancelled":
+    if lead is None or lead["state"] != "to_score" or not lead["first_batch"] or lead["status"] == "cancelled":
         return None, None, None, None
     company = conn.execute(
         "SELECT c.* FROM core.companies c WHERE c.company_id = %s " + tickets.OPT_OUT_FILTER,
@@ -163,7 +164,7 @@ class Scorer:
         """The scored lead, or None when it must not be shown (the client itself, nothing known about it)."""
         client = CompanyProfile.model_validate(lead["profile"])
         rubric = await self.rubric(lead["ticket_id"], client, llm.available() and LLM_LEADS > 0)
-        use_llm = llm.available() and LLM_LEADS > 0 and (lead["rank"] <= LLM_LEADS or not lead["first_batch"])
+        use_llm = llm.available() and LLM_LEADS > 0        # a client asked for every one of them
         lead_in = scorer_input(
             company,
             sources,
@@ -194,7 +195,7 @@ class Scorer:
                 (SIGNAL_LEADS > 0 and lead["rank"] <= SIGNAL_LEADS)
                 or (SIGNAL_LEADS == 0 and SIGNAL_LIVE_FALLBACK and not signals)
             )
-            if should_live_search and llm.available():
+            if should_live_search and llm.available() and (self.search_fetcher or search_health.ready(SEARXNG_URL)):
                 checked = await service.db(recently_checked, company["company_key"], SIGNAL_RECHECK_DAYS)
                 if not checked:
                     lead_input = scorer_input(company, sources, [])
@@ -219,6 +220,7 @@ class Scorer:
                 conn.execute("""UPDATE app.ticket_leads SET state = 'scored', need_score = %s, band = %s, reasons = %s,
                                        scored_at = now() WHERE lead_id = %s""",
                              (result.need_score, result.band, Jsonb(details(result)), lead["lead_id"]))
+                tickets.notify(conn, lead["ticket_id"], lead["lead_id"])      # shown at once (api/live.py)
             tickets.close_if_done(conn, lead["ticket_id"])
 
         return save

@@ -155,25 +155,6 @@ class TestEmbedderAndWorker(unittest.TestCase):
         fake_service = SimpleNamespace(db=AsyncMock(return_value=None), dsn=None)
         self.assertIsNone(asyncio.run(ticket_worker.match({"key": "missing-id"}, fake_service)))
 
-        # follow_up skips newly-Gold company outside search_plan["countries"]
-        company = {
-            "company_id": 1, "company_key": "ck1", "company_name": "Saudi Co", "industry": "Food",
-            "country": "SA", "city": "Riyadh", "address": "", "description": "Food manufacturer",
-            "email": "info@saudico.sa", "phone": "+96611111111", "website": "https://saudico.sa", "domain": "saudico.sa",
-        }
-        open_ticket = {
-            "ticket_id": "t1",
-            "search_plan": {"countries": ["AE"], "categories": ["Food"], "priority_keywords": ["food"]},
-            "profile": {"company_name": "Acme", "primary_domain": "packaging", "business_model": "manufacturer", "confidence": 0.9},
-            "last_rank": 0,
-            "already_silver": False,
-        }
-        fu_service = SimpleNamespace(db=AsyncMock(return_value=(company, [open_ticket])))
-        save_fn = asyncio.run(ticket_worker.follow_up({"key": "1"}, fu_service))
-        conn = _FakeConn()
-        save_fn(conn)
-        self.assertEqual(conn.calls, [])
-
         # by_words filters out countries outside plan["countries"]
         fake_leads = [
             SimpleNamespace(id="1", country="SA", category="Food", fit_score=0.8, explanation="SA lead"),

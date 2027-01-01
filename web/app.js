@@ -133,7 +133,8 @@ const ERROR_MESSAGES_AR = {
   "email already registered": "هذا البريد الإلكتروني مسجّل بالفعل.",
   "not authenticated": "يُرجى تسجيل الدخول أولًا.",
   "ticket not found": "التذكرة غير موجودة.",
-  "monthly run quota exceeded": "تم استهلاك الحد الشهري لعمليات البحث في باقتك.",
+  "this search is still running": "لا يزال البحث الحالي جاريًا. انتظر حتى ينتهي.",
+  "tell us about your company first": "أخبرنا عن شركتك في المحادثة أولًا.",
   "too many authentication attempts. try again later.": "محاولات تسجيل دخول كثيرة. يُرجى المحاولة لاحقًا.",
   "answers exceed allowed limits": "الإجابات تتجاوز الحد المسموح به.",
   "connect your odoo first": "اربط Odoo أولًا.",
@@ -150,6 +151,7 @@ function localizeError(msg) {
   const key = msg.trim().toLowerCase();
   if (ERROR_MESSAGES_AR[key]) return ERROR_MESSAGES_AR[key];
   if (key.includes("country not allowed") || key.includes("countries not allowed")) return "الدولة المطلوبة غير مشمولة في باقتك الحالية.";
+  if (key.startsWith("lead quota")) return "استهلكت كل العملاء المتاحين في باقتك.";
   if (key.includes("quota")) return "تم تجاوز الحد المسموح به في باقتك الحالية.";
   if (key.includes("rate limit")) return "تم تجاوز حد الاستخدام المؤقت. يُرجى المحاولة لاحقًا.";
   if (key.includes("odoo")) return "تعذّر إتمام العملية مع Odoo: " + msg;

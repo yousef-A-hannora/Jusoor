@@ -84,6 +84,18 @@ def problem(base):
         return answer
 
 
+def ready(base):
+    """Like problem(), for somebody a client waits for: never blocks. Without a fresh answer it is False, and the check runs
+    in the background for the next one who asks."""
+    base = base.rstrip("/")
+    until, answer = _answers.get(base, (0.0, None))
+    if time.monotonic() < until:
+        return answer is None
+    if not _lock.locked():
+        threading.Thread(target=problem, args=(base,), daemon=True).start()
+    return False
+
+
 def mark_broken(base, reason):
     """A caller saw it break between two checks."""
     logger.warning("WEB SEARCH IS BROKEN: %s; no searches for %d minutes", reason, BAD_FOR // 60)

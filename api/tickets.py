@@ -91,8 +91,8 @@ class Account(BaseModel):
 
 class NewTicket(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    company: CompanyInput
-    target_leads: int = Field(default=tickets.TARGET_LEADS, ge=1, le=1000)
+    company: CompanyInput | None = None      # None: search again with the profile the client has
+    target_leads: int = Field(default=tickets.BATCH, ge=1, le=tickets.BATCH)
     countries: list[Annotated[str, StringConstraints(min_length=2, max_length=3)]] | None = Field(default=None, max_length=4)
 
     @field_validator("countries", mode="before")
@@ -163,12 +163,31 @@ def open_ticket(new: NewTicket, user_id=Depends(current_user), conn=Depends(data
         with conn.transaction():
             enforce_user_limit(conn, user_id, "ticket_creation", maximum=5, window_seconds=3600)
             plans.check_quota_and_countries(conn, user_id, countries=new.countries)
-            ticket_id = tickets.create(conn, user_id, new.company, new.target_leads)
+            ticket_id = (tickets.create(conn, user_id, new.company, new.target_leads) if new.company
+                         else tickets.create_from_profile(conn, user_id, new.target_leads))
     except plans.QuotaExceededError as exc:
         raise HTTPException(status_code=402, detail=str(exc)) from exc
     except plans.CountryNotAllowedError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return {"ticket_id": ticket_id, "status": "queued"}
+    if ticket_id is None:
+        raise HTTPException(status_code=409, detail="Tell us about your company first")
+    return {"ticket_id": ticket_id, "status": "queued" if new.company else "matching"}
+
+
+@route.post("/tickets/{ticket_id}/more", status_code=202)
+def more_leads(ticket_id: UUID, user_id=Depends(current_user), conn=Depends(database)):
+    """The next 20 companies of a finished search. Never one the client got before."""
+    try:
+        with conn.transaction():
+            plans.check_quota_and_countries(conn, user_id)
+            found = tickets.more(conn, ticket_id, user_id)
+    except plans.QuotaExceededError as exc:
+        raise HTTPException(status_code=402, detail=str(exc)) from exc
+    except tickets.TicketError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if not found:
+        raise NOT_FOUND
+    return {"ticket_id": ticket_id, "status": "matching"}
 
 
 @route.get("/account/plan")
@@ -214,9 +233,9 @@ def answer_questions(ticket_id: UUID, answers: dict[str, str], user_id=Depends(c
 
 
 @route.get("/tickets/{ticket_id}/leads")
-def show_leads(ticket_id: UUID, only_new: bool = False, limit: int = Query(default=100, ge=1, le=1000),
+def show_leads(ticket_id: UUID, limit: int = Query(default=100, ge=1, le=1000),
                offset: int = Query(default=0, ge=0), user_id=Depends(current_user), conn=Depends(database)):
-    return {"leads": tickets.leads(conn, ticket_id, user_id, only_new, limit, offset)}
+    return {"leads": tickets.leads(conn, ticket_id, user_id, limit, offset, by_batch=True)}
 
 
 @route.get("/tickets/{ticket_id}/leads.csv")

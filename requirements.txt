@@ -6,6 +6,7 @@ openai
 langfuse>=5.0,<6
 fastapi
 uvicorn
+websockets
 duckdb
 psycopg[binary]
 pyyaml

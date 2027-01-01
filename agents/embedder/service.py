@@ -116,7 +116,6 @@ async def handle(job, service):
             save_vector(conn, company["company_id"], text, vector)
         if model.company_text(now) != text:                  # changed while we were working
             mq.put(conn, "embed", company["company_id"])
-        mq.put(conn, "follow_up", company["company_id"])
 
     return save
 

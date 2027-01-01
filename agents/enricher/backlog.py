@@ -52,16 +52,19 @@ def pick(conn, where, limit, *, focus_where="", focus_params=None, **params):
         {"consumer": CONSUMER, "limit": limit, **(focus_params or {}), **params}).fetchall()]
 
 
+ENOUGH = 100          # leads of one search; with fewer, its industries are enriched first
+
+
 def demand(conn, limit, *, focus_where="", focus_params=None):
-    """Companies in the industries and countries of watched tickets that found fewer leads than asked for."""
+    """Companies in the industries and countries of watched tickets that have fewer than ENOUGH leads."""
     if conn.execute("SELECT to_regclass('app.tickets') AS t").fetchone()["t"] is None:
         return []
     found = []
     for ticket in conn.execute(
             """SELECT t.search_plan FROM app.tickets t
                WHERE t.status IN ('scoring', 'done') AND t.watch_until > now()
-                 AND (SELECT count(*) FROM app.ticket_leads l WHERE l.ticket_id = t.ticket_id) < t.target_leads
-               ORDER BY t.created_at DESC LIMIT 20""").fetchall():
+                 AND (SELECT count(*) FROM app.ticket_leads l WHERE l.ticket_id = t.ticket_id) < %s
+               ORDER BY t.created_at DESC LIMIT 20""", (ENOUGH,)).fetchall():
         plan = ticket["search_plan"]
         words = [w for w in plan["priority_keywords"] if len(w) >= 4][:15]
         countries = normalize_country_codes(plan["countries"])

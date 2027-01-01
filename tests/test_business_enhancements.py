@@ -141,7 +141,7 @@ class TestOptOutCompliance(unittest.TestCase):
         def ticket_handler(sql, params):
             if "FROM app.tickets t" in sql:
                 return _FakeResult([{"ticket_id": "t1", "status": "done", "session": {}}])
-            return _FakeResult([{"total": 0, "scored": 0, "failed": 0, "added_later": 0}])
+            return _FakeResult([{"total": 0, "scored": 0, "failed": 0, "waiting": 0, "batches": 0}])
 
         conn = _FakeConn(ticket_handler)
         shared_tickets.leads(conn, "00000000-0000-0000-0000-000000000001", "user-1")
@@ -426,8 +426,8 @@ class TestWave2PlansAndDemo(unittest.TestCase):
         # Quota exhausted -> QuotaExceededError
         def exhausted(sql, params):
             if "FROM app.user_plans" in sql:
-                return _FakeResult([{"plan_tier": "starter", "monthly_run_limit": 15, "overage_runs": 0, "allowed_countries": ["AE"], "signals_addon": False}])
-            return _FakeResult([{"n": 15}])
+                return _FakeResult([{"plan_tier": "starter", "lead_limit": None, "extra_leads": 0, "allowed_countries": ["AE"], "signals_addon": False}])
+            return _FakeResult([{"n": 750}])
 
         with self.assertRaises(plans.QuotaExceededError):
             plans.check_quota_and_countries(_FakeConn(exhausted), "u1")
@@ -435,11 +435,11 @@ class TestWave2PlansAndDemo(unittest.TestCase):
         # Overage allows the run, country gate blocks SA
         def overage(sql, params):
             if "FROM app.user_plans" in sql:
-                return _FakeResult([{"plan_tier": "starter", "monthly_run_limit": 15, "overage_runs": 5, "allowed_countries": ["AE"], "signals_addon": False}])
-            return _FakeResult([{"n": 16}])
+                return _FakeResult([{"plan_tier": "starter", "lead_limit": None, "extra_leads": 5, "allowed_countries": ["AE"], "signals_addon": False}])
+            return _FakeResult([{"n": 752}])
 
         ok = plans.check_quota_and_countries(_FakeConn(overage), "u1", ["AE"])
-        self.assertEqual(ok["runs_remaining"], 3)
+        self.assertEqual(ok["leads_remaining"], 3)
         with self.assertRaises(plans.CountryNotAllowedError):
             plans.check_quota_and_countries(_FakeConn(overage), "u1", ["SA"])
 
@@ -538,7 +538,7 @@ class TestWave2PlansAndDemo(unittest.TestCase):
         # 1. Plans: POST /tickets with disallowed SA and unknown US -> 403
         def plan_handler(sql, params):
             if "FROM app.user_plans" in sql:
-                return _FakeResult([{"plan_tier": "starter", "monthly_run_limit": 15, "overage_runs": 0, "allowed_countries": ["AE"], "signals_addon": False}])
+                return _FakeResult([{"plan_tier": "starter", "lead_limit": None, "extra_leads": 0, "allowed_countries": ["AE"], "signals_addon": False}])
             return _FakeResult([{"n": 0}])
 
         plan_conn = _FakeConn(plan_handler)

@@ -106,11 +106,22 @@
     } else {
       const p = ticket.profile;
       say(`ملف شركتك جاهز: ${p.company_name}.\nالمجال: ${industryName(p.primary_domain)}\nالعملاء المحتملون: ${p.target_buyer_segments.slice(0, 5).join("، ")}`);
-      const last = say(`وجدت لك ${ticket.leads.total} شركة قد تشتري منك.`);
-      last.insertAdjacentHTML("beforeend", '<div class="actions"><a class="button small" href="leads.html">عرض الشركات</a>' +
-        '<a class="button quiet small" href="candidates.html">المرشحون النهائيون</a>' +
-        '<a class="button quiet small" href="profile.html">مراجعة ملفي</a><button class="button quiet small">ابدأ من جديد</button></div>');
-      last.querySelector("button").onclick = () => { messages.innerHTML = ""; welcome(); };
+      const last = say(ticket.status === "scoring" ? `وجدت لك ${ticket.leads.total} شركة قد تشتري منك، وجارٍ تقييمها الآن. تظهر كل شركة فور انتهاء تقييمها.`
+        : `وجدت لك ${ticket.leads.total} شركة قد تشتري منك.`);
+      last.insertAdjacentHTML("beforeend", '<div class="actions"><a class="button small" href="candidates.html">عرض المرشحين</a>' +
+        '<button class="button quiet small" id="again">بحث جديد بنفس الملف</button>' +
+        '<a class="button quiet small" href="profile.html">مراجعة ملفي</a><button class="button quiet small" id="new-profile">ملف جديد</button></div>');
+      last.querySelector("#again").onclick = async (event) => {
+        event.target.disabled = true;
+        try {
+          await post("/tickets", {});
+          location.href = "candidates.html";
+        } catch (problem) {
+          say(problem.message);
+          event.target.disabled = false;
+        }
+      };
+      last.querySelector("#new-profile").onclick = () => { messages.innerHTML = ""; welcome(); };
       messages.scrollTop = messages.scrollHeight;
       canWrite(false);
     }

@@ -157,13 +157,4 @@ conn.execute("UPDATE work.jobs SET run_after = now()")
 asyncio.run(service.drain())
 assert checks == [company] and conn.execute("SELECT count(*) AS n FROM core.company_embeddings").fetchone()["n"] == 1, "not checked again"
 
-# ---------- watched tickets: five new scores a day ----------
-user = conn.execute("INSERT INTO app.users (email, password_hash) VALUES ('a@b.co', 'x') RETURNING user_id").fetchone()["user_id"]
-ticket = conn.execute("INSERT INTO app.tickets (user_id, status, input) VALUES (%s, 'done', '{}') RETURNING ticket_id", (user,)).fetchone()["ticket_id"]
-ids = [conn.execute("""INSERT INTO core.companies (company_key, normalized_name, company_name, country, data_level, outreach_readiness)
-                       VALUES (%s, %s, %s, 'EG', 'gold', 'high') RETURNING company_id""", (f"n:{i}", f"c {i}", f"C {i}")).fetchone()["company_id"] for i in range(12)]
-for number, company_id in enumerate(ids, 1):         # one at a time, as the follow-up adds them
-    assert tickets.add_leads(conn, ticket, [(company_id, number, 0.8, "fits")], first_batch=False) == 1
-days = [r["d"] for r in conn.execute("""SELECT (run_after::date - current_date) AS d FROM work.jobs WHERE kind = 'score' ORDER BY job_id""")]
-assert days == [0] * 5 + [1] * 5 + [2] * 2, days
 print("test_llm_gateway: ok")

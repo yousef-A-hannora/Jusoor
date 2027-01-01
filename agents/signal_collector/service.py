@@ -55,7 +55,7 @@ from agents.signal_collector.verifier import (
     canonicalize_url,
     save_verified_signals,
 )
-from shared import llm, tickets
+from shared import llm
 from shared.service import Later, Service, start
 from shared.tracing import company_trace_session
 
@@ -537,17 +537,7 @@ class SignalCollector:
 
         def save(conn):
             for key, sigs in verified_by_company.items():
-                _, hi_inserted = save_verified_signals(conn, key, sigs, record_check=False)
-                if hi_inserted > 0:
-                    comp_id = by_company[key][0].company_id
-                    if comp_id is None:
-                        row = conn.execute(
-                            "SELECT company_id FROM core.companies WHERE company_key = %s",
-                            (key,),
-                        ).fetchone()
-                        comp_id = row["company_id"] if row else None
-                    if comp_id is not None:
-                        tickets.refresh_leads_for_company(conn, comp_id)
+                save_verified_signals(conn, key, sigs, record_check=False)
             if feed_complete_ok:
                 update_feed_state(conn, feed_name, ok=True, etag=res.etag, last_modified=res.last_modified)
             else:
@@ -598,9 +588,7 @@ class SignalCollector:
                 ok = ok and fb_ok
 
         def save(conn):
-            _, hi_inserted = save_verified_signals(conn, company.company_key, verified, record_check=ok)
-            if hi_inserted > 0 and company.company_id is not None:
-                tickets.refresh_leads_for_company(conn, company.company_id)
+            save_verified_signals(conn, company.company_key, verified, record_check=ok)
 
         return save
 

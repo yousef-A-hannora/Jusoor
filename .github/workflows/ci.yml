@@ -71,6 +71,7 @@ jobs:
       - run: python -m tests.eval_signal_check
       - run: python -m pytest -q tests/test_signals_live_problems.py
       - run: python -m pytest -q tests/test_search_health.py tests/test_profile_limits.py tests/test_llm_calls.py tests/test_agent_report.py tests/test_judge.py
+      - run: python -m pytest -q tests/test_live_leads.py
       - name: Signal collector
         env:
           JUSOOR_PG_DSN: postgresql://jusoor:test-only@127.0.0.1:5432/jusoor_test
