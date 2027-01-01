@@ -8,7 +8,7 @@ feeds:
     default_signal_type: expansion
     url: https://www.zawya.com/en/rss
     cadence_minutes: 60
-    enabled: true
+    enabled: false  # the address answers 404 (2026-12-31); find the new one first
 
   - name: arab_news_business_rss
     kind: rss_news
@@ -73,7 +73,7 @@ feeds:
     default_signal_type: expansion
     url: https://jbtmarel.com/sitemap_index.xml
     cadence_minutes: 720
-    enabled: true
+    enabled: false  # the address answers 404 (2026-12-31); find the new one first
 
   - name: tetrapak_news_sitemap
     kind: rss_news

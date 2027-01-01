@@ -52,8 +52,10 @@ if ! git merge-base --is-ancestor "$COMMIT" origin/main; then
 fi
 
 PREVIOUS=$(git rev-parse HEAD)
-# Only what runs now is updated. Start a new service once by hand: docker compose -f deploy/docker-compose.yml up -d <service>
-SERVICES=$(docker compose -f deploy/docker-compose.yml ps --services --status running)
+# What runs now is updated. A service that never ran is not in that list, so the ones in ALWAYS are started too: the signal
+# collector was missing for its first days. Any other new service: docker compose -f deploy/docker-compose.yml up -d <service>
+ALWAYS="signal-collector"
+SERVICES=$( (docker compose -f deploy/docker-compose.yml ps --services --status running; echo "$ALWAYS" | tr ' ' '\n') | sort -u)
 echo "Deploying $COMMIT (now: $PREVIOUS)"
 
 if start_version "$COMMIT" && website_answers; then

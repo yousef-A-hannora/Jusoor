@@ -9,7 +9,7 @@ import sys
 import time
 
 from harness import config
-from harness.collector import db, discovery, migrate, people, supervisor
+from harness.collector import db, discovery, migrate, people, pipeline, supervisor
 
 
 def main(argv=None):
@@ -39,6 +39,8 @@ def main(argv=None):
     fp = sub.add_parser("forget-person", help="a decision maker asked to be removed: delete and never store again")
     fp.add_argument("--company-key", required=True, help="core.companies.company_key, e.g. d:example.com|EG")
     fp.add_argument("--name", required=True)
+    pp = sub.add_parser("people-from-pages", help="read decision makers again in the saved company pages (no site is visited)")
+    pp.add_argument("--save", action="store_true", help="without it: only count")
     args = parser.parse_args(argv)
 
     conn = db.connect()
@@ -48,6 +50,8 @@ def main(argv=None):
     elif args.command == "forget-person":
         db.init_schema(conn)
         print("rows deleted: " + str(people.forget(conn, args.company_key, args.name)) + " (request saved)")
+    elif args.command == "people-from-pages":
+        print(json.dumps(pipeline.people_from_saved_pages(conn, args.save), indent=2))
     elif args.command == "migrate":
         db.init_schema(conn)
         started = time.time()
@@ -109,7 +113,6 @@ def main(argv=None):
             print(json.dumps({"by_kind": summary, "latest": rows}, indent=2, ensure_ascii=False, default=str))
     elif args.command == "reprocess-discovery":
         db.init_schema(conn)
-        from harness.collector import pipeline
         result = pipeline.reprocess_discovery(conn, args.since, held=pipeline.held_sources())
         print(json.dumps(result, indent=2, default=str))
     elif args.command == "status":

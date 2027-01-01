@@ -79,31 +79,16 @@ class TestScraperSSRFAndDefaults(unittest.TestCase):
 
 
 class TestApiRoutesAuthAndErrorMasking(unittest.TestCase):
-    def test_match_leads_requires_auth_and_503_masks_exception(self):
+    def test_stats_503_masks_exception(self):
         app = FastAPI()
         app.include_router(api_routes.route)
         client = TestClient(app)
-
-        r_unauth = client.post(
-            "/leads/match",
-            json={"company_profile": {"company_name": "X", "primary_domain": "packaging", "business_model": "manufacturer", "confidence": 0.9}},
-        )
-        self.assertEqual(r_unauth.status_code, 401)
 
         with patch.object(api_routes, "_open_lead_repository", side_effect=FileNotFoundError("/secret/internal/path.duckdb")):
             r_stats = client.get("/leads/stats")
             self.assertEqual(r_stats.status_code, 503)
             self.assertEqual(r_stats.json()["detail"], "Leads database unavailable")
             self.assertNotIn("secret", r_stats.text)
-
-            app.dependency_overrides[api_tickets.current_user] = lambda: "u-1"
-            r_match = client.post(
-                "/leads/match",
-                json={"company_profile": {"company_name": "X", "primary_domain": "packaging", "business_model": "manufacturer", "confidence": 0.9}},
-            )
-            self.assertEqual(r_match.status_code, 503)
-            self.assertEqual(r_match.json()["detail"], "Leads database unavailable")
-            self.assertNotIn("secret", r_match.text)
 
 
 class TestProfilerExtractorAndOffline(unittest.TestCase):
@@ -223,11 +208,10 @@ class TestMatcherSearchAndAuth(unittest.TestCase):
             self.assertEqual(id_search.search(_FakeConn(), [], ["AE"], 10), [])
             mock_eq.assert_not_called()
 
-    def test_auth_corrupt_hash_answers_bounds_and_login_rate_limit(self):
+    def test_auth_corrupt_hash_and_answers_bounds(self):
         self.assertFalse(api_auth.password_ok("pw", "corrupt"))
         self.assertFalse(api_auth.password_ok("pw", "zz$yy"))
 
-        api_tickets._reset_auth_rate_limits()
         app = FastAPI()
         app.include_router(api_tickets.route)
         fake_conn = _FakeConn(lambda sql, params: _FakeResult([]))
@@ -245,17 +229,6 @@ class TestMatcherSearchAndAuth(unittest.TestCase):
             client.post("/tickets/00000000-0000-0000-0000-000000000001/answers", json=too_long).status_code,
             422,
         )
-
-        with patch.object(api_tickets.auth, "login", return_value=None):
-            for _ in range(30):
-                self.assertEqual(
-                    client.post("/auth/login", json={"email": "a@b.com", "password": "password123"}).status_code,
-                    401,
-                )
-            r_429 = client.post("/auth/login", json={"email": "a@b.com", "password": "password123"})
-            self.assertEqual(r_429.status_code, 429)
-            self.assertIn("Retry-After", r_429.headers)
-        api_tickets._reset_auth_rate_limits()
 
 
 class TestWave3BAudit(unittest.TestCase):

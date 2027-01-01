@@ -7,7 +7,7 @@ import html
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from agents.scorer.evidence import extract_domain, parse_date
 from agents.signal_collector.matcher import EntityMatcher
@@ -151,7 +151,7 @@ def parse_feed_xml(xml_text: str, *, max_items: int = 100) -> list[FeedItem]:
         # Sort by published_date DESC (undated last) before slicing [:max_items].
         raw_urls.sort(key=lambda u: (1 if u[2] else 0, u[2] or "", u[1] or ""), reverse=True)
         for loc, lastmod, pub_date in raw_urls[: max_items]:
-            slug = urlparse(loc).path.rstrip("/").rsplit("/", 1)[-1].replace("-", " ").replace("_", " ")
+            slug = unquote(urlparse(loc).path.rstrip("/").rsplit("/", 1)[-1]).replace("-", " ").replace("_", " ")
             items.append(FeedItem(
                 title=slug[:240] or loc,
                 url=loc,

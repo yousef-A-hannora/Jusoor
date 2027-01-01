@@ -260,6 +260,11 @@ CREATE TABLE IF NOT EXISTS work.limits (         -- one shared pace per outside 
     used       INTEGER NOT NULL DEFAULT 0,
     day        DATE NOT NULL DEFAULT current_date
 );
+CREATE TABLE IF NOT EXISTS work.rate_hits (      -- tries that are limited per visitor or account (shared/rate_limit.py)
+    key  TEXT NOT NULL,
+    at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS rate_hits_key ON work.rate_hits (key, at);
 INSERT INTO work.limits (name, every, daily_max) VALUES
     ('search',       interval '1.5 seconds', NULL),
     ('llm:scorer',   interval '0.2 seconds', NULL),

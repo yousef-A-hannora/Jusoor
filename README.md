@@ -521,7 +521,6 @@ leads, best first, with the reasons).
 | `GET /tickets/{id}/leads.csv` | the good leads as a file for any CRM |
 | `POST /odoo/leads` | send leads of a ticket to it: `{"ticket_id": ..., "lead_ids": [...]}`, without `lead_ids` all with a score of 30 or more |
 | `GET /health/live`, `GET /leads/stats` | liveness; companies per level |
-| `POST /leads/match` | gold leads for a `CompanyProfile`, without a ticket |
 
 `POST /input/{user_id}` is gone: it stopped the server to ask questions in the terminal. A ticket does the same through the API.
 
