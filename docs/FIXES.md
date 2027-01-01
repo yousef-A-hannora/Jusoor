@@ -324,3 +324,7 @@ Write a failing test before each fix, and run the CI tests after it. Repeat the 
 ### 30. What the merge of `observability` broke
 - Its CI failed, so it never went live. It would have stopped sign-in, the enricher, the collector and the web search.
 - **Done:** the requests of the agents use the code from before again (it already refuses internal addresses, item 5). `/leads/match` is gone again (item 2). Long client texts keep their lines. An LLM answer that is too long is cut, not refused.
+
+### 31. No model call worked without Langfuse keys
+- **On the server:** from the deploy of 2026-12-31 22:31 UTC the scorer, profiler, identifier and embedder sent `name` to the standard OpenAI client, which refuses it. At 00:00 UTC 50 leads were scored by the rules only. *Live*
+- **Done:** `shared/tracing.py` `trace_call()` adds these arguments only when tracing is on. `tests/test_llm_calls.py` checks every model call in the code.

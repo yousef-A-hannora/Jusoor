@@ -153,7 +153,7 @@ def llm_judge_description(
         if row is not None:
             return bool(row[0]), float(row[1]), str(row[2])
 
-        from shared.tracing import OpenAI, trace_metadata
+        from shared.tracing import OpenAI, trace_call
 
         client = OpenAI(api_key=api_key, base_url=base_url)
         criteria = (
@@ -173,8 +173,7 @@ def llm_judge_description(
             f"Company: {company_name}\nGold: {truth}\nPredicted: {pred}"
         )
         resp = client.chat.completions.create(
-            name="evaluate-enrichment-result",
-            metadata=trace_metadata(),
+            **trace_call("evaluate-enrichment-result"),
             model=model,
             messages=[{"role": "user", "content": prompt}],
             response_format={"type": "json_object"},

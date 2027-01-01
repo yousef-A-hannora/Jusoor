@@ -64,6 +64,12 @@ def trace_metadata() -> dict[str, str] | None:
     return None
 
 
+def trace_call(name: str) -> dict[str, Any]:
+    """Langfuse's name and session of one model call: `create(**trace_call("score-lead"), ...)`. Empty without
+    tracing, because the standard OpenAI client refuses arguments it does not know."""
+    return {"name": name, "metadata": trace_metadata()} if tracing_enabled() else {}
+
+
 def tracing_enabled() -> bool:
     """Whether this process uses the Langfuse OpenAI integration."""
     return _configured and _enabled
@@ -99,5 +105,5 @@ def company_trace_session(fn: Callable[..., Any]) -> Callable[..., Any]:
 
 __all__ = [
     "AsyncOpenAI", "OpenAI", "company_trace_session", "langfuse_prompt_kwargs", "ticket_trace_session",
-    "trace_metadata", "trace_session", "tracing_enabled",
+    "trace_call", "trace_metadata", "trace_session", "tracing_enabled",
 ]

@@ -9,7 +9,7 @@ import re
 from typing import Any
 
 from dotenv import load_dotenv
-from shared.tracing import AsyncOpenAI, trace_metadata
+from shared.tracing import AsyncOpenAI, trace_call
 from shared.prompts import get_prompt
 
 from agents.scorer.evidence import fold_text, has_arabic, tokenize
@@ -255,8 +255,7 @@ class RubricBuilder:
         try:
             system_prompt = get_prompt("jusoor/scorer/build-rubric", RUBRIC_PROMPT)
             resp = await client.chat.completions.create(
-                name="score-lead-rubric",
-                metadata=trace_metadata(),
+                **trace_call("score-lead-rubric"),
                 **system_prompt.trace_kwargs,
                 model=self.model,
                 temperature=0,
