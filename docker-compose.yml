@@ -71,6 +71,9 @@ services:
     command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
     environment: {<<: *env, JUSOOR_AUTO_WORKERS: "0"}   # the workers are the services below
     ports: ["127.0.0.1:${DEV_WEB_PORT:-8000}:8000"]
+    networks:
+      default:
+        aliases: [api]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health/live', timeout=3)"]
       interval: 10s
@@ -114,6 +117,45 @@ services:
       SEARXNG_SECRET: ${SEARXNG_SECRET:-only-reachable-inside-docker}
     volumes: ["./agents/collector/deploy/searxng:/etc/searxng"]
     mem_limit: 300m
+  metrics-exporter:
+    <<: *service
+    profiles: [monitoring]
+    environment: *env
+    command: ["shared.monitoring.metrics_exporter"]
+
+  node-exporter:
+    image: prom/node-exporter:latest
+    profiles: [monitoring]
+    restart: unless-stopped
+    pid: host
+    # Docker Desktop's VM root is not a shared mount, so rslave propagation fails there.
+    volumes: ["/:/host:ro"]
+    command: ["--path.rootfs=/host"]
+
+  prometheus:
+    image: prom/prometheus:latest
+    profiles: [monitoring]
+    restart: unless-stopped
+    mem_limit: 400m
+    depends_on:
+      web: {condition: service_healthy}
+    command: ["--config.file=/etc/prometheus/prometheus.yml",
+              "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=15d"]
+    volumes: ["./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro", "promdata:/prometheus"]
+    ports: ["127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"]
+
+  grafana:
+    image: grafana/grafana:latest
+    profiles: [monitoring]
+    restart: unless-stopped
+    mem_limit: 300m
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports: ["127.0.0.1:3000:3000"]
+    volumes:
+      - grafanadata:/var/lib/grafana
+      - ./deploy/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
 
 configs:
   restore:
@@ -136,3 +178,5 @@ configs:
 
 volumes:
   pgdata:
+  promdata: 
+  grafanadata:

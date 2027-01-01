@@ -12,6 +12,7 @@ from agents.identifier.matcher import LeadMatcherAgent
 from shared.config import get_settings
 from shared.db.duckdb_repository import DuckDBLeadRepository
 from shared.db.lead_repository import LeadRepository
+from shared.tracing import trace_user_id
 
 
 def _open_lead_repository(db_path: str):
@@ -69,10 +70,11 @@ async def match_leads(payload: LeadMatchRequest, _user_id=Depends(current_user),
             scorer_client=ScorerClient(scorer_url=settings.scorer_url),
             enricher_client=EnricherClient(enricher_url=settings.enricher_url),
         )
-        return await agent.match(
-            profile=payload.company_profile,
-            total_leads=payload.total_leads,
-            use_llm=payload.use_llm,
-        )
+        with trace_user_id(_user_id):
+            return await agent.match(
+                profile=payload.company_profile,
+                total_leads=payload.total_leads,
+                use_llm=payload.use_llm,
+            )
     finally:
         repo.close()

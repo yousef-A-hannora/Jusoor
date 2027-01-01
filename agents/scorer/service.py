@@ -21,7 +21,7 @@ from agents.scorer.signals import map_signal_type
 from shared import llm, tickets
 from shared.schemas.output_schemas import CompanyProfile
 from shared.service import Service, start
-from shared.tracing import trace_session
+from shared.tracing import trace_session, trace_user_id
 
 LLM_LEADS = int(os.environ.get("SCORER_LLM_LEADS", "50"))
 SIGNAL_LEADS = int(os.environ.get("SIGNAL_LEADS", "20"))
@@ -86,7 +86,7 @@ def save_signals(conn, company_key, country, signals):
 def load(conn, lead_id):
     """(lead with its client's profile, company, pages it came from, buying signals), or Nones when there is nothing to do."""
     lead = conn.execute(
-        """SELECT l.*, t.status, t.input, p.profile FROM app.ticket_leads l JOIN app.tickets t USING (ticket_id)
+        """SELECT l.*, t.status, t.input, t.user_id, p.profile FROM app.ticket_leads l JOIN app.tickets t USING (ticket_id)
            JOIN app.profiles p USING (profile_id) WHERE l.lead_id = %s""", (lead_id,)).fetchone()
     if lead is None or lead["state"] != "to_score" or lead["status"] == "cancelled":
         return None, None, None, None
@@ -189,7 +189,7 @@ class Scorer:
         lead, company, sources, signals = await service.db(load, int(job["key"]))
         if lead is None:
             return None
-        with trace_session(f"ticket:{lead['ticket_id']}"):
+        with trace_session(f"ticket:{lead['ticket_id']}"), trace_user_id(lead["user_id"]):
             should_live_search = (
                 (SIGNAL_LEADS > 0 and lead["rank"] <= SIGNAL_LEADS)
                 or (SIGNAL_LEADS == 0 and SIGNAL_LIVE_FALLBACK and not signals)

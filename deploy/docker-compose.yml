@@ -1,21 +1,37 @@
-# All of Jusoor on one server (4 GB RAM or more; the collector's browsers need most of it), with its own passwords.
-# On your own computer use docker-compose.yml in the root folder instead.
-#   cp deploy/.env.example deploy/.env                      (set the passwords)
-#   docker compose -f deploy/docker-compose.yml build
-#   docker compose -f deploy/docker-compose.yml up -d
-#   docker compose -f deploy/docker-compose.yml up -d --scale scorer=3 --scale enricher=2
-# It replaces agents/collector/deploy (Postgres + SearXNG only). To keep that database: stop the old stack and the
-# collector, make a backup, then set PG_VOLUME to its volume. Never run both on the same volume.
+
 name: jusoor
 
 x-service: &service
   image: jusoor/service:2.0
   restart: unless-stopped
-  volumes: ["..:/srv/jusoor"]
+  volumes:
+    - ../agents:/srv/jusoor/agents:ro
+    - ../api:/srv/jusoor/api:ro
+    - ../integrations:/srv/jusoor/integrations:ro
+    - ../shared:/srv/jusoor/shared:ro
+    - ../web:/srv/jusoor/web:ro
+    - ../workflow:/srv/jusoor/workflow:ro
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
   depends_on:
     setup: {condition: service_completed_successfully}
 
+# The two services that save files (pages as proof, caches): the same code and one writable folder.
+x-crawler: &crawler
+  <<: *service
+  volumes:
+    - ../agents:/srv/jusoor/agents:ro
+    - ../api:/srv/jusoor/api:ro
+    - ../integrations:/srv/jusoor/integrations:ro
+    - ../shared:/srv/jusoor/shared:ro
+    - ../web:/srv/jusoor/web:ro
+    - ../workflow:/srv/jusoor/workflow:ro
+    - ../agents/collector/data:/srv/data/collector
+    - ../data/enricher:/srv/data/enricher
+
 x-env: &env
+  JUSOOR_DATA_DIR: /srv/data/collector
+  OUTPUT_DIR: /srv/data/enricher
   JUSOOR_PG_DSN: postgresql://jusoor:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}@postgres:5432/jusoor
   OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
   PROFILE_MODEL: ${PROFILE_MODEL:-openrouter/free}
@@ -46,7 +62,7 @@ x-data-env: &data-env
 
 services:
   postgres:
-    image: pgvector/pgvector:pg17-trixie          # postgres:17 + pgvector, same Debian: the old data keeps its order
+    image: pgvector/pgvector:pg17-trixie          
     restart: unless-stopped
     environment:
       POSTGRES_USER: jusoor
@@ -60,14 +76,24 @@ services:
       interval: 5s
       retries: 20
 
+  folders:                                        # gives the two writable folders to the services' user, then stops
+    image: jusoor/service:2.0
+    user: "0"
+    network_mode: none
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_READ_SEARCH]
+    volumes: ["../agents/collector/data:/srv/data/collector", "../data/enricher:/srv/data/enricher"]
+    entrypoint: ["chown", "-R", "app:app", "/srv/data/collector", "/srv/data/enricher"]
+
   setup:                                          # creates or updates the schema, then stops
     <<: *service
     build: {context: .., dockerfile: deploy/Dockerfile, target: crawler}
     restart: "no"
-    environment: *env
+    environment: {<<: *env, ADMIN_EMAIL: "${ADMIN_EMAIL:-}", ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"}
     command: ["shared.db.setup"]
     depends_on:
       postgres: {condition: service_healthy}
+      folders: {condition: service_completed_successfully}
 
   # ---- the client's side: talks through the queue ----
   api:
@@ -77,7 +103,12 @@ services:
       LEADS_DB_PATH: "postgresql://jusoor:${POSTGRES_PASSWORD}@postgres:5432/jusoor"
       CRM_SECRET_KEY: "${CRM_SECRET_KEY:-}"
       JUSOOR_AUTO_WORKERS: "0"
-      FORWARDED_ALLOW_IPS: "*"                    # only the proxy on this server reaches the port: its X-Forwarded-For is the visitor
+      ADMIN_EMAIL: "${ADMIN_EMAIL:-}"            # the admin dashboard, /admin.html
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"      # empty: there is no admin account
+      LLM_DAILY_USD: "${LLM_DAILY_USD:-5}"        # only shown on the admin dashboard; oracle-llm enforces it
+      # The proxy on this server comes from Docker's own network. The visitor is the last address it added to X-Forwarded-For;
+      # with "*" it would be the first one, which the visitor can invent.
+      FORWARDED_ALLOW_IPS: "127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
     command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
     ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
 
@@ -96,8 +127,8 @@ services:
     environment:
       <<: *env
       JUSOOR_SEARXNG_URL: "http://searxng:8080"
-      SIGNAL_CHECK_MODEL: ${SIGNAL_CHECK_MODEL:-google/gemini-2.5-flash-lite}
-      SIGNAL_CHECK_FALLBACK_MODEL: ${SIGNAL_CHECK_FALLBACK_MODEL-openai/gpt-4.1-mini}
+      SIGNAL_CHECK_MODEL: ${SIGNAL_CHECK_MODEL:-${DATA_LLM_MODEL:-google/gemini-2.5-flash-lite}}
+      SIGNAL_CHECK_FALLBACK_MODEL: ${SIGNAL_CHECK_FALLBACK_MODEL-${DATA_LLM_MODEL:-openai/gpt-4.1-mini}}
       SIGNAL_CHECK_MIN_CONFIDENCE: ${SIGNAL_CHECK_MIN_CONFIDENCE:-0.70}
       SIGNAL_LEADS: ${SIGNAL_LEADS:-0}
       SIGNAL_LIVE_FALLBACK: ${SIGNAL_LIVE_FALLBACK:-0}
@@ -105,7 +136,7 @@ services:
 
   # ---- the database's side: 24/7, knows nothing about clients ----
   collector:
-    <<: *service
+    <<: *crawler
     environment:
       <<: *env
       PYTHONPATH: /srv/jusoor/agents/collector
@@ -118,11 +149,12 @@ services:
     image: jusoor/oracle-llm:1
     build: {context: .., dockerfile: deploy/Dockerfile, target: oracle-llm}
     profiles: [oracle]
-    environment: {<<: *env, LLM_DAILY_USD: "${LLM_DAILY_USD:-5}", LLM_CLIENT_USD: "${LLM_CLIENT_USD:-1}"}
+    environment: {<<: *env, LLM_DAILY_USD: "${LLM_DAILY_USD:-5}", LLM_CLIENT_USD: "${LLM_CLIENT_USD:-1}",
+                  LLM_TOTAL_USD: "${LLM_TOTAL_USD:-200}", LLM_LAST_DAY: "${LLM_LAST_DAY:-}"}
     command: ["shared.llm_gateway"]
 
   enricher:
-    <<: *service
+    <<: *crawler
     environment: {<<: *data-env, JUSOOR_ENRICHER_APPROVED: "${JUSOOR_ENRICHER_APPROVED:-0}"}
     command: ["agents.enricher.service"]
 
@@ -142,6 +174,14 @@ services:
       SIGNAL_COLLECTOR_SLOTS: ${SIGNAL_COLLECTOR_SLOTS:-4}
     command: ["agents.signal_collector.service"]
 
+  judge:                                          # another model checks a small sample of the enricher and the signals every day
+    <<: *service
+    environment:
+      <<: *data-env
+      JUDGE_MODEL: ${JUDGE_MODEL:-meta.llama-3.3-70b-instruct}
+      JUDGE_SAMPLE: ${JUDGE_SAMPLE:-20}
+    command: ["agents.judge"]
+
   searxng:                                        # web search of the collector, the enricher and the signal collector
     image: searxng/searxng:latest
     restart: unless-stopped
@@ -152,6 +192,44 @@ services:
     ports: ["127.0.0.1:8888:8080"]
     mem_limit: 300m
 
+  metrics-exporter:
+    <<: *service
+    profiles: [monitoring]
+    environment: *env
+    command: ["shared.monitoring.metrics_exporter"]
+
+  node-exporter:
+    image: prom/node-exporter:latest
+    profiles: [monitoring]
+    restart: unless-stopped
+    pid: host
+    volumes: ["/:/host:ro,rslave"]
+    command: ["--path.rootfs=/host"]
+
+  prometheus:
+    image: prom/prometheus:latest
+    profiles: [monitoring]
+    restart: unless-stopped
+    mem_limit: 400m
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=15d"]
+    volumes: ["./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro", "promdata:/prometheus"]
+    ports: ["127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"]
+
+  grafana:
+    image: grafana/grafana:latest
+    profiles: [monitoring]
+    restart: unless-stopped
+    mem_limit: 300m
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in deploy/.env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports: ["127.0.0.1:${GRAFANA_PORT:-3000}:3000"]
+    volumes:
+      - grafanadata:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+
 volumes:
   pgdata:
     name: ${PG_VOLUME:-jusoor_pgdata}
+  promdata:
+  grafanadata:

@@ -11,3 +11,5 @@ psycopg[binary]
 pyyaml
 requests
 cryptography
+pytest
+prometheus-client
