@@ -301,3 +301,30 @@ CREATE TABLE IF NOT EXISTS core.enrichment_state (
     last_try_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     next_try_at  TIMESTAMPTZ                     -- NULL: complete, no need to try again
 );
+
+-- Shared control plane for guiding and scaling the 24/7 background agents from the admin dashboard.
+CREATE TABLE IF NOT EXISTS work.agent_control (
+    control_id       INTEGER PRIMARY KEY DEFAULT 1 CHECK (control_id = 1),
+    enabled          BOOLEAN NOT NULL DEFAULT TRUE,
+    mode             TEXT NOT NULL DEFAULT 'database_enrichment'
+                     CHECK (mode IN ('database_enrichment', 'country_enrichment', 'category_enrichment')),
+    target_country   TEXT CHECK (target_country IS NULL OR target_country IN ('EG', 'SA', 'AE', 'KW')),
+    target_category  TEXT,
+    instances        JSONB NOT NULL DEFAULT '{"collector": "auto", "enricher": "auto", "signal_collector": "auto", "embedder": "auto"}'::jsonb,
+    updated_by       UUID,
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+INSERT INTO work.agent_control (control_id) VALUES (1) ON CONFLICT (control_id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS work.agent_instances (
+    worker_id      TEXT PRIMARY KEY,
+    agent_name     TEXT NOT NULL CHECK (agent_name IN ('collector', 'enricher', 'signal_collector', 'embedder')),
+    host           TEXT,
+    pid            INTEGER,
+    managed        BOOLEAN NOT NULL DEFAULT FALSE,
+    state          TEXT NOT NULL DEFAULT 'running' CHECK (state IN ('running', 'paused', 'stopping')),
+    started_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    heartbeat_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS agent_instances_active_idx
+    ON work.agent_instances (agent_name, heartbeat_at DESC);

@@ -123,3 +123,26 @@ input[dir="ltr"]::placeholder { direction: rtl; unicode-bidi: plaintext; text-al
 }
 @media (max-width: 520px) { .stats { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
+
+/* admin dashboard */
+.admin-kpis { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
+.kpi-num { display: block; color: var(--ink); font-size: 1.85rem; font-weight: 600; line-height: 1.2; }
+.admin-power-card { background: var(--soft); }
+.admin-power-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px; }
+.power-dot { width: 12px; height: 12px; border-radius: 50%; background: #9fb2ac; display: inline-block; flex-shrink: 0; }
+.power-dot.on { background: #26a269; box-shadow: 0 0 0 4px #d7efe4; }
+.power-dot.off { background: var(--error); box-shadow: 0 0 0 4px #f8dfdc; }
+.switch-wrap { position: relative; display: inline-block; width: 54px; height: 30px; cursor: pointer; }
+.switch-wrap input { opacity: 0; width: 0; height: 0; margin: 0; }
+.switch-slider { position: absolute; inset: 0; background: #bfd0ca; border-radius: 99px; transition: background .2s; }
+.switch-slider::before { content: ""; position: absolute; width: 22px; height: 22px; right: 4px; top: 4px; background: #fff; border-radius: 50%; transition: transform .2s; }
+.switch-wrap input:checked + .switch-slider { background: var(--accent); }
+.switch-wrap input:checked + .switch-slider::before { transform: translateX(-24px); }
+.mode-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 14px; }
+.mode-option { padding: 18px; border: 1.5px solid var(--line); border-radius: var(--radius); background: #fff; cursor: pointer; margin: 0; transition: border-color .15s, background .15s; }
+.mode-option:hover { border-color: #9ec9bc; }
+.mode-option.selected { border-color: var(--accent); background: var(--soft); }
+.mode-option input[type="radio"] { display: inline-block; width: auto; margin: 0 0 0 8px; vertical-align: middle; }
+.mode-option .mode-title { display: inline; font-weight: 600; color: var(--ink); font-size: 1.02rem; }
+.mode-option p { margin: 8px 0 0; font-size: .9rem; color: var(--text); font-weight: 400; }
+.agent-box { background: #fff; display: flex; flex-direction: column; justify-content: space-between; }

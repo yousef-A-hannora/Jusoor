@@ -11,7 +11,8 @@ import uvicorn
 from dotenv import load_dotenv
 
 load_dotenv()
-os.environ["JUSOOR_AUTO_WORKERS"] = "0"      # they run here already; the API must not start them again
+os.environ["JUSOOR_AUTO_WORKERS"] = "0"      # ticket-worker & scorer run here already; the API must not start them again
+os.environ.setdefault("JUSOOR_AGENT_SPAWNER", "1")  # let the admin dashboard spawn & scale the 24/7 agents locally
 
 from agents.embedder import service as embedder  # noqa: E402
 from agents.scorer import service as scorer  # noqa: E402

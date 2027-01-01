@@ -13,7 +13,7 @@ from openai import OpenAIError
 from agents.checker import reviewer, store
 from agents.checker.run import run as check_all
 from agents.embedder import model
-from shared import llm, mq
+from shared import admin, llm, mq
 from shared.db.setup import connect
 from shared.service import Later, Service, start
 from shared.tracing import company_trace_session
@@ -34,15 +34,24 @@ def save_vector(conn, company_id, text, vector):
 
 
 def fill_missing(dsn=None):
-    """Embed every checked gold company that has no vector of this model yet. Returns how many."""
+    """Embed every checked gold company that has no vector of this model yet (honoring active admin focus mode)."""
     total = 0
     with connect(dsn) as conn:
         while True:
+            ctrl = admin.get_agent_control(conn, use_cache=False)
+            if not ctrl["enabled"]:
+                return total
+            focus_where, focus_params = admin.scope_sql_filter(
+                ctrl["mode"], ctrl["target_country"], ctrl["target_category"], alias="c"
+            )
+            extra = f"AND {focus_where}" if focus_where else ""
             companies = conn.execute(
-                """SELECT c.* FROM core.companies c JOIN core.quality_checks q USING (company_id)
-                   LEFT JOIN core.company_embeddings e ON e.company_id = c.company_id AND e.model = %s
-                   WHERE c.data_level = 'gold' AND e.company_id IS NULL
-                   ORDER BY length(c.description) LIMIT %s""", (model.NAME, BATCH)).fetchall()
+                f"""SELECT c.* FROM core.companies c JOIN core.quality_checks q USING (company_id)
+                   LEFT JOIN core.company_embeddings e ON e.company_id = c.company_id AND e.model = %(model_name)s
+                   WHERE c.data_level = 'gold' AND e.company_id IS NULL {extra}
+                   ORDER BY length(c.description) LIMIT %(batch_limit)s""",
+                {"model_name": model.NAME, "batch_limit": BATCH, **focus_params},
+            ).fetchall()
             if not companies:
                 return total
             texts = [model.company_text(c) for c in companies]

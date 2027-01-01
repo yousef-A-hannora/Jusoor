@@ -9,7 +9,7 @@ Consumer places (restaurants, shops, clinics) wait."""
 
 import os
 
-from shared import llm, mq
+from shared import admin, llm, mq
 from shared.config import use_collector
 from shared.db.duckdb_repository import normalize_country_codes
 from shared.tickets import OPT_OUT_FILTER
@@ -43,14 +43,16 @@ GROUPS = [
 NO_WEBSITE = (5, "c.data_level IN ('silver', 'bronze') AND c.website IS NULL AND c.industry !~* %(consumer)s")
 
 
-def pick(conn, where, limit, **params):
+def pick(conn, where, limit, *, focus_where="", focus_params=None, **params):
+    extra = f" AND {focus_where}" if focus_where else ""
     return [row["company_id"] for row in conn.execute(
-        "SELECT c.company_id FROM core.companies c WHERE " + where + " AND " + FREE
+        "SELECT c.company_id FROM core.companies c WHERE " + where + extra + " AND " + FREE
         + " ORDER BY CASE c.country WHEN 'AE' THEN 0 WHEN 'KW' THEN 1 WHEN 'SA' THEN 2 WHEN 'EG' THEN 3 ELSE 4 END,"
-        + " c.company_id LIMIT %(limit)s", {"consumer": CONSUMER, "limit": limit, **params}).fetchall()]
+        + " c.company_id LIMIT %(limit)s",
+        {"consumer": CONSUMER, "limit": limit, **(focus_params or {}), **params}).fetchall()]
 
 
-def demand(conn, limit):
+def demand(conn, limit, *, focus_where="", focus_params=None):
     """Companies in the industries and countries of watched tickets that found fewer leads than asked for."""
     if conn.execute("SELECT to_regclass('app.tickets') AS t").fetchone()["t"] is None:
         return []
@@ -66,13 +68,20 @@ def demand(conn, limit):
         if words and countries and len(found) < limit:
             found += pick(conn, """c.data_level IN ('silver', 'bronze') AND c.website IS NOT NULL
                                    AND c.country = ANY(%(countries)s) AND c.industry ILIKE ANY(%(words)s)""",
-                          min(limit - len(found), limit // 4 or 1), countries=list(countries),
-                          words=["%" + w + "%" for w in words])
+                          min(limit - len(found), limit // 4 or 1),
+                          focus_where=focus_where, focus_params=focus_params,
+                          countries=list(countries), words=["%" + w + "%" for w in words])
     return list(dict.fromkeys(found))
 
 
 def top_up(conn):
-    """Add work when the queue is nearly empty. Returns the number of companies added."""
+    """Add work when the queue is nearly empty, honoring admin guidance mode. Returns the number of companies added."""
+    ctrl = admin.get_agent_control(conn, use_cache=True)
+    if not ctrl["enabled"]:
+        return 0
+    focus_where, focus_params = admin.scope_sql_filter(
+        ctrl["mode"], ctrl["target_country"], ctrl["target_category"], alias="c"
+    )
     jobs = conn.execute("""SELECT count(*) AS n, count(*) FILTER (WHERE state = 'queued' AND run_after > now()) AS later
                            FROM work.jobs WHERE kind = 'enrich' AND state IN ('queued', 'running')""").fetchone()
     waiting, later = jobs["n"], jobs["later"]
@@ -92,7 +101,11 @@ def top_up(conn):
             limit = min(limit, BATCH // 2 - later)
             if limit <= 0:
                 break
-        ids = demand(conn, room) if where is None else pick(conn, where, limit)
+        ids = (
+            demand(conn, room, focus_where=focus_where, focus_params=focus_params)
+            if where is None
+            else pick(conn, where, limit, focus_where=focus_where, focus_params=focus_params)
+        )
         mq.put_many(conn, "enrich", [(company_id, 0) for company_id in ids], priority=priority)
         added += len(ids)
     return added

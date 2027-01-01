@@ -142,6 +142,7 @@ const ERROR_MESSAGES_AR = {
   "the server is not ready to keep api keys yet": "الخادم غير مهيأ لحفظ مفاتيح Odoo حاليًا.",
   "provide at least 2 alphanumeric characters.": "أدخل حرفين على الأقل للبحث.",
   "demo rate limit exceeded (5 requests per hour).": "تم تجاوز حد التجربة المجانية (5 مرات في الساعة). سجّل حسابًا للمتابعة.",
+  "admin access required": "هذا الحساب غير مخوّل للدخول إلى لوحة المشرف.",
 };
 
 function localizeError(msg) {
