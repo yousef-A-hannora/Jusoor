@@ -339,3 +339,15 @@ Write a failing test before each fix, and run the CI tests after it. Repeat the 
 - **Measured** on 70 real results ([`judge-check-2027-01-01.csv`](judge-check-2027-01-01.csv)): it agreed with Claude's labels in all clear cases but one. One sentence of the prompt was changed after the first run on the same results. A person still has to fill `your_label`.
 - **Cost:** about 0.02 USD a day.
 - **Still open:** the collector and the scorer, and alerts.
+
+### 34. Leads were scored before anybody asked for them
+- **On the server:** every new gold company was added to all old searches that fit: 24,448 leads waited for a score on 2027-01-01, for three clients. *Live*
+- **Done:** a search gives 20 companies, "more" the next 20, never one the client got before. They are scored at once and shown one by one over a WebSocket. The quota counts leads: 200 for a new client, once.
+
+### 35. What the merge of `observability` (#8) broke
+- Its CI failed, so it never went live. The compose files had the same keys twice, and `/leads/match` was back without its imports, so the API could not start.
+- **Done:** both repaired. Monitoring is off until somebody starts it (`docker compose --profile monitoring up -d`). `/metrics` does not answer requests from the internet.
+
+### 36. Every deploy left 2.5 GB on the disk
+- **On the server:** 16 GB of Docker build cache on 2027-01-01, and the disk 64% full. A full disk stops the database. *Live*
+- **Done:** `deploy.sh` keeps the newest 5 GB. It works from the deploy after the one that brings it.

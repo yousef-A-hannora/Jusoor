@@ -61,6 +61,8 @@ echo "Deploying $COMMIT (now: $PREVIOUS)"
 if start_version "$COMMIT" && website_answers; then
   echo "Live: $COMMIT"
   docker image prune -f > /dev/null
+  # Every build leaves about 2.5 GB: 16 GB after a few days, on a disk of 48 GB. The newest 5 GB keep builds fast.
+  docker builder prune -f --max-used-space 5GB > /dev/null || echo "The build cache was not cleaned."
   exit 0
 fi
 

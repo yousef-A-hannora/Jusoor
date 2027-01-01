@@ -78,6 +78,12 @@ def test_deploy_starts_the_signal_collector_even_when_it_was_never_started():
     assert re.search(r"SERVICES=.*\$ALWAYS|SERVICES=\$\(.*ALWAYS", script, re.S)
 
 
+def test_a_deploy_limits_the_build_cache():
+    script = (ROOT / "deploy/server/deploy.sh").read_text(encoding="utf-8")
+    live = script[script.index('echo "Live:'):script.index("exit 0")]
+    assert re.search(r"^  docker builder prune -f --max-used-space \dGB .*\|\| ", live, re.M), "and a failed cleanup does not fail the deploy"
+
+
 def test_every_signal_model_on_the_server_is_the_data_model():
     text = (ROOT / "deploy/docker-compose.yml").read_text(encoding="utf-8")
     services = yaml.safe_load(text)["services"]
