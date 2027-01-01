@@ -1587,6 +1587,7 @@ def test_phase3_refresh_decouple_report() -> None:
     fake_lead = {
         "lead_id": 88801,
         "ticket_id": 77701,
+        "user_id": "11111111-1111-1111-1111-111111111111",
         "company_id": 99901,
         "rank": 1,
         "state": "to_score",
