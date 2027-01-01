@@ -29,6 +29,7 @@ _enabled = os.environ.get("LANGFUSE_TRACING_ENABLED", "1").strip().lower() not i
     "0", "false", "no", "off"
 }
 _current_session_id: ContextVar[str | None] = ContextVar("langfuse_session_id", default=None)
+_current_user_id: ContextVar[str | None] = ContextVar("langfuse_user_id", default=None)
 
 # Use the wrapped clients only when tracing is configured. Otherwise preserve
 # the standard OpenAI SDK clients and avoid Langfuse initialization overhead.
@@ -52,16 +53,36 @@ def trace_session(session_id: object):
         _current_session_id.reset(token)
 
 
+@contextmanager
+def trace_user_id(user_id: object):
+    """Attach the application's opaque user UUID to model calls in this work unit."""
+    normalized = str(user_id or "").strip()
+    if not normalized or len(normalized) > 200 or not normalized.isascii():
+        yield
+        return
+    token = _current_user_id.set(normalized)
+    try:
+        yield
+    finally:
+        _current_user_id.reset(token)
+
+
 def trace_metadata() -> dict[str, str] | None:
     """Langfuse's OpenAI integration reads this reserved metadata key.
 
     Return None when tracing is inactive so the standard OpenAI client path
     does not send Langfuse-specific metadata to an LLM provider.
     """
+    if not (_configured and _enabled):
+        return None
+    metadata = {}
     session_id = _current_session_id.get()
-    if session_id and _configured and _enabled:
-        return {"langfuse_session_id": session_id}
-    return None
+    user_id = _current_user_id.get()
+    if session_id:
+        metadata["langfuse_session_id"] = session_id
+    if user_id:
+        metadata["langfuse_user_id"] = user_id
+    return metadata or None
 
 
 def trace_call(name: str) -> dict[str, Any]:
@@ -86,7 +107,16 @@ def ticket_trace_session(fn: Callable[..., Any]) -> Callable[..., Any]:
     """Use the ticket ID as a session across ticket-worker stages."""
     @wraps(fn)
     async def wrapped(job, *args, **kwargs):
-        with trace_session(f"ticket:{job['key']}"):
+        service = kwargs.get("service") or (args[0] if args else None)
+        user = None
+        if service is not None:
+            row = await service.db(
+                lambda conn: conn.execute(
+                    "SELECT user_id FROM app.tickets WHERE ticket_id = %s", (job["key"],)
+                ).fetchone()
+            )
+            user = row["user_id"] if row else None
+        with trace_session(f"ticket:{job['key']}"), trace_user_id(user):
             return await fn(job, *args, **kwargs)
     return wrapped
 
@@ -105,5 +135,5 @@ def company_trace_session(fn: Callable[..., Any]) -> Callable[..., Any]:
 
 __all__ = [
     "AsyncOpenAI", "OpenAI", "company_trace_session", "langfuse_prompt_kwargs", "ticket_trace_session",
-    "trace_call", "trace_metadata", "trace_session", "tracing_enabled",
+    "trace_metadata", "trace_session", "trace_user_id", "tracing_enabled",
 ]
