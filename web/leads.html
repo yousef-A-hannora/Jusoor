@@ -16,6 +16,8 @@
   const PAGE = 25;
   let ticket;
   let shown = 0;
+  let country = "";
+  let counts = {};
 
   function bars(rows, names) {
     const most = Math.max(...rows.map((r) => r.total));
@@ -38,10 +40,19 @@
   }
 
   async function more() {
-    const { matches } = await api(`/tickets/${ticket.ticket_id}/matches?limit=${PAGE}&offset=${shown}`);
+    const chosen = country;
+    const { matches } = await api(`/tickets/${ticket.ticket_id}/matches?limit=${PAGE}&offset=${shown}${chosen ? "&country=" + chosen : ""}`);
+    if (chosen !== country) return;          // another country was chosen while we waited
     document.querySelector("#list").insertAdjacentHTML("beforeend", matches.map(company).join(""));
     shown += matches.length;
-    document.querySelector("#more").hidden = matches.length < PAGE || shown >= ticket.leads.total;
+    document.querySelector("#more").hidden = matches.length < PAGE || shown >= (country ? counts[country] : ticket.leads.total);
+  }
+
+  function choose(code) {
+    country = code;
+    shown = 0;
+    document.querySelector("#list").innerHTML = "";
+    more();
   }
 
   (async () => {
@@ -50,6 +61,7 @@
     if (ticket.status === "matching") return showEmpty("لا يزال البحث جاريًا", "يستغرق الأمر لحظات. يمكنك متابعة التقدم من صفحة المحادثة.");
     if (!ticket.leads.total) return showEmpty("لم تظهر شركات مطابقة بعد", "جرّب وصف نشاط شركتك مجددًا مع ذكر نوع الشركات التي تشتري منك.");
     const { summary } = await api(`/tickets/${ticket.ticket_id}/matches?limit=1`);
+    counts = Object.fromEntries(summary.country.map((r) => [r.name, r.total]));
     document.querySelector("#content").innerHTML = `
       <div class="page-head"><h1>شركات قد تشتري منك</h1></div>
       <div class="grid" style="margin-bottom:36px">
@@ -58,9 +70,11 @@
         <section class="card"><h3>حسب الدولة</h3>${bars(summary.country, COUNTRIES)}</section>
         <section class="card"><h3>حسب القطاع</h3>${bars(summary.industry.slice(0, 6))}</section>
       </div>
+      <label style="display:block;max-width:260px;margin-bottom:20px">الدولة<select id="country">${countryOptions(counts)}</select></label>
       <div id="list"></div>
       <button class="button quiet" id="more" hidden>عرض المزيد</button>`;
     document.querySelector("#more").onclick = more;
+    document.querySelector("#country").onchange = (event) => choose(event.target.value);
     more();
   })();
 </script>

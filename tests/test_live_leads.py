@@ -318,3 +318,19 @@ def test_after_a_lost_database_connection_the_page_reads_its_leads_again(conn, w
         assert socket.receive_json() == {"type": "sync"}
         match()
         assert socket.receive_json()["type"] == "ticket", "and it listens again"
+
+
+def test_the_matches_of_one_country(conn, web):
+    _, _, me = client(web, conn)
+    conn.execute("UPDATE core.companies SET country = 'KW' WHERE company_id <= 3")
+    ticket = web.post("/tickets", json={}, headers=me).json()["ticket_id"]
+    match()
+
+    def ask(query=""):
+        return web.get(f"/tickets/{ticket}/matches{query}", headers=me)
+    assert len(ask().json()["matches"]) == 20
+    kuwait = ask("?country=KW").json()
+    assert [x["country"] for x in kuwait["matches"]] == ["KW"] * 3
+    assert {x["name"]: x["total"] for x in kuwait["summary"]["country"]} == {"EG": 17, "KW": 3}, "the counts stay whole, for the menu"
+    assert len(ask("?country=EG&limit=10&offset=10").json()["matches"]) == 7
+    assert ask("?country=AE").json()["matches"] == [] and ask("?country=XX").status_code == 422

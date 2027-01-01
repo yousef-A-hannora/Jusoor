@@ -250,9 +250,10 @@ def download_leads(ticket_id: UUID, user_id=Depends(current_user), conn=Depends(
 
 @route.get("/tickets/{ticket_id}/matches")
 def show_matches(ticket_id: UUID, limit: int = Query(default=50, ge=1, le=200), offset: int = Query(default=0, ge=0),
+                 country: Literal["EG", "SA", "AE", "KW"] | None = None,
                  user_id=Depends(current_user), conn=Depends(database)):
     return {"summary": tickets.match_summary(conn, ticket_id, user_id),
-            "matches": tickets.matches(conn, ticket_id, user_id, limit, offset)}
+            "matches": tickets.matches(conn, ticket_id, user_id, limit, offset, country)}
 
 
 @route.post("/tickets/{ticket_id}/cancel")

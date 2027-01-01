@@ -49,7 +49,7 @@
       ? `<span class="badge on">التوافق والإثبات: ${safe(c.need_score)}/70 · ${safe(BANDS[c.band] || c.band)}</span><span class="badge">إشارات التوقيت (+30) قيد الرصد</span>`
       : `<span class="badge on">${safe(c.need_score)}/100 · ${safe(BANDS[c.band] || c.band)}</span>`;
     const reasons = (why.reasons || []).slice(0, 3).map((r) => `<li dir="auto">${safe(r.text)} ${link(r.source_url, "المصدر")}</li>`).join("");
-    return `<article class="company">
+    return `<article class="company" data-country="${safe(c.country)}" ${country && c.country !== country ? "hidden" : ""}>
       <div><h3 dir="auto">${safe(c.company_name)}</h3>
         <div class="badges">${scoreBadge}
           <span class="badge">${safe(industryName(c.industry))}</span>
@@ -136,14 +136,22 @@
   const RUNNING = ["queued", "profiling", "matching", "scoring"];
   const seen = new Set();
   let plan = null;
+  let country = "";       // only what is on the page; "more" still brings every country
+  const counts = {};
   let asked = 0;          // batches there were when "more" was pressed; 0: not pressed
   let retry = 1000;
 
   // In the order they arrive, so nothing moves while the client reads. After a reload: best first in every 20.
   function add(leads) {
     const fresh = leads.filter((c) => !seen.has(c.lead_id));
-    fresh.forEach((c) => seen.add(c.lead_id));
+    fresh.forEach((c) => { seen.add(c.lead_id); counts[c.country] = (counts[c.country] || 0) + 1; });
     if (fresh.length) document.querySelector("#list").insertAdjacentHTML("beforeend", fresh.map(candidate).join(""));
+    if (fresh.length) document.querySelector("#country").innerHTML = countryOptions(counts, country);
+  }
+
+  function choose(code) {
+    country = code;
+    document.querySelectorAll("#list article").forEach((a) => { a.hidden = Boolean(country) && a.dataset.country !== country; });
   }
 
   async function loadAll() {
@@ -182,6 +190,7 @@
     document.querySelector("#quota").textContent = !plan ? "" : none
       ? "استهلكت كل العملاء المتاحين في باقتك." : `متبقٍ لك ${plan.leads_remaining} من ${plan.lead_limit} عميل.`;
     document.querySelectorAll("#csv, #all").forEach((b) => { b.hidden = !seen.size; });
+    document.querySelector("#filter").hidden = !seen.size;
   }
 
   async function more() {
@@ -233,10 +242,12 @@
       <div class="page-head"><h1>المرشحون النهائيون</h1> <div class="actions" style="margin:0"><button class="button quiet small" id="csv" hidden>تنزيل CSV</button> <button class="button small" id="all" title="الشركات التي حصلت على 30 نقطة على الأقل" hidden>إرسال الأفضل إلى Odoo</button></div></div>
       <div id="cand-notice" class="notice" role="status" style="margin-bottom:16px" hidden></div>
       <p class="lead">الشركات الأنسب لك، مع سبب اختيار كل واحدة. لا نعرض عليك الشركة نفسها مرتين.</p>
+      <label id="filter" style="display:block;max-width:260px;margin-top:20px" hidden>الدولة<select id="country"></select></label>
       <div id="list" style="margin-top:30px"></div>
       <p id="progress" role="status" style="margin:22px 0" hidden></p>
       <div class="actions" style="align-items:center"><button class="button" id="more" disabled>احصل على 20 عميلًا جديدًا</button> <span id="quota"></span></div>`;
     document.querySelector("#more").onclick = more;
+    document.querySelector("#country").onchange = (event) => choose(event.target.value);
     document.querySelector("#csv").onclick = (event) => download(event.target);
     document.querySelector("#all").onclick = (event) => sendToOdoo(event.target, null);
     showState();

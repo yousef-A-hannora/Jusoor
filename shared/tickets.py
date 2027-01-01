@@ -180,14 +180,15 @@ def latest(conn, user_id):
     return row and get(conn, row["ticket_id"], user_id)
 
 
-def matches(conn, ticket_id, user_id, limit=100, offset=0):
-    """The identifier's companies in its own order, before any scoring."""
+def matches(conn, ticket_id, user_id, limit=100, offset=0, country=None):
+    """The identifier's companies in its own order, before any scoring; country: only those, for example EG."""
     return conn.execute(
         """SELECT l.rank, l.fit_score, c.company_name, c.country, c.city, c.industry, c.description, c.phone, c.email,
                   c.website
            FROM app.ticket_leads l JOIN app.tickets t USING (ticket_id) JOIN core.companies c USING (company_id)
-           WHERE l.ticket_id = %s AND t.user_id = %s """ + REAL_LEAD + OPT_OUT_FILTER + """ ORDER BY l.rank LIMIT %s OFFSET %s""",
-        (ticket_id, user_id, limit, offset)).fetchall()
+           WHERE l.ticket_id = %s AND t.user_id = %s AND (%s::text IS NULL OR c.country = %s)
+             """ + REAL_LEAD + OPT_OUT_FILTER + """ ORDER BY l.rank LIMIT %s OFFSET %s""",
+        (ticket_id, user_id, country, country, limit, offset)).fetchall()
 
 
 def match_summary(conn, ticket_id, user_id):

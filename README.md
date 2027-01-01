@@ -515,7 +515,7 @@ leads, best first, with the reasons).
 | `GET /tickets/{id}` | status, questions, profile, number of leads scored |
 | `POST /tickets/{id}/answers` | answers to the profiler's questions |
 | `GET /tickets/latest` | the newest ticket of this client |
-| `GET /tickets/{id}/matches` | the identifier's companies before scoring, with counts per country and industry |
+| `GET /tickets/{id}/matches` | the identifier's companies before scoring, with counts per country and industry (`country`, `limit`, `offset`) |
 | `GET /tickets/{id}/leads` | scored leads, best first (`limit`, `offset`) |
 | `POST /tickets/{id}/cancel` | stop a ticket |
 | `POST /leads/{id}/feedback` | contacted, replied, meeting, quote, deal, not_interested |

@@ -209,6 +209,14 @@ function badges(items) {
   return `<div class="badges">${items.map((x) => `<span class="badge" dir="auto">${safe(x)}</span>`).join("")}</div>`;
 }
 
+// قائمة اختيار الدولة. counts: { EG: 12, KW: 3 }
+function countryOptions(counts, chosen = "") {
+  const all = Object.values(counts).reduce((sum, n) => sum + n, 0);
+  const option = (code, name, n) => `<option value="${safe(code)}" ${code === chosen ? "selected" : ""}>${safe(name)} (${n})</option>`;
+  return option("", "كل الدول", all) + Object.entries(counts).sort((a, b) => b[1] - a[1])
+    .map(([code, n]) => option(code, COUNTRIES[code] || code, n)).join("");
+}
+
 function showEmpty(title, text) {
   document.querySelector("#content").innerHTML =
     `<div class="card empty"><h2>${title}</h2><p>${text}</p><a class="button" href="chat.html">فتح المحادثة</a></div>`;
