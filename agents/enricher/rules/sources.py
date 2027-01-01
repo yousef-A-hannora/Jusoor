@@ -4,41 +4,151 @@ import re
 from collections.abc import Iterable
 
 from agents.enricher.rules.identity import clean_company_name
-from agents.enricher.rules.normalize import PHONE_RULES, normalize_domain, normalize_phone
+from agents.enricher.rules.normalize import (
+    PHONE_RULES,
+    normalize_domain,
+    normalize_phone,
+)
 
 SKIP_OFFICIAL_HOSTS = {
-    "google.com", "youtube.com", "wikipedia.org", "amazon.com", "amazon.ae", "amazon.sa",
-    "amazon.eg", "noon.com", "apple.com", "microsoft.com", "bing.com", "duckduckgo.com",
-    "yahoo.com", "reddit.com", "quora.com", "pinterest.com", "tiktok.com", "x.com",
-    "twitter.com", "facebook.com", "instagram.com", "linkedin.com", "github.com",
-    "medium.com", "wordpress.com", "blogspot.com", "tripadvisor.com", "booking.com",
-    "glassdoor.com", "indeed.com", "bayt.com", "wuzzuf.net", "olx.com.eg", "dubizzle.com",
-    "opensooq.com", "mapquest.com", "waze.com", "yelp.com", "trustpilot.com",
+    "google.com",
+    "youtube.com",
+    "wikipedia.org",
+    "amazon.com",
+    "amazon.ae",
+    "amazon.sa",
+    "amazon.eg",
+    "noon.com",
+    "apple.com",
+    "microsoft.com",
+    "bing.com",
+    "duckduckgo.com",
+    "yahoo.com",
+    "reddit.com",
+    "quora.com",
+    "pinterest.com",
+    "tiktok.com",
+    "x.com",
+    "twitter.com",
+    "facebook.com",
+    "instagram.com",
+    "linkedin.com",
+    "github.com",
+    "medium.com",
+    "wordpress.com",
+    "blogspot.com",
+    "tripadvisor.com",
+    "booking.com",
+    "glassdoor.com",
+    "indeed.com",
+    "bayt.com",
+    "wuzzuf.net",
+    "olx.com.eg",
+    "dubizzle.com",
+    "opensooq.com",
+    "mapquest.com",
+    "waze.com",
+    "yelp.com",
+    "trustpilot.com",
 }
 
 
 DIRECTORY_HOSTS = {
-    "uaebusinessgate.ae", "dictionary.cambridge.org", "saudistudios.com", "kandal.sa",
-    "tripadvisor.com", "tripadvisor.com.eg", "tripadvisor.com.au", "foursquare.com",
-    "haraj.com.sa", "dubaipicks.top",
-    "yalqa.com", "washokujob.com", "arablocal.com", "mapcarta.com", "findhealthclinics.org",
-    "therapr.com", "citysearch.ae", "directmap.info", "wiktionary.org",
-    "yello.ae", "yello.sa", "yello.eg", "yello.kw", "yellowpages.com.eg", "yellowpages.ae",
-    "yellowpages.com.sa", "yellowpages.com", "zavis.ai", "kompass.com", "europages.co.uk",
-    "europages.com", "dnb.com", "zoominfo.com", "rocketreach.co", "crunchbase.com",
-    "bloomberg.com", "owler.com", "clutch.co", "goodfirms.co", "2gis.ae", "2gis.com",
-    "hotfrog.com", "hotfrog.ae", "manta.com", "exporthub.com", "arabianlocal.com",
-    "connect2middleeast.com", "egypt-business.com", "daleeli.com", "saudidir.com",
-    "magicpin.com", "opencorpdata.com", "opendatalei.com", "restaurantguru.com",
-    "britannica.com", "findinegypt.com", "reviewsaudi.com", "luxoregypthotels.com",
-    "talabat.com", "factorya.net", "infobel.com", "mideastarchives.biz", "zhihu.com",
-    "poki.com", "crazygames.com", "stackoverflow.com", "prixo.ai", "maps.yango.com",
-    "masjid4all.com", "yandex.com", "daleli.sa", "lei-lookup.com", "cybo.com",
-    "tripadvisor.in", "daleeeel.com", "kuwaitlocal.com", "enfsolar.com",
-    "wanderlog.com", "dlilae.com", "drgalen.org", "arabsouqna.com", "arabay.online",
-    "carwashesnearme.ae", "top-rated.online", "findglocal.com", "haiuae.com",
-    "dubaicompanieslist.com", "fresha.com", "g.page", "kuwait.tl", "atliqsa.com",
-    "emiratesbz.com", "wheree.com", "jooble.org", "pricena.com",
+    "uaebusinessgate.ae",
+    "dictionary.cambridge.org",
+    "saudistudios.com",
+    "kandal.sa",
+    "tripadvisor.com",
+    "tripadvisor.com.eg",
+    "tripadvisor.com.au",
+    "foursquare.com",
+    "haraj.com.sa",
+    "dubaipicks.top",
+    "yalqa.com",
+    "washokujob.com",
+    "arablocal.com",
+    "mapcarta.com",
+    "findhealthclinics.org",
+    "therapr.com",
+    "citysearch.ae",
+    "directmap.info",
+    "wiktionary.org",
+    "yello.ae",
+    "yello.sa",
+    "yello.eg",
+    "yello.kw",
+    "yellowpages.com.eg",
+    "yellowpages.ae",
+    "yellowpages.com.sa",
+    "yellowpages.com",
+    "zavis.ai",
+    "kompass.com",
+    "europages.co.uk",
+    "europages.com",
+    "dnb.com",
+    "zoominfo.com",
+    "rocketreach.co",
+    "crunchbase.com",
+    "bloomberg.com",
+    "owler.com",
+    "clutch.co",
+    "goodfirms.co",
+    "2gis.ae",
+    "2gis.com",
+    "hotfrog.com",
+    "hotfrog.ae",
+    "manta.com",
+    "exporthub.com",
+    "arabianlocal.com",
+    "connect2middleeast.com",
+    "egypt-business.com",
+    "daleeli.com",
+    "saudidir.com",
+    "magicpin.com",
+    "opencorpdata.com",
+    "opendatalei.com",
+    "restaurantguru.com",
+    "britannica.com",
+    "findinegypt.com",
+    "reviewsaudi.com",
+    "luxoregypthotels.com",
+    "talabat.com",
+    "factorya.net",
+    "infobel.com",
+    "mideastarchives.biz",
+    "zhihu.com",
+    "poki.com",
+    "crazygames.com",
+    "stackoverflow.com",
+    "prixo.ai",
+    "maps.yango.com",
+    "masjid4all.com",
+    "yandex.com",
+    "daleli.sa",
+    "lei-lookup.com",
+    "cybo.com",
+    "tripadvisor.in",
+    "daleeeel.com",
+    "kuwaitlocal.com",
+    "enfsolar.com",
+    "wanderlog.com",
+    "dlilae.com",
+    "drgalen.org",
+    "arabsouqna.com",
+    "arabay.online",
+    "carwashesnearme.ae",
+    "top-rated.online",
+    "findglocal.com",
+    "haiuae.com",
+    "dubaicompanieslist.com",
+    "fresha.com",
+    "g.page",
+    "kuwait.tl",
+    "atliqsa.com",
+    "emiratesbz.com",
+    "wheree.com",
+    "jooble.org",
+    "pricena.com",
 }
 DIRECTORY_PATH_RE = re.compile(
     r"/(directory|listings?|companies|business-directory|yellowpages|hospitals|lei|maps/org|record|advertisements)/",
@@ -79,11 +189,16 @@ def extract_bilingual_alias(company_name: str, titles: Iterable[str]) -> str | N
         return None
     for text in titles:
         # Pattern: "<Latin 2-4 words> <Arabic>" or "<Arabic> <Latin 2-4 words>"
-        m = re.search(r"([A-Za-z][A-Za-z0-9&.'\-]{1,}(?:\s+[A-Za-z][A-Za-z0-9&.'\-]{0,}){1,3})\s+[\u0600-\u06FF]", text)
+        m = re.search(
+            r"([A-Za-z][A-Za-z0-9&.'\-]{1,}(?:\s+[A-Za-z][A-Za-z0-9&.'\-]{0,}){1,3})\s+[\u0600-\u06FF]", text
+        )
         if m:
             alias = m.group(1).strip(" -|.,")
             low = alias.lower()
-            if len(alias) >= 4 and not any(b in low for b in ("facebook", "restaurant", "menu", "review", "photos", "see ", "offers", "located")):
+            if len(alias) >= 4 and not any(
+                b in low
+                for b in ("facebook", "restaurant", "menu", "review", "photos", "see ", "offers", "located")
+            ):
                 return alias
     return None
 
@@ -108,9 +223,9 @@ def source_group(url: str) -> str:
     host = normalize_domain(url)
     if not host:
         return ""
-    parts = host.split(".")
-    depth = 3 if len(parts[-1]) == 2 and parts[-2] in {"com", "org", "net", "co", "edu", "gov"} else 2
-    return ".".join(parts[-depth:])
+    from agents.enricher.rules.urls import registered
+
+    return registered(host)
 
 
 def brand_domain(host: str, company_name: str, alias: str | None = None) -> bool:
@@ -118,9 +233,16 @@ def brand_domain(host: str, company_name: str, alias: str | None = None) -> bool
     for name in (company_name, alias):
         if name:
             compact = re.sub(r"[^a-z0-9]", "", clean_company_name(name))
-            if len(brand) >= 4 and len(compact) >= 4 and (
-                compact == brand or compact.startswith(brand) and len(brand) >= 0.6 * len(compact)
-                or brand.startswith(compact) and brand[len(compact):] in {"eg", "ae", "kw", "sa", "uae", "ksa"}
+            if (
+                len(brand) >= 4
+                and len(compact) >= 4
+                and (
+                    compact == brand
+                    or compact.startswith(brand)
+                    and len(brand) >= 0.6 * len(compact)
+                    or brand.startswith(compact)
+                    and brand[len(compact) :] in {"eg", "ae", "kw", "sa", "uae", "ksa"}
+                )
             ):
                 return True
     return False

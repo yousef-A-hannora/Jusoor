@@ -226,3 +226,8 @@ workflow/output/
 
 # client profiles saved by the API (company data)
 /output/
+
+/artifacts/enricher_benchmark*/
+/artifacts/website_diagnostics/
+/artifacts/website_ownership/
+/artifacts/recovery_audit/

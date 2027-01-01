@@ -7,15 +7,33 @@ from typing import Any
 from agents.enricher.rules.normalize import normalize_domain, normalize_phone
 
 NOISE_RE = re.compile(r"\b(ho|head office|hq|branch|co|company|ltd|llc|inc|corp|est|group|trading)\b", re.I)
+HEAD_OFFICE_NAME_RE = re.compile(
+    r"^\s*(?:head office|registered office|headquarters)\s*:?\s*\n"
+    r"\s*([^\n]{3,140}?\b(?:l\.?\s*l\.?\s*c\.?|w\.?\s*l\.?\s*l\.?|ltd\.?|limited)\)?)"
+    r"(?=\s|[,;]|$)",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def head_office_legal_name(text: str) -> str | None:
+    match = HEAD_OFFICE_NAME_RE.search(text)
+    return match.group(1) if match else None
+
+
 ARABIC_NORM_MAP = str.maketrans("أإآةى", "اااهي")
 ARABIC_PREFIX_RE = re.compile(r"^(?:لل|ال|وال|بال|كال)")
 
 
 CITY_ALIASES = (
-    ("دبي", "dubai"), ("أبو ظبي", "أبوظبي", "abu dhabi", "abudhabi"),
-    ("مدينة الكويت", "kuwait city"), ("الغردقة", "hurghada"),
-    ("تبوك", "tabuk"), ("القاهرة", "cairo"), ("الأقصر", "luxor"),
-    ("الرياض", "riyadh"), ("جدة", "jeddah"),
+    ("دبي", "dubai"),
+    ("أبو ظبي", "أبوظبي", "abu dhabi", "abudhabi"),
+    ("مدينة الكويت", "kuwait city"),
+    ("الغردقة", "hurghada"),
+    ("تبوك", "tabuk"),
+    ("القاهرة", "cairo"),
+    ("الأقصر", "luxor"),
+    ("الرياض", "riyadh"),
+    ("جدة", "jeddah"),
 )
 
 
@@ -55,7 +73,9 @@ def is_hit_relevant(company_name: str, title: str, snippet: str = "") -> bool:
     if len(name_toks) == 1:
         return len(overlap) == 1
     if len(name_toks) == 2:
-        return len(overlap) >= 2 or (len(overlap) == 1 and score_name_similarity(query_name, clean_title) >= 45.0)
+        return len(overlap) >= 2 or (
+            len(overlap) == 1 and score_name_similarity(query_name, clean_title) >= 45.0
+        )
     return len(overlap) >= 2 and (len(overlap) / len(name_toks)) >= 0.5
 
 
@@ -106,7 +126,11 @@ def verify_identity(
     name_score = score_name_similarity(known_name, cand_name) if (known_name and cand_name) else 0.0
     if name_score >= 75.0:
         evidence.append(f"structured name matches ({name_score:.0f}%)")
-    elif known_name and clean_company_name(known_name) and clean_company_name(known_name) in clean_company_name(candidate_text[:1200]):
+    elif (
+        known_name
+        and clean_company_name(known_name)
+        and clean_company_name(known_name) in clean_company_name(candidate_text[:1200])
+    ):
         evidence.append("company name appears on page")
 
     has_identifier = bool(evidence)  # domain or name
@@ -122,8 +146,11 @@ def verify_identity(
     known_phone = normalize_phone(known.get("phone"), country=known.get("country"))
     cand_phone = normalize_phone(candidate_structured.get("phone"), country=known.get("country"))
     if known_phone:
-        digits = known_phone.lstrip("+")
-        if (cand_phone and cand_phone == known_phone) or digits[-8:] in re.sub(r"\D", "", candidate_text):
+        from agents.enricher.rules.normalize import phone_candidates
+
+        if (cand_phone and cand_phone == known_phone) or known_phone in phone_candidates(
+            candidate_text, known.get("country")
+        ):
             evidence.append("phone matches")
             has_identifier = True
 

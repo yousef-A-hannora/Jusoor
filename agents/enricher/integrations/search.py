@@ -4,12 +4,15 @@ import hashlib
 import json
 import sqlite3
 import time
-from threading import Lock
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from threading import Lock
 from typing import Protocol
 
 import requests
+
+from agents.enricher.rules.urls import resolve
+
 
 @dataclass
 class SearchHit:
@@ -17,6 +20,7 @@ class SearchHit:
     title: str
     snippet: str
     engine: str = ""
+    provenance: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -26,6 +30,8 @@ class SearchResponse:
     cached: bool = False
     unavailable: bool = False
     error: str | None = None
+    unresolved: list[dict] = field(default_factory=list)
+    engine_errors: list = field(default_factory=list)
 
 
 class QueryCache(Protocol):
@@ -85,7 +91,7 @@ class SearxngSearchTool:
 
     @staticmethod
     def _cache_key(query: str, language: str | None, page: int) -> str:
-        raw = f"{query.strip().lower()}|{language or ''}|{page}"
+        raw = f"startpage-yahoo-bing|{query.strip().lower()}|{language or ''}|{page}"
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
     def search(self, query: str, *, language: str | None = None, page: int = 1) -> SearchResponse:
@@ -102,13 +108,17 @@ class SearxngSearchTool:
                 return SearchResponse(query=query, hits=hits, cached=True)
 
         if self._consecutive_failures >= 3:
-            return SearchResponse(query=query, unavailable=True, error="searxng circuit open")
+            if time.monotonic() - self._last_call < 60:
+                return SearchResponse(query=query, unavailable=True, error="searxng circuit open")
+            self._consecutive_failures = 0
 
         elapsed = time.monotonic() - self._last_call
         if elapsed < self.pause_seconds:
             time.sleep(self.pause_seconds - elapsed)
 
-        params: dict[str, str | int] = {"q": query, "format": "json", "pageno": page}
+        params: dict[str, str | int] = {
+            "q": query, "format": "json", "pageno": page, "engines": "startpage,yahoo,bing"
+        }
         if language:
             params["language"] = language
 
@@ -118,24 +128,46 @@ class SearxngSearchTool:
             resp = self.http.get(f"{self.base_url}/search", params=params, timeout=self.timeout)
             resp.raise_for_status()
             payload = resp.json()
+            if not isinstance(payload, dict) or not isinstance(payload.get("results"), list):
+                raise ValueError("invalid SearXNG response")
         except Exception as exc:
             self._consecutive_failures += 1
             return SearchResponse(query=query, unavailable=True, error=f"{type(exc).__name__}: {exc}")
 
         self._consecutive_failures = 0
         raw_results = payload.get("results") or []
-        hits = [
-            SearchHit(
-                url=str(item.get("url") or "").strip(),
-                title=str(item.get("title") or "").strip(),
-                snippet=str(item.get("content") or "").strip(),
-                engine=str(item.get("engine") or "").strip(),
+        errors = payload.get("unresponsive_engines") or []
+        hits, unresolved, seen = [], [], set()
+        for item in raw_results:
+            if not isinstance(item, dict):
+                continue
+            engine = str(item.get("engine") or "")
+            info = resolve(item.get("url"), provider=engine)
+            if not info.canonical_url:
+                unresolved.append(asdict(info))
+                continue
+            if info.canonical_url not in seen:
+                seen.add(info.canonical_url)
+                hits.append(
+                    SearchHit(
+                        info.canonical_url,
+                        str(item.get("title") or "").strip(),
+                        str(item.get("content") or "").strip(),
+                        engine,
+                        asdict(info),
+                    )
+                )
+        if not hits and errors:
+            return SearchResponse(
+                query,
+                unavailable=True,
+                error="upstream_unavailable",
+                engine_errors=errors,
+                unresolved=unresolved,
             )
-            for item in raw_results
-            if item.get("url")
-        ]
+        if self.cache is not None and not errors and not unresolved:
+            self.cache.set(key, query, [asdict(h) for h in hits])
 
-        if self.cache is not None:
-            self.cache.set(key, query, [h.__dict__ for h in hits])
-
-        return SearchResponse(query=query, hits=hits, cached=False)
+        return SearchResponse(
+            query=query, hits=hits, cached=False, unresolved=unresolved, engine_errors=errors
+        )

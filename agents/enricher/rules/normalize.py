@@ -19,20 +19,79 @@ PHONE_RULES: dict[str, tuple[str, set[int]]] = {
 }
 
 GENERIC_MAILBOXES: set[str] = {
-    "info", "sales", "contact", "contactus", "hello", "support", "admin", "office",
-    "enquiries", "enquiry", "inquiry", "inquiries", "marketing", "cs", "customerservice",
-    "customercare", "care", "service", "services", "hr", "careers", "jobs", "mail", "team",
-    "export", "accounts", "booking", "bookings", "reservations", "orders", "order", "help",
-    "general", "business", "media", "pr", "partners", "partnerships", "procurement",
-    "purchasing", "info.eg", "info.sa", "info.ae", "info.kw", "management", "operations",
-    "trade", "factory", "tender", "tenders", "quotation", "quotes", "rfq", "feedback",
+    "info",
+    "sales",
+    "contact",
+    "contactus",
+    "hello",
+    "support",
+    "admin",
+    "office",
+    "enquiries",
+    "enquiry",
+    "inquiry",
+    "inquiries",
+    "marketing",
+    "cs",
+    "customerservice",
+    "customercare",
+    "care",
+    "service",
+    "services",
+    "hr",
+    "careers",
+    "jobs",
+    "mail",
+    "team",
+    "export",
+    "accounts",
+    "booking",
+    "bookings",
+    "reservations",
+    "orders",
+    "order",
+    "help",
+    "general",
+    "business",
+    "media",
+    "pr",
+    "partners",
+    "partnerships",
+    "procurement",
+    "purchasing",
+    "info.eg",
+    "info.sa",
+    "info.ae",
+    "info.kw",
+    "management",
+    "operations",
+    "trade",
+    "factory",
+    "tender",
+    "tenders",
+    "quotation",
+    "quotes",
+    "rfq",
+    "feedback",
     "webmaster",
 }
 
 FREE_EMAIL_DOMAINS: set[str] = {
-    "gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "live.com", "icloud.com",
-    "aol.com", "proton.me", "protonmail.com", "mail.com", "yandex.com", "gmx.com",
-    "msn.com", "me.com", "zoho.com",
+    "gmail.com",
+    "yahoo.com",
+    "hotmail.com",
+    "outlook.com",
+    "live.com",
+    "icloud.com",
+    "aol.com",
+    "proton.me",
+    "protonmail.com",
+    "mail.com",
+    "yandex.com",
+    "gmx.com",
+    "msn.com",
+    "me.com",
+    "zoho.com",
 }
 
 BOILERPLATE_DESC = re.compile(
@@ -108,7 +167,7 @@ def normalize_phone(phone: str | None, country: str | None = None) -> str | None
     if cc in {"AE", "EG", "SA", "JO"}:
         code, lengths = PHONE_RULES[cc]
         if digits.startswith(code + "0") and len(digits) - len(code) - 1 in lengths:
-            return "+" + code + digits[len(code) + 1:]
+            return "+" + code + digits[len(code) + 1 :]
 
     # Check if already starts with a known country code
     for code, lengths in PHONE_RULES.values():
@@ -134,6 +193,19 @@ def normalize_email(email: str | None, *, require_generic: bool = True) -> str |
     if not re.match(r"^[^@\s]+@[a-z0-9.-]+\.[a-z]{2,}$", cleaned):
         return None
     local, domain = cleaned.split("@", 1)
+    if (
+        ".." in cleaned
+        or local.startswith(".")
+        or local.endswith(".")
+        or len(local) > 64
+        or len(cleaned) > 254
+        or not re.fullmatch(r"[a-z0-9._%+-]+", local)
+        or any(
+            not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in domain.split(".")
+        )
+        or domain in {"example.com", "example.org", "example.net", "yourdomain.com", "domain.com"}
+    ):
+        return None
     if domain in FREE_EMAIL_DOMAINS:
         return None
     if require_generic and local not in GENERIC_MAILBOXES:
@@ -155,7 +227,8 @@ def normalize_description(desc: str | None, company_name: str | None = None) -> 
         r"write a review|ask questions the .+? community|phone number,? email,? address|"
         r"\b(?:business|company) listed (?:in|on)\b|\bprofiled (?:on|in) .{0,60}directory\b|"
         r"مدرج(?:ة)? في دليل",
-        text, re.I,
+        text,
+        re.I,
     ):
         return None
     if EMAIL_IN_TEXT.search(text):
@@ -163,7 +236,9 @@ def normalize_description(desc: str | None, company_name: str | None = None) -> 
     return text[:2000]
 
 
-def normalize_field(field: str, value: str | None, *, country: str | None = None, company_name: str | None = None) -> str | None:
+def normalize_field(
+    field: str, value: str | None, *, country: str | None = None, company_name: str | None = None
+) -> str | None:
     if value is None:
         return None
     if field == "website":
@@ -195,8 +270,17 @@ def compute_data_level(rec: dict) -> DataLevel:
 URL_IN_TEXT_RE = re.compile(r"https?://[^\s<>\"')]+", re.I)
 PHONE_CANDIDATE_RE = re.compile(r"(?:\+|00)?[0-9٠-٩][0-9٠-٩\s\-().]{6,18}[0-9٠-٩]")
 SOCIAL_SKIP_DOMAINS = (
-    "facebook.com", "fb.com", "fb.me", "instagram.com", "linkedin.com",
-    "twitter.com", "x.com", "youtube.com", "tiktok.com", "wa.me", "whatsapp.com",
+    "facebook.com",
+    "fb.com",
+    "fb.me",
+    "instagram.com",
+    "linkedin.com",
+    "twitter.com",
+    "x.com",
+    "youtube.com",
+    "tiktok.com",
+    "wa.me",
+    "whatsapp.com",
 )
 
 
@@ -221,6 +305,7 @@ def phone_candidates(text: str, country: str | None = None):
             continue
         if cleaned:
             yield cleaned
+
 
 def extract_contacts_from_text(text: str, *, country: str | None = None) -> dict[str, str]:
     """Deterministic regex pre-extractor for phone, email, and non-social website (saves LLM tokens)."""

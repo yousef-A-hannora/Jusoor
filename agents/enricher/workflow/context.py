@@ -1,19 +1,30 @@
 """Per-job observations. A search hint can guide discovery without becoming a fact."""
-from dataclasses import dataclass, field
-from urllib.parse import urlsplit
+
+from dataclasses import asdict, dataclass, field
 
 from agents.enricher.integrations.social import SocialCandidate
 from agents.enricher.rules.evidence import merge_evidence
 from agents.enricher.rules.normalize import (
-    FREE_EMAIL_DOMAINS, extract_contacts_from_text, normalize_domain, normalize_field, phone_candidates,
+    FREE_EMAIL_DOMAINS,
+    extract_contacts_from_text,
+    normalize_domain,
+    normalize_field,
+    phone_candidates,
 )
 from agents.enricher.rules.sources import (
+    brand_domain,
     is_official_candidate,
     phone_contradicts_country,
-    brand_domain,
     source_group,
 )
-from shared.schemas.enrichment_schemas import ENRICHABLE_FIELDS, EnrichmentJob, FieldConflict, FieldEvidence
+from agents.enricher.rules.urls import registered, resolve
+from agents.enricher.rules.verification import claim
+from shared.schemas.enrichment_schemas import (
+    ENRICHABLE_FIELDS,
+    EnrichmentJob,
+    FieldConflict,
+    FieldEvidence,
+)
 
 
 @dataclass
@@ -43,6 +54,17 @@ class CompanyContext:
     extracted_through: int = 0
     social_site: str | None = None
     search_down: bool = False
+    claims: list[dict] = field(default_factory=list)
+    urls: list[dict] = field(default_factory=list)
+    rejected: set[str] = field(default_factory=set)
+    max_domains: int = 0
+    generated: int = 0
+    cache_hit: bool = False
+    last_timings: dict = field(default_factory=dict)
+    strong_social: bool = False
+    exploratory_limit: int = 0
+    exploratory_attempts: int = 0
+    exploratory_scores: dict[str, tuple[float, int]] = field(default_factory=dict)
 
     def __post_init__(self):
         self.original = dict(self.job.known, company_name=self.job.company_name, country=self.job.country)
@@ -58,7 +80,8 @@ class CompanyContext:
             return
         if "://" not in url:
             url = "https://" + url
-        if urlsplit(url).scheme in {"http", "https"} and url not in self.sites:
+        url = resolve(url).canonical_url
+        if url and url not in self.sites and source_group(url) not in self.rejected:
             self.sites.append(url)
 
     def remaining(self):
@@ -78,7 +101,7 @@ class CompanyContext:
         email = self.hint("email")
         domain = normalize_domain(email.split("@")[-1]) if email and "@" in email else None
         if domain and domain not in FREE_EMAIL_DOMAINS and is_official_candidate(domain):
-            return domain
+            return registered(domain)
         return None
 
     def ownership_hint(self, url: str) -> str | None:
@@ -90,7 +113,8 @@ class CompanyContext:
         if host == self.social_site:
             return "social link"
         if host == self.mail_domain() and (
-            self.original.get("email") or any(
+            self.original.get("email")
+            or any(
                 e.value == self.hint("email") and source_group(e.source_url) != source_group(url)
                 for e in self.observations.get("email", [])
             )
@@ -109,7 +133,8 @@ class CompanyContext:
             if group:
                 hosts = votes.setdefault(ev.value, {})
                 if group not in hosts or (rank[ev.method], ev.confidence) > (
-                    rank[hosts[group].method], hosts[group].confidence
+                    rank[hosts[group].method],
+                    hosts[group].confidence,
                 ):
                     hosts[group] = ev
         choices = []
@@ -124,8 +149,13 @@ class CompanyContext:
             return
         winner = choices[0][1]
         for _, other in choices[1:]:
-            conflict = FieldConflict(field=key, existing_value=winner.value, candidate_value=other.value,
-                                     source_url=other.source_url, snippet=other.snippet)
+            conflict = FieldConflict(
+                field=key,
+                existing_value=winner.value,
+                candidate_value=other.value,
+                source_url=other.source_url,
+                snippet=other.snippet,
+            )
             if conflict not in self.conflicts:
                 self.conflicts.append(conflict)
         if len(choices) > 1 and choices[0][0] == choices[1][0]:
@@ -135,6 +165,11 @@ class CompanyContext:
 
     def observe(self, url, text, method, structured=None):
         """Extract immediately. A repeated URL or another page on the same host adds no vote."""
+        record = resolve(url)
+        if not record.canonical_url:
+            self.urls.append(asdict(record))
+            return
+        url = record.canonical_url
         if text and (method != "search_snippets" or sum(s[2] == method for s in self.sources) < 5):
             self.sources.append((url, text, method))
         raw = extract_contacts_from_text(text, country=self.job.country)
@@ -150,12 +185,20 @@ class CompanyContext:
             if k not in ENRICHABLE_FIELDS or k in ("website", "domain"):
                 continue
             val = normalize_field(k, value, country=self.job.country, company_name=self.job.company_name)
-            if not val or (k == "phone" and phone_contradicts_country(val, self.job.country)):
+            if not val:
                 continue
             secondary = k == "phone" and k in self.wanted and val != primary
             trusted = method != "search_snippets"
-            evidence = FieldEvidence(value=val, source_url=url, snippet=str(value)[:180],
-                                     method=method, confidence=0.72 if secondary or not trusted else 0.88)
+            evidence = FieldEvidence(
+                value=val,
+                source_url=url,
+                snippet=str(value)[:180],
+                method=method,
+                confidence=0.72 if secondary or not trusted else 0.88,
+            )
+            claim(self, k, evidence, str(value))
+            if k == "phone" and phone_contradicts_country(val, self.job.country):
+                continue
             observations = self.observations.setdefault(k, [])
             if evidence not in observations:
                 observations.append(evidence)
@@ -173,10 +216,21 @@ class CompanyContext:
         for k, ev in items.items():
             if k not in self.wanted:
                 continue
+            if not resolve(ev.source_url).canonical_url:
+                self.urls.append(asdict(resolve(ev.source_url)))
+                continue
+            claim(self, k, ev)
             existing = self.filled.get(k)
-            if existing and existing.value != ev.value:
-                self.conflicts.append(FieldConflict(field=k, existing_value=existing.value,
-                    candidate_value=ev.value, source_url=ev.source_url, snippet=ev.snippet))
+            if existing and existing.value != ev.value and k != "description":
+                self.conflicts.append(
+                    FieldConflict(
+                        field=k,
+                        existing_value=existing.value,
+                        candidate_value=ev.value,
+                        source_url=ev.source_url,
+                        snippet=ev.snippet,
+                    )
+                )
                 if existing.method == "search_snippets" and ev.method == "structured":
                     self.filled.pop(k)
             merge_evidence(self.filled, self.conflicts, self.original, {k: ev}, self.notes)

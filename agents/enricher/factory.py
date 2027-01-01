@@ -27,9 +27,12 @@ def build_pipeline(*, dry_run: bool = False) -> AdaptivePipeline:
         site_delay_seconds=cfg.site_delay_seconds,
         max_bytes=cfg.max_response_bytes,
         render_websites=cfg.use_scrapling_websites,
+        max_browser_visits=cfg.enricher_max_browser_visits,
     )
     api_key, base_url, model = cfg.llm_credentials()
     extractor = LLMFieldExtractor(api_key=api_key, base_url=base_url, model=model)
+    extractor.session.max_calls = cfg.enricher_max_calls
+    extractor.session.retries = cfg.enricher_retries
     extractor.session.cache_path = Path(cfg.output_dir) / "evidence.sqlite"
     extractor.session.cache_ttl = cfg.enricher_cache_ttl_seconds
     judge_fn = (
@@ -64,4 +67,9 @@ def build_pipeline(*, dry_run: bool = False) -> AdaptivePipeline:
         writer=writer,
         max_pages_per_site=cfg.max_pages_per_site,
         max_queries_per_lead=cfg.max_queries_per_lead,
+        max_domains=cfg.enricher_max_domains,
+        exploratory_limit=cfg.enricher_exploratory_visits,
+        max_seconds=cfg.enricher_max_seconds,
+        max_stale=cfg.enricher_max_stale,
+        min_site_score=cfg.enricher_min_site_score,
     )

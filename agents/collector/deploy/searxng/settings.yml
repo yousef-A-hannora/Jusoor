@@ -3,9 +3,9 @@
 # duckduckgo (CAPTCHA since 2026-12-19), qwant (access denied) and mojeek (proof-of-work CAPTCHA) are left out.
 use_default_settings:
   engines:
-    keep_only: [brave, bing, yahoo]
+    keep_only: [startpage, yahoo, bing]
 engines:
-  - name: brave
+  - name: startpage
     disabled: false
   - name: bing
     disabled: false

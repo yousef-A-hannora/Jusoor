@@ -20,6 +20,14 @@ class EnricherSettings(BaseSettings):
     jusoor_searxng_url: str = "http://127.0.0.1:8888"
     search_pause_seconds: float = 1.5
     max_queries_per_lead: int = 12
+    enricher_max_domains: int = 0
+    enricher_exploratory_visits: int = 0
+    enricher_max_seconds: int = 150
+    enricher_max_stale: int = 6
+    enricher_min_site_score: float = 0.0
+    enricher_max_calls: int = 4
+    enricher_retries: int = 1
+    enricher_max_browser_visits: int = 1
 
     # Fetching
     user_agent: str = "JusoorEnricher/1.0 (+https://github.com/yousef-A-hannora/Jusoor)"
@@ -27,8 +35,8 @@ class EnricherSettings(BaseSettings):
     site_delay_seconds: float = 2.0
     max_response_bytes: int = 1_500_000
     max_pages_per_site: int = 3
-    use_scrapling_websites: bool = True
-    use_stealthy_social: bool = False  # Opt-in Scrapling StealthyFetcher for social fallback
+    use_scrapling_websites: bool = False
+    use_stealthy_social: bool = False  # Legacy setting. Public HTTP only.
 
     # Social circuit breaker
     social_enabled: bool = True
@@ -62,7 +70,11 @@ class EnricherSettings(BaseSettings):
         gq_key = self.groq_api_key.get_secret_value().strip()
         if gq_key:
             base = self.enricher_base_url.strip() or "https://api.groq.com/openai/v1"
-            model = self.enricher_model if self.enricher_model != "openrouter/free" else "ENRICHER_MODEL=qwen/qwen3.8-27b"
+            model = (
+                self.enricher_model
+                if self.enricher_model != "openrouter/free"
+                else "ENRICHER_MODEL=qwen/qwen3.8-27b"
+            )
             return gq_key, base, model
         return "", None, self.enricher_model
 

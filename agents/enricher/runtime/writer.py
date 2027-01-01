@@ -51,7 +51,15 @@ class PostgresWriter:
         import psycopg
 
         filled = {k: v.value for k, v in result.filled.items()}
-        source_url = next((v.source_url for v in result.filled.values()), None)
+        policy = result.verification
+        if policy and policy.get("identity_status") != "verified":
+            return
+        if policy:
+            approved = set(policy["verified_contact_ids"])
+            for key in ("phone", "email"):
+                if not any(i["id"] in approved and i["field"] == key for i in result.evidence_store):
+                    filled.pop(key, None)
+        source_url = next((result.filled[k].source_url for k in filled), None)
 
         with psycopg.connect(self.dsn) as conn:
             with conn.cursor() as cur:
@@ -71,16 +79,14 @@ class PostgresWriter:
                             source_count = source_count + 1,
                             last_seen_at = now(),
                             data_level   = CASE
-                                WHEN (COALESCE(phone, %(phone)s) IS NOT NULL OR COALESCE(email, %(email)s) IS NOT NULL)
-                                     AND COALESCE(industry, %(industry)s) IS NOT NULL
-                                     AND COALESCE(description, %(description)s) IS NOT NULL THEN 'gold'
-                                WHEN (COALESCE(phone, %(phone)s) IS NOT NULL OR COALESCE(email, %(email)s) IS NOT NULL)
-                                     AND COALESCE(industry, %(industry)s) IS NOT NULL THEN 'silver'
-                                ELSE 'bronze'
-                            END
+                                WHEN data_level = 'gold' THEN 'gold'
+                                WHEN %(eligible)s = 'gold' THEN 'gold'
+                                WHEN data_level = 'silver' OR %(eligible)s = 'silver' THEN 'silver'
+                                ELSE 'bronze' END
                         WHERE company_id = %(company_id)s
                         """,
                         {
+                            "eligible": policy.get("proposed_tier", job.tier),
                             "company_id": job.company_id,
                             "website": filled.get("website"),
                             "domain": filled.get("domain"),

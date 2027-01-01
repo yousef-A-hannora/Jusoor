@@ -2,36 +2,114 @@
 
 import re
 import time
-from threading import Lock
 from dataclasses import dataclass, field
+from threading import Lock
 
 from agents.enricher.integrations.fetcher import PoliteFetcher
 from agents.enricher.integrations.search import SearchHit, SearxngSearchTool
 from agents.enricher.rules.identity import score_name_similarity
+from agents.enricher.rules.urls import resolve
 
 SKIP_FB_PATHS = re.compile(r"/(posts|groups|events|videos|photos|reel|watch|marketplace)([/?]|$)", re.I)
 
 COMMON_EN_TO_AR: dict[str, str] = {
-    "style": "ستايل", "store": "ستور", "shop": "شوب", "group": "جروب", "clean": "كلين",
-    "coffee": "كوفي", "cafe": "كافيه", "pharmacy": "صيدلية", "restaurant": "مطعم",
-    "center": "سنتر", "fashion": "فاشون", "trading": "تريدنج", "tech": "تك", "pack": "باك",
-    "food": "فود", "auto": "اوتو", "motors": "موتورز", "design": "ديزاين", "designs": "ديزاينز",
-    "clinic": "كلينك", "academy": "اكاديمية", "beauty": "بيوتي", "home": "هوم", "house": "هاوس",
-    "market": "ماركت", "studio": "استوديو", "bakery": "مخبز", "sweets": "حلويات", "ice": "ايس",
-    "cream": "كريم", "pool": "بول", "pools": "بولز", "carpentry": "نجارة", "tour": "تور",
-    "tours": "تورز", "travel": "ترافل", "garden": "جاردن", "mail": "ميل", "hotel": "فندق",
-    "kids": "كيدز", "first": "فيرست", "expo": "اكسبو", "global": "جلوبال", "smart": "سمارت",
-    "pure": "بيور", "dental": "اسنان", "medical": "طبي", "car": "كار", "cars": "كارز",
-    "plus": "بلس", "pro": "برو", "new": "نيو", "star": "ستار", "golden": "جولدن",
-    "royal": "رويال", "modern": "مودرن", "express": "اكسبريس", "media": "ميديا",
+    "style": "ستايل",
+    "store": "ستور",
+    "shop": "شوب",
+    "group": "جروب",
+    "clean": "كلين",
+    "coffee": "كوفي",
+    "cafe": "كافيه",
+    "pharmacy": "صيدلية",
+    "restaurant": "مطعم",
+    "center": "سنتر",
+    "fashion": "فاشون",
+    "trading": "تريدنج",
+    "tech": "تك",
+    "pack": "باك",
+    "food": "فود",
+    "auto": "اوتو",
+    "motors": "موتورز",
+    "design": "ديزاين",
+    "designs": "ديزاينز",
+    "clinic": "كلينك",
+    "academy": "اكاديمية",
+    "beauty": "بيوتي",
+    "home": "هوم",
+    "house": "هاوس",
+    "market": "ماركت",
+    "studio": "استوديو",
+    "bakery": "مخبز",
+    "sweets": "حلويات",
+    "ice": "ايس",
+    "cream": "كريم",
+    "pool": "بول",
+    "pools": "بولز",
+    "carpentry": "نجارة",
+    "tour": "تور",
+    "tours": "تورز",
+    "travel": "ترافل",
+    "garden": "جاردن",
+    "mail": "ميل",
+    "hotel": "فندق",
+    "kids": "كيدز",
+    "first": "فيرست",
+    "expo": "اكسبو",
+    "global": "جلوبال",
+    "smart": "سمارت",
+    "pure": "بيور",
+    "dental": "اسنان",
+    "medical": "طبي",
+    "car": "كار",
+    "cars": "كارز",
+    "plus": "بلس",
+    "pro": "برو",
+    "new": "نيو",
+    "star": "ستار",
+    "golden": "جولدن",
+    "royal": "رويال",
+    "modern": "مودرن",
+    "express": "اكسبريس",
+    "media": "ميديا",
 }
 
-DIGRAPH_TO_AR = (("sh", "ش"), ("ch", "تش"), ("th", "ث"), ("ph", "ف"), ("kh", "خ"), ("gh", "غ"), ("ee", "ي"), ("oo", "و"))
+DIGRAPH_TO_AR = (
+    ("sh", "ش"),
+    ("ch", "تش"),
+    ("th", "ث"),
+    ("ph", "ف"),
+    ("kh", "خ"),
+    ("gh", "غ"),
+    ("ee", "ي"),
+    ("oo", "و"),
+)
 CHAR_TO_AR = {
-    "a": "ا", "b": "ب", "c": "ك", "d": "د", "e": "ي", "f": "ف", "g": "ج", "h": "ه",
-    "i": "ي", "j": "ج", "k": "ك", "l": "ل", "m": "م", "n": "ن", "o": "و", "p": "ب",
-    "q": "ق", "r": "ر", "s": "س", "t": "ت", "u": "و", "v": "ف", "w": "و", "x": "كس",
-    "y": "ي", "z": "ز",
+    "a": "ا",
+    "b": "ب",
+    "c": "ك",
+    "d": "د",
+    "e": "ي",
+    "f": "ف",
+    "g": "ج",
+    "h": "ه",
+    "i": "ي",
+    "j": "ج",
+    "k": "ك",
+    "l": "ل",
+    "m": "م",
+    "n": "ن",
+    "o": "و",
+    "p": "ب",
+    "q": "ق",
+    "r": "ر",
+    "s": "س",
+    "t": "ت",
+    "u": "و",
+    "v": "ف",
+    "w": "و",
+    "x": "كس",
+    "y": "ي",
+    "z": "ز",
 }
 
 
@@ -187,7 +265,7 @@ class FacebookLookupTool:
                 search_hits.extend(resp.hits)
             for hit in resp.hits:
                 url = hit.url
-                if "facebook.com/" not in url.lower() or SKIP_FB_PATHS.search(url):
+                if resolve(url).registered_domain != "facebook.com" or SKIP_FB_PATHS.search(url):
                     continue
                 title = hit.title.split("|")[0].strip()
                 score = score_name_similarity(query_name, title)
@@ -212,40 +290,21 @@ class FacebookLookupTool:
 
     def fetch_page_text(self, url: str) -> tuple[str, str | None]:
         """Fetch public FB page metadata & text; bail out cleanly on /login or blocks."""
-        if self.use_stealthy:
-            try:
-                import asyncio
-                from scrapling.fetchers import StealthyFetcher
-
-                async def _grab() -> str:
-                    page = await StealthyFetcher.async_fetch(url, headless=True, network_idle=True)
-                    if page.status != 200 or "/login" in page.url:
-                        return ""
-                    meta = [
-                        page.css(f'meta[property="{p}"]::attr(content)').get()
-                        for p in ("og:title", "og:description")
-                    ]
-                    body = page.get_all_text(ignore_tags=("script", "style"))
-                    raw = "\n".join([m for m in meta if m] + [str(body)])
-                    lines = ["".join(ch for ch in ln if ch.isprintable()).strip() for ln in raw.splitlines()]
-                    return "\n".join(ln for ln in lines if len(ln) > 3)[:4000]
-
-                text = asyncio.run(_grab())
-                if not text:
-                    self.breaker.record_failure()
-                    return "", "login_wall_or_blocked"
-                self.breaker.record_success()
-                return text, None
-            except Exception as exc:
-                self.breaker.record_failure()
-                return "", f"stealthy_error: {type(exc).__name__}"
-
-        page = self.fetcher.fetch(url, check_robots=False)
+        # All public social pages use the same restricted HTTP and robots policy.
+        if resolve(url).registered_domain != "facebook.com":
+            return "", "invalid_social_origin"
+        page = self.fetcher.fetch(url, check_robots=True)
+        if resolve(page.final_url).registered_domain != "facebook.com":
+            return "", "invalid_social_redirect"
         if page.blocked or not page.text:
             self.breaker.record_failure()
             return "", page.error or "login_wall_or_blocked"
         self.breaker.record_success()
-        header = [v for v in (page.meta.get("og:title"), page.meta.get("og:description")) if v]
+        header = [
+            v
+            for v in (page.meta.get("og:title"), page.meta.get("og:description"), page.meta.get("outbound"))
+            if v
+        ]
         combined = "\n".join(header + [page.text])
         return combined[:4000], None
 
@@ -280,7 +339,11 @@ class FacebookLookupTool:
                 cands = sorted(seeded, key=lambda c: c.score, reverse=True)[:3]
             else:
                 found_cands, queries_used = self.find_candidates(
-                    company_name, city=city, known=known, max_queries=max_queries, search_hits=search_hits,
+                    company_name,
+                    city=city,
+                    known=known,
+                    max_queries=max_queries,
+                    search_hits=search_hits,
                 )
                 merged_map: dict[str, SocialCandidate] = {c.url: c for c in found_cands}
                 for sc in seeded:
@@ -291,9 +354,7 @@ class FacebookLookupTool:
                 cands = sorted(merged_map.values(), key=lambda c: c.score, reverse=True)[:limit_n]
             if not cands:
                 return SocialLookupResult(candidates=[], skipped_reason="no_candidates"), queries_used
-            if (
-                len(cands) == 1 and cands[0].score >= 85.0
-            ) or (
+            if (len(cands) == 1 and cands[0].score >= 85.0) or (
                 len(cands) >= 2 and cands[0].score >= 88.0 and (cands[0].score - cands[1].score) >= 20.0
             ):
                 # Deterministic fast-path: skip LLM judge on clear winners (0 tokens)
@@ -312,7 +373,9 @@ class FacebookLookupTool:
                 picked_url = (pick or {}).get("url")
                 matched = next((c for c in cands if c.url == picked_url), None)
                 if matched is None:
-                    return SocialLookupResult(candidates=cands, skipped_reason="no_confident_match"), queries_used
+                    return SocialLookupResult(
+                        candidates=cands, skipped_reason="no_confident_match"
+                    ), queries_used
                 target = matched.url
                 chosen_snippet = matched.snippet
                 match_conf = str((pick or {}).get("confidence") or "")
