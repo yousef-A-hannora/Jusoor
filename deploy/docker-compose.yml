@@ -113,7 +113,8 @@ services:
       JUSOOR_AUTO_WORKERS: "0"
       ADMIN_EMAIL: "${ADMIN_EMAIL:-}"            # the admin dashboard, /admin.html
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"      # empty: there is no admin account
-      LLM_DAILY_USD: "${LLM_DAILY_USD:-5}"        # only shown on the admin dashboard; oracle-llm enforces it
+      LLM_DATA_USD: "${LLM_DATA_USD:-150}"       # these two: only shown on the admin dashboard; oracle-llm enforces them
+      LLM_TOTAL_USD: "${LLM_TOTAL_USD:-200}"
       # The proxy on this server comes from Docker's own network. The visitor is the last address it added to X-Forwarded-For;
       # with "*" it would be the first one, which the visitor can invent.
       FORWARDED_ALLOW_IPS: "127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
@@ -157,7 +158,7 @@ services:
     image: jusoor/oracle-llm:1
     build: {context: .., dockerfile: deploy/Dockerfile, target: oracle-llm}
     profiles: [oracle]
-    environment: {<<: *env, LLM_DAILY_USD: "${LLM_DAILY_USD:-5}", LLM_CLIENT_USD: "${LLM_CLIENT_USD:-1}",
+    environment: {<<: *env, LLM_DATA_USD: "${LLM_DATA_USD:-150}",
                   LLM_TOTAL_USD: "${LLM_TOTAL_USD:-200}", LLM_LAST_DAY: "${LLM_LAST_DAY:-}"}
     command: ["shared.llm_gateway"]
 

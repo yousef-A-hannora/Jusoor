@@ -6,11 +6,11 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from api import auth
 from api.tickets import AUTH_SECONDS, WRONG_PASSWORDS, _check_auth_rate_limit, bearer, database, too_many
-from shared import admin, agent_manager, agent_report, rate_limit
+from shared import admin, agent_manager, agent_report, rate_limit, settings
 
 route = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -26,6 +26,12 @@ class AgentControlUpdate(BaseModel):
     target_country: Literal["EG", "SA", "AE", "KW"] | None = None
     target_category: str | None = Field(default=None, max_length=80)
     instances: dict[str, int | Literal["auto"]] | None = None
+
+
+class SettingsUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    free_leads: int | None = None
+    lead_batch: int | None = None
 
 
 class AgentToggleRequest(BaseModel):
@@ -97,6 +103,23 @@ def get_admin_dashboard(_user_id=Depends(current_admin), conn=Depends(database))
 @route.get("/agents/report")
 def get_agents_report(_user_id=Depends(current_admin), conn=Depends(database)):
     return agent_report.report(conn)
+
+
+@route.get("/settings")
+def get_settings(_user_id=Depends(current_admin), conn=Depends(database)):
+    return settings.all_of(conn)
+
+
+@route.put("/settings")
+def put_settings(payload: SettingsUpdate, user_id=Depends(current_admin), conn=Depends(database)):
+    """Counts at once: for every client on the free plan, and from the next batch of leads on."""
+    values = payload.model_dump(exclude_none=True)
+    try:
+        if not values:
+            raise ValueError("nothing to change")
+        return settings.save(conn, values, user_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @route.put("/agents/control")

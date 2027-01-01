@@ -28,8 +28,8 @@ Then open http://localhost:8080.
 any new one: give it `*data-env` in the compose file). The service `oracle-llm` ([`shared/llm_gateway.py`](../../shared/llm_gateway.py))
 sends their requests to Oracle. It has no key: the Oracle policy `jusoor-llm` allows only this server to use `generative-ai-chat`.
 
-- All agents together spend at most `LLM_DAILY_USD` (5) a day. After that their jobs wait; nothing is lost.
-  The last `LLM_CLIENT_USD` (1) of it is only for the website and its tickets.
+- These agents spend at most `LLM_DATA_USD` (150) in all days together. After that their jobs wait; nothing is lost. There is
+  no limit for one day. Everybody together stops at `LLM_TOTAL_USD` (200): the rest is for the website and its tickets.
 - Start it once: `docker compose -f deploy/docker-compose.yml up -d oracle-llm`, with `DATA_LLM_*` in `deploy/.env`.
 - What each agent used: `SELECT * FROM work.llm_spend ORDER BY day DESC, usd DESC`.
 - It is paid from the Oracle credit. When the trial ends, remove `DATA_LLM_*`: the agents then use the same model as the rest.

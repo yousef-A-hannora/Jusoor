@@ -1,7 +1,7 @@
 """Service `ticket-worker`: the profiler and the identifier, away from the API request.
 
     profile    ticket  -> CompanyProfile, or questions for the client (needs_input)      then: match
-    match      ticket  -> the next 20 gold companies that fit and the client never got    then: score, one per lead
+    match      ticket  -> the next gold companies (20, a setting) that fit and the client never got    then: score, one per lead
 
 Nothing is matched or scored before a client asks for it: a new search, or "more" on a finished one.
 
@@ -120,7 +120,7 @@ async def match(job, service):
 
     seen = await service.db(tickets.shown_companies, ticket["user_id"], ticket_id)
     plan = ticket["search_plan"] or await make_matcher().make_plan(client, use_llm=use_llm())      # "more": the same search
-    wanted = min(ticket["target_leads"], tickets.BATCH)           # older tickets say 100
+    wanted = ticket["target_leads"]
     plan_status = await service.db(user_plans.get_plan_status, ticket["user_id"])
     if plan_status.get("configured"):
         allowed = {c.upper() for c in (plan_status.get("allowed_countries") or [])}

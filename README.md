@@ -87,7 +87,8 @@ companies only.
    WebSocket `/tickets/{id}/live` ([`api/live.py`](api/live.py)).
 5. When all of them are scored the ticket is `done`. `POST /tickets/{id}/more` gives the next 20.
 
-Nothing is scored before a client asks for it. The quota counts leads ([`shared/plans.py`](shared/plans.py)): a new client has 200, once.
+Nothing is scored before a client asks for it. The quota counts leads ([`shared/plans.py`](shared/plans.py)): a new client has 200, once
+(`free_leads`, a setting of the admin dashboard).
 
 Ticket states: `queued` → `profiling` → (`needs_input`) → `matching` → `scoring` → `done`, or `failed` / `cancelled`.
 
@@ -257,7 +258,7 @@ First run: 34,764 gold companies, 308 cured, 1,233 made silver.
   known (10), minus up to 40 for a competitor, a closed company or a consumer shop. Bands: hot (75+), warm (50 to 74), later.
 - **Every point is explained:** Python computes the score, never the LLM. Each lead keeps its breakdown, a "why now" line,
   what to lead with, the risks and what would raise its score. A reason without a source link is dropped.
-- Leads come 20 at a time, when a client asks, and every one is scored.
+- Leads come 20 at a time (`lead_batch`, a setting of the admin dashboard), when a client asks, and every one is scored.
 - The LLM reads every lead, two calls each (`SCORER_LLM_LEADS=0`: rules only).
 - Client feedback (`POST /leads/{id}/feedback`) is kept with the breakdown in `analytics.scorer_outcomes`;
   [`feedback.py`](agents/scorer/feedback.py) can fit new weights from it.

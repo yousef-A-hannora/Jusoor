@@ -351,3 +351,9 @@ Write a failing test before each fix, and run the CI tests after it. Repeat the 
 ### 36. Every deploy left 2.5 GB on the disk
 - **On the server:** 16 GB of Docker build cache on 2027-01-01, and the disk 64% full. A full disk stops the database. *Live*
 - **Done:** `deploy.sh` keeps the newest 5 GB. It works from the deploy after the one that brings it.
+
+### 37. The daily limit stopped the 24/7 agents every evening
+- **On the server:** on 2027-01-01 the enricher used its part of the 7 USD by 19:15 UTC and waited for the next day.
+- **Done:** no daily limit. The agents on the data have 150 USD in all (`LLM_DATA_USD`), everybody together 200 (`LLM_TOTAL_USD`), so at least 50 are left for the clients' side. The admin dashboard shows both.
+- The free leads of a client and the size of a batch are settings of the admin dashboard (`shared/settings.py`).
+- **Still open:** `LLM_LAST_DAY` is not set: the day the free credit ends is not known yet.

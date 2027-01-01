@@ -1,9 +1,8 @@
 """The report of the four 24/7 agents for the admin dashboard: what is up, what each did today, what is stuck, and the
 tokens it used. It only reads. "Today" is the UTC day, because the day's money for the models (work.llm_spend) is too."""
 
-import os
-
 from shared import admin
+from shared.llm_gateway import CLIENT_SIDE, SPENT, limits
 
 TODAY = "date_trunc('day', now() AT TIME ZONE 'utc') AT TIME ZONE 'utc'"
 LATE = "30 minutes"           # a job that waited longer, while its agent finished nothing in that time, is stuck
@@ -112,6 +111,9 @@ def report(conn):
         status = ("paused" if live[name] or not enabled else "down") if not running else "problem" if problems else "up"
         agents[name] = {"status": status, "instances": len(running), "today": today, "queue": queue, "last_activity": last,
                         "problems": problems, "tokens": mine[name]}
-    limit = os.environ.get("LLM_DAILY_USD", "").strip()
-    return {"agents": agents, "tokens": {"total": total, "others": others, "daily_usd": float(limit) if limit else None},
+    used = _one(conn, SPENT, (CLIENT_SIDE,))
+    data_limit, all_limit = limits()
+    return {"agents": agents, "tokens": {"total": total, "others": others},
+            "credit": {"data_used": round(used["data"], 4), "data_limit": data_limit,          # USD of all days
+                       "all_used": round(used["everybody"], 4), "all_limit": all_limit},
             "day": _one(conn, "SELECT (now() AT TIME ZONE 'utc')::date AS d")["d"]}

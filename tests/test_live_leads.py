@@ -209,9 +209,62 @@ def test_when_more_breaks_the_client_keeps_the_leads_and_can_ask_again(conn, web
 def test_a_search_from_before_gives_20_too(conn, web):
     _, _, me = client(web, conn)
     ticket = web.post("/tickets", json={}, headers=me).json()["ticket_id"]
+    match(), score()
     conn.execute("UPDATE app.tickets SET target_leads = 100")
+    web.post(f"/tickets/{ticket}/more", headers=me)
     match()
-    assert len(ids(conn, ticket)) == 20
+    assert len(ids(conn, ticket)) == 40
+
+
+def admin_login(web, conn, monkeypatch):
+    from shared import admin
+    monkeypatch.setenv("ADMIN_EMAIL", "boss@jusoor.test")
+    monkeypatch.setenv("ADMIN_PASSWORD", "a-long-test-secret")
+    admin.seed_admin(conn)
+    token = web.post("/admin/login", json={"email": "boss@jusoor.test", "password": "a-long-test-secret"}).json()["access_token"]
+    return {"Authorization": "Bearer " + token}
+
+
+def test_an_admin_changes_the_batch_and_the_free_leads(conn, web, monkeypatch):
+    _, _, me = client(web, conn)
+    boss = admin_login(web, conn, monkeypatch)
+    assert web.get("/admin/settings", headers=boss).json() == {"free_leads": 200, "lead_batch": 20}
+    ticket = web.post("/tickets", json={}, headers=me).json()["ticket_id"]
+    match(), score()
+    answer = web.put("/admin/settings", json={"free_leads": 27, "lead_batch": 5}, headers=boss)
+    assert answer.status_code == 200 and answer.json() == {"free_leads": 27, "lead_batch": 5}
+    plan = web.get("/account/plan", headers=me).json()
+    assert (plan["lead_limit"], plan["leads_remaining"], plan["batch_size"]) == (27, 7, 5), "also for clients from before"
+    web.post(f"/tickets/{ticket}/more", headers=me)
+    match(), score()
+    assert len(ids(conn, ticket)) == 25, "the next batch of an old search has the new size"
+    web.post("/tickets", json={}, headers=me)
+    match(), score()
+    assert web.get("/account/plan", headers=me).json()["leads_used"] == 27, "a new search gets the last two"
+    assert web.put("/admin/settings", json={"free_leads": 30}, headers=boss).json() == {"free_leads": 30, "lead_batch": 5}, "one alone"
+    assert web.get("/account/plan", headers=me).json()["leads_remaining"] == 3
+
+
+def test_a_lower_quota_never_goes_below_zero_and_paid_plans_stay(conn, web, monkeypatch):
+    _, _, me = client(web, conn)
+    boss = admin_login(web, conn, monkeypatch)
+    web.post("/tickets", json={}, headers=me)
+    match(), score()
+    web.put("/admin/settings", json={"free_leads": 0}, headers=boss)
+    assert web.get("/account/plan", headers=me).json()["leads_remaining"] == 0
+    assert web.post("/tickets", json={}, headers=me).status_code == 402
+    plans.set_plan(conn, "a@b.co", "starter")
+    assert web.get("/account/plan", headers=me).json()["lead_limit"] == 750
+
+
+def test_only_an_admin_changes_settings_and_only_to_possible_numbers(conn, web, monkeypatch):
+    _, _, me = client(web, conn)
+    boss = admin_login(web, conn, monkeypatch)
+    assert web.get("/admin/settings", headers=me).status_code == 403
+    assert web.put("/admin/settings", json={"free_leads": 9999}, headers=me).status_code == 403
+    for wrong in ({"lead_batch": 0}, {"lead_batch": 101}, {"free_leads": -1}, {"free_leads": 100001}, {"lead_batch": "x"}, {"other": 1}, {}):
+        assert web.put("/admin/settings", json=wrong, headers=boss).status_code == 422, wrong
+    assert web.get("/admin/settings", headers=boss).json() == {"free_leads": 200, "lead_batch": 20}
 
 
 def test_a_new_gold_company_puts_no_work_in_the_queue(conn):

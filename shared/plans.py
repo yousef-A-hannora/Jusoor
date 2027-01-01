@@ -6,12 +6,14 @@ from __future__ import annotations
 
 from typing import Any
 
+from shared import settings
 from shared.db.duckdb_repository import normalize_country_codes
 
-# Leads the plan gives: `free` once for a new client, the others every month. The paid numbers are what their searches gave
+# Leads the plan gives: `free` once for a new client, the others every month. The free number is
+# a setting of the dashboard (shared/settings.py). The paid numbers are what their searches gave
 # before (15, 50, 150 and 400 searches of 50 scored leads).
 PLAN_PRESETS: dict[str, dict[str, Any]] = {
-    "free": {"lead_limit": 200, "every_month": False, "signals_addon": False},
+    "free": {"lead_limit": None, "every_month": False, "signals_addon": False},
     "starter": {"lead_limit": 750, "every_month": True, "signals_addon": False},
     "growth": {"lead_limit": 2500, "every_month": True, "signals_addon": False},
     "scale": {"lead_limit": 7500, "every_month": True, "signals_addon": True},
@@ -58,7 +60,10 @@ def _quota(conn, user_id, lock: bool = False) -> dict[str, Any]:
         """SELECT plan_tier, lead_limit, extra_leads, allowed_countries, signals_addon
            FROM app.user_plans WHERE user_id = %s""" + (" FOR UPDATE" if lock else ""), (user_id,)).fetchone()
     preset = PLAN_PRESETS[plan["plan_tier"]]
-    limit = (preset["lead_limit"] if plan["lead_limit"] is None else int(plan["lead_limit"])) + int(plan["extra_leads"])
+    limit = plan["lead_limit"] if plan["lead_limit"] is not None else preset["lead_limit"]
+    if limit is None:
+        limit = settings.get(conn, "free_leads")
+    limit = int(limit) + int(plan["extra_leads"])
     used = _leads_used(conn, user_id, preset["every_month"])
     return {"configured": True, "plan_tier": plan["plan_tier"], "lead_limit": limit, "every_month": preset["every_month"],
             "leads_used": used, "leads_remaining": max(0, limit - used),

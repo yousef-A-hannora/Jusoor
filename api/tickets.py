@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 
 from api import auth
 from integrations.csv_file import leads_csv
-from shared import plans, rate_limit, tickets
+from shared import plans, rate_limit, settings, tickets
 from shared.api_limits import enforce_user_limit
 from shared.db.setup import connect
 from shared.input_guardrails import clean_text
@@ -92,7 +92,6 @@ class Account(BaseModel):
 class NewTicket(BaseModel):
     model_config = ConfigDict(extra="forbid")
     company: CompanyInput | None = None      # None: search again with the profile the client has
-    target_leads: int = Field(default=tickets.BATCH, ge=1, le=tickets.BATCH)
     countries: list[Annotated[str, StringConstraints(min_length=2, max_length=3)]] | None = Field(default=None, max_length=4)
 
     @field_validator("countries", mode="before")
@@ -163,8 +162,8 @@ def open_ticket(new: NewTicket, user_id=Depends(current_user), conn=Depends(data
         with conn.transaction():
             enforce_user_limit(conn, user_id, "ticket_creation", maximum=5, window_seconds=3600)
             plans.check_quota_and_countries(conn, user_id, countries=new.countries)
-            ticket_id = (tickets.create(conn, user_id, new.company, new.target_leads) if new.company
-                         else tickets.create_from_profile(conn, user_id, new.target_leads))
+            ticket_id = (tickets.create(conn, user_id, new.company) if new.company
+                         else tickets.create_from_profile(conn, user_id))
     except plans.QuotaExceededError as exc:
         raise HTTPException(status_code=402, detail=str(exc)) from exc
     except plans.CountryNotAllowedError as exc:
@@ -176,7 +175,7 @@ def open_ticket(new: NewTicket, user_id=Depends(current_user), conn=Depends(data
 
 @route.post("/tickets/{ticket_id}/more", status_code=202)
 def more_leads(ticket_id: UUID, user_id=Depends(current_user), conn=Depends(database)):
-    """The next 20 companies of a finished search. Never one the client got before."""
+    """The next companies of a finished search. Never one the client got before."""
     try:
         with conn.transaction():
             plans.check_quota_and_countries(conn, user_id)
@@ -192,7 +191,7 @@ def more_leads(ticket_id: UUID, user_id=Depends(current_user), conn=Depends(data
 
 @route.get("/account/plan")
 def account_plan(user_id=Depends(current_user), conn=Depends(database)):
-    return plans.get_plan_status(conn, user_id)
+    return {**plans.get_plan_status(conn, user_id), "batch_size": settings.get(conn, "lead_batch")}
 
 
 @route.get("/tickets/latest")

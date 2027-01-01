@@ -56,6 +56,7 @@
       <div>
         <h2 style="font-size:1.4rem;margin:0 0 4px" id="report-title">تقرير الوكلاء اليوم</h2>
         <p style="font-size:.94rem;margin:0" id="report-day">جارٍ تحميل التقرير…</p>
+        <p style="font-size:.94rem;margin:4px 0 0" id="report-credit"></p>
       </div>
     </div>
     <div class="grid report-grid" id="report-grid"></div>
@@ -66,6 +67,24 @@
         <tbody id="report-tokens"></tbody>
       </table>
     </div>
+  </section>
+
+  <!-- Numbers for the clients (GET and PUT /admin/settings) -->
+  <section class="card" style="margin-bottom:24px" aria-labelledby="settings-title">
+    <h2 style="font-size:1.4rem;margin:0 0 4px" id="settings-title">إعدادات العملاء</h2>
+    <p style="font-size:.94rem;margin:0 0 18px">يسري التغيير فور الحفظ: الرصيد على كل حسابات الباقة المجانية الحالية والجديدة، وحجم الدفعة من أول دفعة تالية.</p>
+    <form id="settings-form">
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:16px">
+        <label>رصيد العملاء المحتملين المجاني لكل حساب
+          <input type="number" name="free_leads" min="0" max="100000" step="1" required dir="ltr"></label>
+        <label>عدد الشركات في كل دفعة (من 1 إلى 100)
+          <input type="number" name="lead_batch" min="1" max="100" step="1" required dir="ltr"></label>
+      </div>
+      <div class="actions" style="margin-top:18px;align-items:center;justify-content:flex-end">
+        <span id="settings-status" role="status"></span>
+        <button type="submit" class="button" disabled>حفظ إعدادات العملاء</button>
+      </div>
+    </form>
   </section>
 
   <!-- 2. Live Database & Resource KPIs -->
@@ -425,7 +444,10 @@
     document.querySelector("#report-tokens").innerHTML =
       AGENT_META.map((a) => line(a.title.replace(/^.*· /, ""), rep.agents[a.key].tokens)).join("")
       + Object.entries(rep.tokens.others).map(([name, t]) => line(OTHER_AGENTS[name] || name, t)).join("")
-      + line(rep.tokens.daily_usd ? `الإجمالي (الحد اليومي $${rep.tokens.daily_usd})` : "الإجمالي", total, "th");
+      + line("الإجمالي", total, "th");
+    const c = rep.credit;
+    const usd = (n) => `<bdi dir="ltr">$${Number(n).toFixed(2)}</bdi>`;
+    document.querySelector("#report-credit").innerHTML = `صرف وكلاء الـ 24/7 منذ البداية: <b>${usd(c.data_used)}</b> من ${usd(c.data_limit)}. كل الوكلاء معًا: <b>${usd(c.all_used)}</b> من ${usd(c.all_limit)}.`;
   }
 
   async function loadReport() {
@@ -464,6 +486,31 @@
       toggle.disabled = false;
     }
   }
+
+  const settingsForm = document.querySelector("#settings-form");
+
+  function showSettings(values) {
+    Object.entries(values).forEach(([name, value]) => { settingsForm.elements[name].value = value; });
+    settingsForm.querySelector("button").disabled = false;
+  }
+
+  settingsForm.onsubmit = async (event) => {
+    event.preventDefault();
+    const button = settingsForm.querySelector("button");
+    const status = document.querySelector("#settings-status");
+    button.disabled = true;
+    status.textContent = "جارٍ الحفظ…";
+    try {
+      const body = Object.fromEntries(["free_leads", "lead_batch"].map((name) => [name, Number(settingsForm.elements[name].value)]));
+      showSettings(await adminApi("/admin/settings", { method: "PUT", body: JSON.stringify(body) }));
+      status.textContent = "تم الحفظ.";
+    } catch (err) {
+      status.textContent = "تعذّر الحفظ: " + err.message;
+    } finally {
+      button.disabled = false;
+    }
+  };
+  settingsForm.oninput = () => { document.querySelector("#settings-status").textContent = ""; };
 
   buildAgentCards();
 
@@ -521,6 +568,7 @@
   document.querySelector("#refresh-btn").onclick = () => { loadReport(); loadAll(false).catch((e) => notify(e.message, true)); };
   document.querySelector("#admin-logout").onclick = adminLogout;
 
+  adminApi("/admin/settings").then(showSettings).catch((e) => notify(e.message, true));
   loadReport();
   setInterval(() => { if (!document.hidden) loadReport(); }, 30000);
   loadAll(true).catch((e) => notify(e.message, true));

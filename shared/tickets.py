@@ -5,10 +5,9 @@ import re
 
 from psycopg.types.json import Jsonb
 
-from shared import mq
+from shared import mq, settings
 
 WATCH_DAYS = 90        # how long the enricher and the signal collector give a client's industries and companies priority
-BATCH = 20             # companies of one search, and of every "more"
 CHANNEL = "jusoor_ticket"      # NOTIFY: a lead was scored or a ticket moved on (api/live.py)
 WORTH_SENDING = 30     # to a CRM: in the live runs of 2026-12-28, competitors and companies of another kind were below it
 BOUNCE_OUTCOMES = frozenset({"bounced", "wrong_number", "closed_company"})
@@ -51,7 +50,7 @@ def saved_profile(conn, user_id):
                            FROM app.profiles p WHERE p.user_id = %s ORDER BY p.version DESC LIMIT 1""", (user_id,)).fetchone()
 
 
-def create_from_profile(conn, user_id, target_leads=BATCH):
+def create_from_profile(conn, user_id):
     """A new search with the profile the client has already: the profiler is not needed. None without a profile."""
     with conn.transaction():
         saved = saved_profile(conn, user_id)
@@ -59,7 +58,7 @@ def create_from_profile(conn, user_id, target_leads=BATCH):
             return None
         ticket = conn.execute("""INSERT INTO app.tickets (user_id, profile_id, input, status, target_leads)
                                  VALUES (%s, %s, %s, 'matching', %s) RETURNING ticket_id""",
-                              (user_id, saved["profile_id"], Jsonb(saved["input"]), target_leads)).fetchone()
+                              (user_id, saved["profile_id"], Jsonb(saved["input"]), settings.get(conn, "lead_batch"))).fetchone()
         mq.put(conn, "match", ticket["ticket_id"], priority=1)
     return ticket["ticket_id"]
 
@@ -73,6 +72,7 @@ def more(conn, ticket_id, user_id):
     if ticket["status"] != "done" or ticket["profile_id"] is None:
         raise TicketError("this search is still running")
     advance(conn, ticket_id, "matching", "done")
+    conn.execute("UPDATE app.tickets SET target_leads = %s WHERE ticket_id = %s", (settings.get(conn, "lead_batch"), ticket_id))
     mq.put(conn, "match", ticket_id, priority=1)
     return True
 
@@ -85,11 +85,12 @@ def shown_companies(conn, user_id, ticket_id):
                                      OR (l.state = 'failed' AND l.ticket_id = %s))""", (user_id, ticket_id))}
 
 
-def create(conn, user_id, company_input, target_leads=BATCH):
+def create(conn, user_id, company_input, target_leads=None):
+    """target_leads: companies of one batch; None: the dashboard's setting."""
     with conn.transaction():
         ticket = conn.execute(
             "INSERT INTO app.tickets (user_id, input, target_leads) VALUES (%s, %s, %s) RETURNING ticket_id",
-            (user_id, Jsonb(company_input.model_dump(mode="json")), target_leads)).fetchone()
+            (user_id, Jsonb(company_input.model_dump(mode="json")), target_leads or settings.get(conn, "lead_batch"))).fetchone()
         mq.put(conn, "profile", ticket["ticket_id"], priority=1)
     return ticket["ticket_id"]
 
@@ -149,7 +150,7 @@ def cancel(conn, ticket_id, user_id):
 
 
 def leads(conn, ticket_id, user_id, limit=100, offset=0, lead_id=None, by_batch=False):
-    """Scored leads, Gold always above Silver+, best first; by_batch: the first 20, then the next 20 ...
+    """Scored leads, Gold always above Silver+, best first; by_batch: the first batch, then the next ...
     Company data and decision makers are read live, never copied into the ticket, so a correction or a person's removal shows at once."""
     return conn.execute(
         """SELECT l.lead_id, l.rank, l.need_score, l.band, l.lead_tier, l.estimated_scale, l.promoted_from_silver,

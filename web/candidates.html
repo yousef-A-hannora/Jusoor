@@ -141,7 +141,7 @@
   let asked = 0;          // batches there were when "more" was pressed; 0: not pressed
   let retry = 1000;
 
-  // In the order they arrive, so nothing moves while the client reads. After a reload: best first in every 20.
+  // In the order they arrive, so nothing moves while the client reads. After a reload: best first in every batch.
   function add(leads) {
     const fresh = leads.filter((c) => !seen.has(c.lead_id));
     fresh.forEach((c) => { seen.add(c.lead_id); counts[c.country] = (counts[c.country] || 0) + 1; });
@@ -186,7 +186,7 @@
     const button = document.querySelector("#more");
     button.hidden = ticket.status === "failed";
     button.disabled = running || none;
-    button.textContent = running ? "جارٍ التجهيز…" : `احصل على ${plan ? Math.min(20, plan.leads_remaining) || 20 : 20} عميلًا جديدًا`;
+    button.textContent = running ? "جارٍ التجهيز…" : plan && !none ? `احصل على عملاء جدد (${Math.min(plan.batch_size, plan.leads_remaining)})` : "احصل على عملاء جدد";
     document.querySelector("#quota").textContent = !plan ? "" : none
       ? "استهلكت كل العملاء المتاحين في باقتك." : `متبقٍ لك ${plan.leads_remaining} من ${plan.lead_limit} عميل.`;
     document.querySelectorAll("#csv, #all").forEach((b) => { b.hidden = !seen.size; });
@@ -245,7 +245,7 @@
       <label id="filter" style="display:block;max-width:260px;margin-top:20px" hidden>الدولة<select id="country"></select></label>
       <div id="list" style="margin-top:30px"></div>
       <p id="progress" role="status" style="margin:22px 0" hidden></p>
-      <div class="actions" style="align-items:center"><button class="button" id="more" disabled>احصل على 20 عميلًا جديدًا</button> <span id="quota"></span></div>`;
+      <div class="actions" style="align-items:center"><button class="button" id="more" disabled>احصل على عملاء جدد</button> <span id="quota"></span></div>`;
     document.querySelector("#more").onclick = more;
     document.querySelector("#country").onchange = (event) => choose(event.target.value);
     document.querySelector("#csv").onclick = (event) => download(event.target);

@@ -122,7 +122,9 @@ def test_the_embedder_counts_checks(conn):
     assert agent_report.report(conn)["agents"]["embedder"]["today"] == {"done": 1, "checked": 3, "cured": 1, "sent_back": 1}
 
 
-def test_tokens_of_today_for_each_agent(conn):
+def test_tokens_of_today_for_each_agent(conn, monkeypatch):
+    monkeypatch.setenv("LLM_DATA_USD", "150")
+    monkeypatch.setenv("LLM_TOTAL_USD", "")
     conn.execute("""INSERT INTO work.llm_spend (day, agent, model, calls, tokens_in, tokens_out, usd) VALUES
                     ((now() AT TIME ZONE 'utc')::date, 'enricher', 'a', 10, 1000, 200, 0.5),
                     ((now() AT TIME ZONE 'utc')::date, 'enricher', 'b', 1, 100, 20, 0.1),
@@ -134,6 +136,7 @@ def test_tokens_of_today_for_each_agent(conn):
     assert out["agents"]["signal_collector"]["tokens"]["calls"] == 2, "the gateway writes it with a dash"
     assert out["tokens"]["others"] == {"scorer": {"calls": 3, "tokens_in": 30, "tokens_out": 3, "usd": 0.02}}
     assert out["tokens"]["total"]["usd"] == 0.63 and out["tokens"]["total"]["calls"] == 16
+    assert out["credit"] == {"data_used": 9.61, "data_limit": 150.0, "all_used": 9.63, "all_limit": 200.0}, "of all days"
 
 
 def test_the_collector_says_when_the_web_search_is_broken(conn, monkeypatch):

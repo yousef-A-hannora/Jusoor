@@ -1,4 +1,4 @@
-"""Oracle's models for the 24/7 agents: the translation, the daily cap, and what the agents do when it is used up.
+"""Oracle's models for the 24/7 agents: the translation, the money limits, and what the agents do when one is reached.
 
     JUSOOR_TEST_PG_DSN=... python -m tests.test_llm_gateway       (an empty test database: it is wiped)"""
 
@@ -11,8 +11,9 @@ DSN = os.environ.get("JUSOOR_TEST_PG_DSN")
 if not DSN:
     print("skip (set JUSOOR_TEST_PG_DSN to an empty test database)")
     sys.exit(0)
-os.environ["JUSOOR_PG_DSN"], os.environ["LLM_DAILY_USD"] = DSN, "0.001"
-os.environ["LLM_CLIENT_USD"] = "0"
+os.environ["JUSOOR_PG_DSN"] = DSN
+os.environ.pop("LLM_DATA_USD", None)
+os.environ.update(LLM_DAILY_USD="0.001")          # the server's .env still has it: it must do nothing
 
 import httpx2 as httpx  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -61,18 +62,26 @@ assert (row["agent"], row["calls"], float(row["usd"])) == ("enricher", 1, 0.0007
 assert client.post("/v1/chat/completions", json={**ask, "model": "claude"}).status_code == 400
 assert client.post("/v1/chat/completions", json={**ask, "stream": True}).status_code == 400
 
-assert client.post("/v1/chat/completions", json=ask).status_code == 200, "below the cap"
+# the 24/7 agents have 150 USD of all days together, and no limit for a day; the rest of the credit is for the clients' side
+before = len(sent)
+assert [client.post("/v1/chat/completions", json=ask).status_code for _ in range(3)] == [200] * 3, "no daily limit"
+assert gateway.DATA_USD == 150
+conn.execute("INSERT INTO work.llm_spend (day, agent, model, calls, tokens_in, tokens_out, usd) VALUES ('2026-12-01', 'embedder', 'm', 1, 1, 1, 149.9999)")
+conn.execute("INSERT INTO work.llm_spend (day, agent, model, calls, tokens_in, tokens_out, usd) VALUES ('2026-12-01', 'scorer', 'm', 1, 1, 1, 10)")
 full = client.post("/v1/chat/completions", json=ask)
-assert full.status_code == 429 and full.headers["x-should-retry"] == "false" and int(full.headers["retry-after"]) <= 3600
-assert len(sent) == 2, "nothing is sent to Oracle after the cap"
-
-gateway.CLIENT_USD, gateway.DAILY_USD = 0.001, 0.002           # 0.0015 are spent: the data agents stop, a client does not
-assert client.post("/v1/chat/completions", json=ask).status_code == 429
+assert full.status_code == 429 and full.json()["error"]["code"] == "data_credit_used", full.text
+assert full.headers["x-should-retry"] == "false" and int(full.headers["retry-after"]) <= 3600 and len(sent) == before + 3
+for name in ("ticket-worker", "scorer", "api"):
+    gateway.agent_name = lambda address, name=name: name
+    assert client.post("/v1/chat/completions", json=ask).status_code == 200, f"{name}: a client never waits for the data's money"
+conn.execute("UPDATE work.llm_spend SET usd = 139 WHERE agent = 'embedder'")
+gateway.agent_name = lambda address: "enricher"
+assert client.post("/v1/chat/completions", json=ask).status_code == 200, "what the clients' side used is not the data's"
 gateway.agent_name = lambda address: "ticket-worker"
-assert client.post("/v1/chat/completions", json=ask).status_code == 200
+conn.execute("DELETE FROM work.llm_spend WHERE day = '2026-12-01'")
 
 # the free credit: nothing goes to Oracle above LLM_TOTAL_USD of all days, or after LLM_LAST_DAY, also not for a client
-gateway.CLIENT_USD, gateway.DAILY_USD, before = 0, 1000, len(sent)
+before = len(sent)
 conn.execute("INSERT INTO work.llm_spend (day, agent, model, calls, tokens_in, tokens_out, usd) VALUES ('2026-12-01', 'enricher', 'm', 1, 1, 1, 199.9999)")
 stopped = client.post("/v1/chat/completions", json=ask)
 assert stopped.status_code == 429 and stopped.json()["error"]["code"] == "credit_used", stopped.text
@@ -101,7 +110,7 @@ calls = []
 def answer(status, headers=None):
     def handle(request):
         calls.append(1)
-        return httpx.Response(status, headers=headers or {}, json={"error": {"message": "no", "code": "daily_cap"}})
+        return httpx.Response(status, headers=headers or {}, json={"error": {"message": "no", "code": "data_credit_used"}})
     return httpx.MockTransport(handle)
 
 

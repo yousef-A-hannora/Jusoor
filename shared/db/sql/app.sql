@@ -164,3 +164,10 @@ CREATE INDEX IF NOT EXISTS ticket_leads_ticket ON app.ticket_leads (ticket_id, b
 ALTER TABLE app.user_plans
     ADD COLUMN IF NOT EXISTS lead_limit  INTEGER CHECK (lead_limit >= 0),
     ADD COLUMN IF NOT EXISTS extra_leads INTEGER NOT NULL DEFAULT 0 CHECK (extra_leads >= 0);
+
+CREATE TABLE IF NOT EXISTS app.settings (        -- shared/settings.py; without a row: its default
+    name        TEXT PRIMARY KEY,
+    value       INTEGER NOT NULL,
+    updated_by  UUID,
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
