@@ -73,9 +73,11 @@ def demand(conn, limit):
 
 def top_up(conn):
     """Add work when the queue is nearly empty. Returns the number of companies added."""
-    waiting = conn.execute("SELECT count(*) AS n FROM work.jobs WHERE kind = 'enrich' AND state IN ('queued', 'running')"
-                           ).fetchone()["n"]
-    room = BATCH - waiting if waiting < BATCH // 5 else 0
+    jobs = conn.execute("""SELECT count(*) AS n, count(*) FILTER (WHERE state = 'queued' AND run_after > now()) AS later
+                           FROM work.jobs WHERE kind = 'enrich' AND state IN ('queued', 'running')""").fetchone()
+    waiting, later = jobs["n"], jobs["later"]
+    # Jobs put off (no web search, no LLM money) do not stop the others; a whole batch of them does, else the queue has no end.
+    room = BATCH - (waiting - later) if waiting - later < BATCH // 5 and later < BATCH else 0
     if not enricher_approved():
         used = conn.execute("SELECT count(*) AS n FROM core.enrichment_state").fetchone()["n"] + waiting
         room = min(room, TRIAL - used)
@@ -85,7 +87,12 @@ def top_up(conn):
     for priority, where in [(1, None), *groups]:
         if added >= room:
             break
-        ids = demand(conn, room) if where is None else pick(conn, where, room - added)
+        limit = room - added
+        if (priority, where) == NO_WEBSITE:          # they wait while the search is broken: leave room for the other groups
+            limit = min(limit, BATCH // 2 - later)
+            if limit <= 0:
+                break
+        ids = demand(conn, room) if where is None else pick(conn, where, limit)
         mq.put_many(conn, "enrich", [(company_id, 0) for company_id in ids], priority=priority)
         added += len(ids)
     return added

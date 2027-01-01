@@ -328,3 +328,7 @@ Write a failing test before each fix, and run the CI tests after it. Repeat the 
 ### 31. No model call worked without Langfuse keys
 - **On the server:** from the deploy of 2026-12-31 22:31 UTC the scorer, profiler, identifier and embedder sent `name` to the standard OpenAI client, which refuses it. At 00:00 UTC 50 leads were scored by the rules only. *Live*
 - **Done:** `shared/tracing.py` `trace_call()` adds these arguments only when tracing is on. `tests/test_llm_calls.py` checks every model call in the code.
+
+### 32. The enricher stopped behind companies that waited for the web search
+- **On the server:** after its approval on 2027-01-01 it did 374 companies in six minutes and stopped. 126 waited for the broken search, and the planner adds work only when fewer than 100 wait. *Live*
+- **Done:** a company whose website was read is finished without the search. Jobs put off until later no longer count as waiting, up to one batch.

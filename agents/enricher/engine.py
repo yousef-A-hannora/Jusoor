@@ -112,8 +112,10 @@ class Engine:
                             dry_run=True)
         result = await self.loop.run_in_executor(self.threads, self.pipeline.enrich, job)
         self.last = result
-        if not result.filled and "search_unavailable" in result.notes:
-            raise Later("the web search is not available", 900)
+        # Without a website only the search can help, so the company waits. With one its pages were read: it is finished
+        # (and tried again after RETRY_DAYS), else it would read the same website again and again while the search is broken.
+        if not result.filled and "search_unavailable" in result.notes and not company.get("website"):
+            raise Later("the web search is not available", 6 * 3600)
         if "llm_rate_limited" in result.notes and result.new_level != "gold":
             raise Later("the LLM's limit is reached", 600)
         # two sources that disagree about an empty field: the pipeline already took the better one or none, never a guess

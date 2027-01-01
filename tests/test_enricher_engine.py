@@ -88,5 +88,19 @@ company = conn.execute("SELECT * FROM core.companies WHERE company_id = %s", (ni
 assert company["data_level"] == "gold" and company["domain"] == "nilevalves.com" and company["company_key"] == "n:1", dict(company)
 assert conn.execute("SELECT count(*) AS n FROM core.companies").fetchone()["n"] == 2, "no second company"
 assert conn.execute("SELECT 1 FROM work.jobs WHERE kind = 'embed' AND key = %s", (str(nile),)).fetchone(), "next: check and vector"
+
+# the web search is broken: a company whose website was read is finished, one without a website waits for the search
+search_health.problem = lambda base: "unrelated results"
+SearxngSearchTool._search = lambda self, query, language, page: SearchResponse(query=query, unavailable=True, error="broken")
+PoliteFetcher._fetch = lambda self, domain, url, country, check_robots: FetchedPage(url=url, final_url=url, status=404, error="http_404")
+read, waits = add("Sinai Gears", "n:3"), add("Luxor Motors", "n:4")
+conn.execute("UPDATE core.companies SET website = 'https://sinaigears.com', domain = 'sinaigears.com' WHERE company_id = %s", (read,))
+conn.execute("DELETE FROM work.jobs")
+mq.put_many(conn, "enrich", [(read, 0), (waits, 0)])
+asyncio.run(drain())
+jobs = {row["key"]: row["state"] for row in conn.execute("SELECT key, state FROM work.jobs WHERE kind = 'enrich'")}
+assert jobs == {str(read): "done", str(waits): "queued"}, jobs
+state = conn.execute("SELECT result, next_try_at FROM core.enrichment_state WHERE company_id = %s", (read,)).fetchone()
+assert state["result"] == "not_found" and state["next_try_at"], "it is tried again after RETRY_DAYS"
 conn.close()
 print("test_enricher_engine: ok")

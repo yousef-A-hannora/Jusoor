@@ -526,6 +526,20 @@ names = [x["company_name"] for x in conn.execute(
 check(sum(x.startswith("Steel") for x in names) == 20 and not any(x.startswith("Burger") for x in names),
       "B2B companies with a website are picked, restaurants are not")
 
+# 2027-01-01: 126 companies waited for the broken web search, and the enricher took no other company
+backlog.BATCH, batch = 10, backlog.BATCH
+for name in range(20):
+    add(company_name="Later Steel %d" % name, country="SA", industry="Metals & Steel", phone="+9661144400%02d" % name,
+        website="https://latersteel%d.com" % name)
+pipeline.process(conn)
+conn.execute("DELETE FROM work.jobs WHERE kind = 'enrich'")
+mq.put_many(conn, "enrich", [(row("Steel Works %d" % i)[0]["company_id"], 0) for i in range(4)], priority=3)
+conn.execute("UPDATE work.jobs SET run_after = now() + interval '1 hour' WHERE kind = 'enrich'")
+check(backlog.top_up(conn) == 10, "jobs put off until later do not stop the others")
+conn.execute("UPDATE work.jobs SET run_after = now() + interval '1 hour' WHERE kind = 'enrich'")
+check(backlog.top_up(conn) == 0, "with a whole batch put off (the day's LLM money is used up) nothing is added")
+backlog.BATCH = batch
+
 removed = pipeline.reprocess_discovery(conn, "2000-01-01")
 check(tickets.leads(conn, ticket, user, only_new=True) != [], "rebuilding discovery keeps companies that are in a ticket")
 
