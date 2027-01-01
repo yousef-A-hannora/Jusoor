@@ -178,6 +178,14 @@ services:
       SIGNAL_COLLECTOR_SLOTS: ${SIGNAL_COLLECTOR_SLOTS:-4}
     command: ["agents.signal_collector.service"]
 
+  judge:                                          # another model checks a small sample of the enricher and the signals every day
+    <<: *service
+    environment:
+      <<: *data-env
+      JUDGE_MODEL: ${JUDGE_MODEL:-meta.llama-3.3-70b-instruct}
+      JUDGE_SAMPLE: ${JUDGE_SAMPLE:-20}
+    command: ["agents.judge"]
+
   searxng:                                        # web search of the collector, the enricher and the signal collector
     image: searxng/searxng:latest
     restart: unless-stopped

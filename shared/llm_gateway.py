@@ -29,7 +29,8 @@ MODEL_REGIONS = os.environ.get("ORACLE_MODEL_REGIONS", "eu-frankfurt-1")      # 
 DAILY_USD = float(os.environ.get("LLM_DAILY_USD", "5"))
 CLIENT_USD = float(os.environ.get("LLM_CLIENT_USD", "1"))
 CLIENT_SIDE = {"api", "ticket-worker", "scorer"}
-PRICES = {"openai.gpt-oss-120b": (0.15, 0.60), "openai.gpt-oss-20b": (0.07, 0.30)}      # USD for a million tokens in, out
+PRICES = {"openai.gpt-oss-120b": (0.15, 0.60), "openai.gpt-oss-20b": (0.07, 0.30),      # USD for a million tokens in, out
+          "meta.llama-3.3-70b-instruct": (0.72, 0.72)}      # Oracle bills its characters: 0.0018 USD for 10,000, about 4 a token
 THINKING = 3000               # tokens on top of what the agent asked for: these models think first, and that counts too
 FINISH = {"max_tokens": "length", "length": "length"}
 

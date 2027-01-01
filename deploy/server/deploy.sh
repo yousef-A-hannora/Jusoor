@@ -54,7 +54,7 @@ fi
 PREVIOUS=$(git rev-parse HEAD)
 # What runs now is updated. A service that never ran is not in that list, so the ones in ALWAYS are started too: the signal
 # collector was missing for its first days. Any other new service: docker compose -f deploy/docker-compose.yml up -d <service>
-ALWAYS="signal-collector"
+ALWAYS="signal-collector judge"
 SERVICES=$( (docker compose -f deploy/docker-compose.yml ps --services --status running; echo "$ALWAYS" | tr ' ' '\n') | sort -u)
 echo "Deploying $COMMIT (now: $PREVIOUS)"
 
