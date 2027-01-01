@@ -171,12 +171,10 @@ class TestOptOutCompliance(unittest.TestCase):
         )
         self.assertIn(expected, sil_conn.calls[0][0])
 
-        # workflow/ticket_worker.py: company_ids and watching
+        # workflow/ticket_worker.py: company_ids
         tw_conn = _FakeConn(lambda sql, params: _FakeResult([]))
         ticket_worker.company_ids(tw_conn, ["ck_1"])
-        ticket_worker.watching(tw_conn, 99)
         self.assertIn(expected, tw_conn.calls[0][0])
-        self.assertIn(expected, tw_conn.calls[1][0])
 
         # agents/enricher/backlog.py: FREE
         self.assertIn(expected, planner.FREE)
@@ -409,7 +407,8 @@ class TestCompetitorWatchlistAndUI(unittest.TestCase):
         self.assertIn("https://wa.me/", html)
         self.assertIn('.replace(/^00/, "")', html)
         self.assertIn("digits.length < 7 || digits.length > 15", html)
-        self.assertIn("leads.length < PAGE || shown >= ticket.leads.scored", html)
+        self.assertIn("/live`", html)                      # leads come one by one
+        self.assertIn("/more`", html)
         self.assertIn("/feedback", html)
         self.assertIn("data-lead=", html)
         for label in ("تم التواصل", "اجتماع", "صفقة", "رقم خاطئ", "غير مهتم"):

@@ -343,7 +343,7 @@ class TestWave3BAudit(unittest.TestCase):
         # load() includes OPT_OUT_FILTER and returns 4 Nones when company missing
         def load_handler(sql, params):
             if "FROM app.ticket_leads" in sql:
-                return _FakeResult([{"lead_id": 1, "company_id": 9, "state": "to_score", "status": "scoring", "input": {}, "profile": {}}])
+                return _FakeResult([{"lead_id": 1, "company_id": 9, "state": "to_score", "first_batch": True, "status": "scoring", "input": {}, "profile": {}}])
             return _FakeResult([])
         sc_conn = _FakeConn(load_handler)
         self.assertEqual(sc_svc.load(sc_conn, 1), (None, None, None, None))
