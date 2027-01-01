@@ -117,7 +117,7 @@ class Engine:
         if not result.filled and "search_unavailable" in result.notes and not company.get("website"):
             raise Later("the web search is not available", 6 * 3600)
         if "llm_rate_limited" in result.notes and result.new_level != "gold":
-            raise Later("the LLM's limit is reached", 600)
+            raise Later("no answer from the LLM: its limit is reached, or it was too slow", 600)
         # two sources that disagree about an empty field: the pipeline already took the better one or none, never a guess
         values = {name: (item.value, item.source_url, item.snippet or item.value, item.confidence)
                   for name, item in result.filled.items() if name != "domain"}       # the pipeline makes it from the website

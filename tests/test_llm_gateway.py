@@ -135,6 +135,34 @@ for status in (429, 402, 503):                       # used up, no money, not th
     assert second == {}, f"HTTP {status}: request during cooldown should be skipped"
     assert session.usage["quota_skips"] == 1, f"HTTP {status}: expected one cooldown skip, got {dict(session.usage)}"
 
+# 2027-01-01: one answer took longer than 30 seconds, and for five minutes no company got the LLM
+slow = {"now": True}
+
+
+def sometimes_slow(request):
+    calls.append(1)
+    if slow["now"]:
+        raise httpx.ReadTimeout("slow", request=request)
+    return httpx.Response(200, json={"id": "x", "object": "chat.completion", "created": 0, "model": "m", "choices": [
+        {"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": '{"ok": true}'}}]})
+
+
+def slow_session():
+    session = ProviderSession("test", "http://llm/v1", "m")
+    session.client = OpenAI(api_key="test", base_url="http://llm/v1", max_retries=0, http_client=httpx.Client(transport=httpx.MockTransport(sometimes_slow)))
+    return session
+
+
+session = slow_session()
+assert session.request("extract", "p") == {} and session.usage["rate_limits"] == 1, "this company is put off, not finished without the LLM"
+slow["now"] = False
+assert session.request("extract", "p") == {"ok": True} and not session.usage["quota_skips"], "the next company gets the LLM at once"
+slow["now"] = True
+assert [session.request("extract", "p") for _ in range(2)] == [{}, {}] and session.resume_at == 0, "an answer in between starts the count again"
+session.request("extract", "p")
+before = len(calls)
+assert session.request("extract", "p") == {} and len(calls) == before and session.usage["quota_skips"] == 1, "three in a row: nobody is there, so it waits"
+
 # ---------- the verifier goes on when the embedding API does not answer ----------
 from openai import OpenAIError  # noqa: E402
 

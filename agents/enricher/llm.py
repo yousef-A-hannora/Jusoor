@@ -1,6 +1,7 @@
 """One synchronous provider session shared by the judge and extractor."""
 import hashlib
 import json
+import logging
 import sqlite3
 import time
 from threading import Lock, local
@@ -10,6 +11,11 @@ from pathlib import Path
 from typing import Any
 
 
+logger = logging.getLogger("jusoor.enricher.llm")
+TIMEOUT = 90             # seconds, as long as the gateway waits for Oracle
+SLOW_IN_A_ROW = 3        # so many answers that did not come in time: nobody is there
+
+
 class ProviderSession:
     def __init__(self, api_key: str, base_url: str | None, model: str):
         self.api_key = api_key
@@ -17,6 +23,7 @@ class ProviderSession:
         self.model = model
         self.client = None
         self.resume_at = 0.0
+        self._slow = 0
         self._local = local()
         self._provider_lock = Lock()
         self.cache_path: Path | None = None
@@ -74,11 +81,11 @@ class ProviderSession:
         if time.monotonic() < self.resume_at:
             self.usage["quota_skips"] += 1
             return {}
-        from openai import APIConnectionError, APIError, APIStatusError, RateLimitError
+        from openai import APIConnectionError, APIError, APIStatusError, APITimeoutError, RateLimitError
         from shared.tracing import OpenAI, langfuse_prompt_kwargs, trace_metadata, tracing_enabled
 
         if self.client is None:
-            self.client = OpenAI(api_key=self.api_key, base_url=self.base_url, max_retries=0, timeout=30)
+            self.client = OpenAI(api_key=self.api_key, base_url=self.base_url, max_retries=0, timeout=TIMEOUT)
         self.usage[stage + "_calls"] += 1
         try:
             trace_kwargs = {}
@@ -93,6 +100,7 @@ class ProviderSession:
                 model=self.model, messages=[{"role": "user", "content": prompt}],
                 response_format={"type": "json_object"}, temperature=0.0,
             )
+            self._slow = 0
             usage = response.usage
             if usage is not None:
                 self.usage["prompt_tokens"] += usage.prompt_tokens
@@ -112,6 +120,14 @@ class ProviderSession:
             delay = int(retry) if retry.isdecimal() else 300
             self.resume_at = time.monotonic() + max(1, delay)
             self.usage["rate_limits"] += 1
+        except APITimeoutError:
+            # One slow answer is one company's problem: it is put off, and the next one asks as usual.
+            self._slow += 1
+            self.usage["errors"] += 1
+            self.usage["rate_limits"] += 1
+            logger.warning("the LLM did not answer in %d seconds (%d in a row)", TIMEOUT, self._slow)
+            if self._slow >= SLOW_IN_A_ROW:
+                self._slow, self.resume_at = 0, time.monotonic() + 300
         except (APIError, ValueError, IndexError, TypeError) as exc:
             self.usage["errors"] += 1
             if isinstance(exc, APIConnectionError) or (isinstance(exc, APIStatusError) and exc.status_code in (401, 402, 403, 500, 502, 503)):

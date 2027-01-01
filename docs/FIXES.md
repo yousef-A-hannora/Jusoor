@@ -357,3 +357,7 @@ Write a failing test before each fix, and run the CI tests after it. Repeat the 
 - **Done:** no daily limit. The agents on the data have 150 USD in all (`LLM_DATA_USD`), everybody together 200 (`LLM_TOTAL_USD`), so at least 50 are left for the clients' side. The admin dashboard shows both.
 - The free leads of a client and the size of a batch are settings of the admin dashboard (`shared/settings.py`).
 - **Still open:** `LLM_LAST_DAY` is not set: the day the free credit ends is not known yet.
+
+### 38. One slow answer took the LLM away from the enricher for five minutes
+- **On the server:** after 30 seconds without an answer the enricher asked nothing for 300 seconds, twice in 20 minutes on 2027-01-01. Meanwhile companies were put off with "the LLM's limit is reached", or finished without the LLM. *Live*
+- **Done:** it waits 90 seconds, like the gateway. A slow answer puts off one company; three in a row still stop the calls for five minutes. The log says it.
