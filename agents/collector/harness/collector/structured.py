@@ -255,7 +255,10 @@ def contact_links(html, url, limit=2, words=CONTACT_WORDS):
     host = urlparse(url).netloc.lower()
     found = []
     for anchor in doc.xpath("//a[@href]"):
-        href = urljoin(url, anchor.get("href").strip()).split("#")[0]
+        try:
+            href = urljoin(url, anchor.get("href").strip()).split("#")[0]
+        except ValueError:                          # http://[shortcode]: not an address
+            continue
         if urlparse(href).netloc.lower() != host or href.rstrip("/") == url.rstrip("/") or "/cdn-cgi/" in href:
             continue                                # /cdn-cgi/: Cloudflare's email-protection links, not pages
         label = (anchor.text_content() or "") + " " + href

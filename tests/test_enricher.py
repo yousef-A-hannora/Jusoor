@@ -479,3 +479,14 @@ def test_directory_redirect_or_foreign_site_cannot_promote(redirect):
     ))
     assert not result.filled and result.new_level == "bronze"
     assert any(n.startswith(("unofficial_site:", "site_country_mismatch:")) for n in result.notes)
+
+
+def test_a_link_that_is_no_address_does_not_lose_the_company():
+    """2027-01-02: partnerstorage.ae has a button to http://[popup_anything id=10665]."""
+    from shared.config import use_collector
+    use_collector()
+    from harness.collector.structured import contact_links
+    html = '<html><body><a href="http://[popup_anything id=10665]">Contact us</a><a href="/contact">Contact</a></body></html>'
+    _, _, links = extract_structured(html, "https://partnerstorage.ae/")
+    assert links == ["https://partnerstorage.ae/contact"]
+    assert contact_links(html, "https://partnerstorage.ae/") == ["https://partnerstorage.ae/contact"]

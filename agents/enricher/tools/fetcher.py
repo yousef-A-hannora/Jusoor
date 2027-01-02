@@ -143,7 +143,10 @@ def extract_structured(raw_html: str, url: str, country: str | None = None) -> t
     for href, label in LINK_RE.findall(raw_html):
         if href.startswith(("#", "javascript:", "mailto:", "tel:")):
             continue
-        full = urljoin(url, htmllib.unescape(href).split("#")[0])
+        try:
+            full = urljoin(url, htmllib.unescape(href).split("#")[0])
+        except ValueError:                           # http://[shortcode]: not an address
+            continue
         if normalize_domain(full) != base_domain:
             continue
         if full in seen or full.rstrip("/") == url.rstrip("/"):
